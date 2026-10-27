@@ -7,7 +7,37 @@ public static class DevCraftInstaller
         ProjectProfile? projectProfile = null,
         string? profileDirectory = null)
     {
-        ProjectProfile profile = ResolveProjectProfile(projectDirectory, projectProfile);
+        return Write(projectDirectory, ResolveProjectProfile(projectDirectory, projectProfile), profileDirectory, writeVersion: true);
+    }
+
+    // Restores control files missing from an existing install, such as a clone where git dropped the empty
+    // features folder. The version file is left alone so `devcraft -force` still sees an older or missing version.
+    public static DevCraftInstallationResult Repair(string projectDirectory, string? profileDirectory = null)
+    {
+        ProjectProfile profile = RecordedProjectProfile(projectDirectory)
+            ?? ResolveProjectProfile(projectDirectory, null);
+
+        return Write(projectDirectory, profile, profileDirectory, writeVersion: false);
+    }
+
+    private static ProjectProfile? RecordedProjectProfile(string projectDirectory)
+    {
+        try
+        {
+            return ProjectDevCraftConfigurationReader.Read(projectDirectory)?.ProjectProfile;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static DevCraftInstallationResult Write(
+        string projectDirectory,
+        ProjectProfile profile,
+        string? profileDirectory,
+        bool writeVersion)
+    {
         string controlDirectory = Path.Combine(projectDirectory, ".devcraft");
         ProfileFolderGuard.ThrowIfProfile(controlDirectory);
 
@@ -31,7 +61,10 @@ public static class DevCraftInstaller
         WriteIfMissing(Path.Combine(controlDirectory, "THEME.md"), Template(profileDirectory, "THEME.template.md", Theme(), profile), projectDirectory, createdPaths, preservedPaths);
         WriteIfMissing(Path.Combine(controlDirectory, "DESIGN.md"), Template(profileDirectory, "DESIGN.template.md", Design(), profile), projectDirectory, createdPaths, preservedPaths);
         WriteProjectConfiguration(controlDirectory, profile, projectDirectory, createdPaths, preservedPaths);
-        WriteVersion(projectDirectory, createdPaths, preservedPaths);
+        if (writeVersion)
+        {
+            WriteVersion(projectDirectory, createdPaths, preservedPaths);
+        }
 
         return new DevCraftInstallationResult(
             RelativePath(projectDirectory, controlDirectory),

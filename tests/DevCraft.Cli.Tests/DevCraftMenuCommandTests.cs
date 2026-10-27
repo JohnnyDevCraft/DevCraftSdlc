@@ -1811,4 +1811,35 @@ public sealed class DevCraftMenuCommandTests : IDisposable
 
         return profile;
     }
+
+    [Fact]
+    public void RunWithoutRepositoryConfigurationSaysWhyItStops()
+    {
+        using TestDirectory root = new();
+        using TestDirectory profileRoot = new();
+        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
+        Directory.CreateDirectory(profile);
+        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+        FakeConsoleInteraction console = new([]);
+
+        DevCraftMenuCommand.Run(new StartupContext(root.Path, profile, Path.Combine(profile, "soul.md")), console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
+
+        Assert.Contains(console.StatusMessages, message => message.Contains(".devcraft/configure.json is missing", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RunWithUnreadableRepositoryConfigurationSaysWhyItStops()
+    {
+        using TestDirectory root = new();
+        using TestDirectory profileRoot = new();
+        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
+        Directory.CreateDirectory(profile);
+        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+        File.WriteAllText(ProjectDevCraftConfigurationStore.PathFor(root.Path), "{ not json");
+        FakeConsoleInteraction console = new([]);
+
+        DevCraftMenuCommand.Run(new StartupContext(root.Path, profile, Path.Combine(profile, "soul.md")), console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
+
+        Assert.Contains(console.StatusMessages, message => message.Contains(".devcraft/configure.json is not valid JSON", StringComparison.Ordinal));
+    }
 }

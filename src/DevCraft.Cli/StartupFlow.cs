@@ -7,18 +7,21 @@ public sealed class StartupFlow
     private readonly IConsoleInteraction console;
     private readonly IAiProjectScanner aiProjectScanner;
     private readonly Func<IReadOnlyList<TerminalAgent>> detectAgents;
-    private readonly IDevCraftRepositoryUpgradeLauncher upgradeLauncher;
+    private readonly DevCraftRepositoryUpgrader upgrader;
 
     public StartupFlow(
         IConsoleInteraction console,
         IAiProjectScanner aiProjectScanner,
         Func<IReadOnlyList<TerminalAgent>> detectAgents,
-        IDevCraftRepositoryUpgradeLauncher? upgradeLauncher = null)
+        IRepositoryDocumentAgent? upgradeAgent = null,
+        IGitRunner? gitRunner = null)
     {
         this.console = console;
         this.aiProjectScanner = aiProjectScanner;
         this.detectAgents = detectAgents;
-        this.upgradeLauncher = upgradeLauncher ?? new TerminalDevCraftRepositoryUpgradeLauncher();
+        upgrader = new DevCraftRepositoryUpgrader(
+            upgradeAgent ?? new TerminalRepositoryDocumentAgent("repository upgrade"),
+            gitRunner ?? new ProcessGitRunner());
     }
 
     public bool Run(StartupContext context, bool forceInstall = false)
@@ -72,6 +75,8 @@ public sealed class StartupFlow
         if (hasDevCraftMarkers)
         {
             console.ShowStartupStage("DevCraft workflow detected.");
+            RestoreMissingDevCraftFiles(context);
+
             if (forceInstall)
             {
                 return UpgradeExistingDevCraft(context);
@@ -133,15 +138,23 @@ public sealed class StartupFlow
         return true;
     }
 
+    private void RestoreMissingDevCraftFiles(StartupContext context)
+    {
+        DevCraftInstallationResult result = DevCraftInstaller.Repair(context.CurrentDirectory, context.ProfileDirectory);
+
+        if (result.CreatedPaths.Count > 0)
+        {
+            console.WriteStatus($"Restored missing DevCraft files: {string.Join(", ", result.CreatedPaths)}");
+        }
+    }
+
     private bool UpgradeExistingDevCraft(StartupContext context)
     {
-        ProjectDevCraftConfiguration projectConfiguration =
-            ProjectDevCraftConfigurationReader.Read(context.CurrentDirectory)
-            ?? CreateLegacyProjectConfiguration(context.CurrentDirectory);
+        ProjectDevCraftConfiguration? projectConfiguration = EnsureProjectIdentity(context.CurrentDirectory);
 
-        if (string.IsNullOrWhiteSpace(projectConfiguration.ProjectKey))
+        if (projectConfiguration is null)
         {
-            projectConfiguration = projectConfiguration with { ProjectKey = Guid.NewGuid().ToString() };
+            return false;
         }
 
         DevCraftProfileConfiguration profileConfiguration = ProfileConfigurationReader.Read(context.ProfileDirectory);
@@ -162,7 +175,7 @@ public sealed class StartupFlow
             currentVersion,
             repositoryVersion,
             effectiveStorage);
-        DevCraftRepositoryUpgradeResult result = upgradeLauncher.Upgrade(request);
+        DevCraftRepositoryUpgradeResult result = upgrader.Upgrade(request, console);
 
         if (!result.Success)
         {
@@ -170,18 +183,17 @@ public sealed class StartupFlow
             return false;
         }
 
-        RestoreProjectIdentity(context.CurrentDirectory, projectConfiguration);
         DevCraftRepositoryVersionStore.Write(context.CurrentDirectory, currentVersion);
         console.WriteStatus($"DevCraft repository upgraded to {currentVersion}: {result.Summary}");
 
         return true;
     }
 
-    // The upgrade agent rewrites configure.json; put back a project key or profile it left out.
-    private static void RestoreProjectIdentity(string repositoryDirectory, ProjectDevCraftConfiguration handedOff)
+    // Startup repair has already written any missing configure.json; -force also restores a missing project key or profile.
+    private ProjectDevCraftConfiguration? EnsureProjectIdentity(string repositoryDirectory)
     {
         string path = ProjectDevCraftConfigurationStore.PathFor(repositoryDirectory);
-        ProjectDevCraftConfiguration? written = null;
+        ProjectDevCraftConfiguration? configuration = null;
         bool hasKey = false;
         bool hasProfile = false;
 
@@ -189,28 +201,40 @@ public sealed class StartupFlow
         {
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
             JsonElement root = document.RootElement;
-            hasKey = HasProperty(root, "ProjectKey", JsonValueKind.String, out JsonElement key) && key.GetString()!.Trim().Length > 0;
-            hasProfile = HasProperty(root, "ProjectProfile", JsonValueKind.Object, out _);
-            written = ProjectDevCraftConfigurationReader.Read(repositoryDirectory);
+
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                hasKey = HasProperty(root, "ProjectKey", JsonValueKind.String, out JsonElement key) && key.GetString()!.Trim().Length > 0;
+                hasProfile = HasProperty(root, "ProjectProfile", JsonValueKind.Object, out _);
+                configuration = ProjectDevCraftConfigurationReader.Read(repositoryDirectory);
+            }
         }
-        catch (Exception exception) when (exception is IOException or JsonException)
+        catch (JsonException exception)
         {
+            console.WriteStatus($".devcraft/configure.json is not valid JSON, so the upgrade stopped. Fix or delete the file, then run devcraft -force again. ({exception.Message})");
+            return null;
         }
 
-        if (written is not null && hasKey && hasProfile)
+        if (configuration is null)
         {
-            return;
+            console.WriteStatus(".devcraft/configure.json does not hold a JSON object, so the upgrade stopped. Fix or delete the file, then run devcraft -force again.");
+            return null;
         }
 
-        ProjectDevCraftConfigurationStore.Write(
-            repositoryDirectory,
-            written is null
-                ? handedOff
-                : written with
-                {
-                    ProjectKey = hasKey ? written.ProjectKey : handedOff.ProjectKey,
-                    ProjectProfile = hasProfile ? written.ProjectProfile : handedOff.ProjectProfile,
-                });
+        if (hasKey && hasProfile)
+        {
+            return configuration;
+        }
+
+        if (!hasKey)
+        {
+            configuration = configuration with { ProjectKey = Guid.NewGuid().ToString() };
+        }
+
+        ProjectDevCraftConfigurationStore.Write(repositoryDirectory, configuration);
+        console.WriteStatus($"Restored the project {(hasKey ? "profile" : hasProfile ? "key" : "key and profile")} in .devcraft/configure.json.");
+
+        return configuration;
     }
 
     private static bool HasProperty(JsonElement element, string name, JsonValueKind kind, out JsonElement value)
@@ -226,22 +250,6 @@ public sealed class StartupFlow
 
         value = default;
         return false;
-    }
-
-    private static ProjectDevCraftConfiguration CreateLegacyProjectConfiguration(string repositoryDirectory)
-    {
-        string projectName = Path.GetFileName(Path.GetFullPath(repositoryDirectory).TrimEnd(Path.DirectorySeparatorChar));
-        ProjectProfile profile = new(
-            projectName,
-            "Legacy DevCraft project requiring configuration upgrade.",
-            "Legacy DevCraft project requiring configuration upgrade.");
-
-        return new ProjectDevCraftConfiguration(
-            Guid.NewGuid().ToString(),
-            null,
-            "features.json",
-            profile,
-            []);
     }
 
     private ProjectProfile SelectProjectProfile(string directoryPath, ProjectProfile aiProfile)

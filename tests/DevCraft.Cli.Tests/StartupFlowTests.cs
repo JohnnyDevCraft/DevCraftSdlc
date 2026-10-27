@@ -416,24 +416,19 @@ public sealed class StartupFlowTests
         File.WriteAllText(soul, "- Default terminal AI agent: Codex");
         ProjectDevCraftConfigurationWriter.WriteIfMissing(Path.Combine(root.Path, ".devcraft"), SampleProfile);
         DevCraftRepositoryVersionStore.Write(root.Path, DevCraftCurrentVersionProvider.Get());
-        StartupContext context = new(root.Path, profile, soul);
+        AddLegacyFeatureFolder(root.Path);
         FakeConsoleInteraction console = new([]);
-        FakeDevCraftRepositoryUpgradeLauncher upgradeLauncher = new();
-        StartupFlow flow = new(
-            console,
-            new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))),
-            () => [],
-            upgradeLauncher);
+        FakeRepositoryDocumentAgent agent = new();
 
-        bool shouldContinue = flow.Run(context, forceInstall: true);
+        bool shouldContinue = new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], agent, new FakeGitRunner()).Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
 
         Assert.True(shouldContinue);
-        Assert.Empty(upgradeLauncher.Requests);
+        Assert.Empty(agent.Prompts);
         Assert.Contains(console.StatusMessages, message => message.Contains("current", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public void RunForceInMissingVersionDevCraftFolderLaunchesUpgradeAgentAndWritesVersion()
+    public void RunForceInMissingVersionDevCraftFolderWritesVersion()
     {
         using TestDirectory root = new();
         using TestDirectory profileRoot = new();
@@ -443,54 +438,57 @@ public sealed class StartupFlowTests
         Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
         File.WriteAllText(soul, "- Default terminal AI agent: Codex");
         ProjectDevCraftConfigurationWriter.WriteIfMissing(Path.Combine(root.Path, ".devcraft"), SampleProfile);
-        StartupContext context = new(root.Path, profile, soul);
         FakeConsoleInteraction console = new([]);
-        FakeDevCraftRepositoryUpgradeLauncher upgradeLauncher = new();
-        StartupFlow flow = new(
-            console,
-            new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))),
-            () => [],
-            upgradeLauncher);
+        FakeRepositoryDocumentAgent agent = new();
 
-        bool shouldContinue = flow.Run(context, forceInstall: true);
+        bool shouldContinue = new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], agent, new FakeGitRunner()).Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
 
         Assert.True(shouldContinue);
-        DevCraftRepositoryUpgradeRequest request = Assert.Single(upgradeLauncher.Requests);
-        Assert.Null(request.RepositoryVersion);
-        Assert.Equal(FeatureStorageMode.SystemCentral, request.EffectiveFeatureStorage);
-        Assert.Equal(DevCraftCurrentVersionProvider.Get(), File.ReadAllText(Path.Combine(root.Path, ".devcraft", "version")).Trim());
+        Assert.Equal(DevCraftCurrentVersionProvider.Get(), DevCraftRepositoryVersionStore.Read(root.Path));
     }
 
     [Fact]
-    public void RunForce_AgentDropsKeyAndProfile_DevCraftRestoresThem()
+    public void RunForceWithoutLegacyFeatureFoldersRunsNoAgent()
     {
         using TestDirectory root = new();
         using TestDirectory profileRoot = new();
         string profile = Path.Combine(profileRoot.Path, ".DevCraft");
         string soul = Path.Combine(profile, "soul.md");
         Directory.CreateDirectory(profile);
-        File.WriteAllText(soul, "- Default terminal AI agent: Codex");
         Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+        File.WriteAllText(soul, "- Default terminal AI agent: Codex");
         ProjectDevCraftConfigurationWriter.WriteIfMissing(Path.Combine(root.Path, ".devcraft"), SampleProfile);
-        string key = ProjectDevCraftConfigurationReader.Read(root.Path)!.ProjectKey;
-        FakeDevCraftRepositoryUpgradeLauncher upgrade = new()
-        {
-            OnUpgrade = request => File.WriteAllText(
-                ProjectDevCraftConfigurationStore.PathFor(request.Context.CurrentDirectory),
-                """{ "SelectedFeatureStorage": "system-central", "FeaturesIndexPath": "features.json" }"""),
-        };
+        FakeConsoleInteraction console = new([]);
+        FakeRepositoryDocumentAgent agent = new();
 
-        new StartupFlow(new FakeConsoleInteraction([]), new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], upgrade)
-            .Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
+        new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], agent, new FakeGitRunner()).Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
 
-        ProjectDevCraftConfiguration repaired = ProjectDevCraftConfigurationReader.Read(root.Path)!;
-        Assert.Equal(key, repaired.ProjectKey);
-        Assert.Equal(SampleProfile, repaired.ProjectProfile);
-        Assert.Equal("system-central", repaired.SelectedFeatureStorage);
+        Assert.Empty(agent.Prompts);
     }
 
     [Fact]
-    public void RunForce_KeylessConfig_GetsKeyBeforeUpgrade()
+    public void RunForce_ConfigWithoutProfile_GetsFolderNameProfile()
+    {
+        using TestDirectory root = new();
+        using TestDirectory profileRoot = new();
+        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
+        string soul = Path.Combine(profile, "soul.md");
+        Directory.CreateDirectory(profile);
+        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+        File.WriteAllText(soul, "- Default terminal AI agent: Codex");
+        string key = Guid.NewGuid().ToString();
+        File.WriteAllText(ProjectDevCraftConfigurationStore.PathFor(root.Path), $$"""{ "ProjectKey": "{{key}}", "SelectedFeatureStorage": "system-central" }""");
+        FakeConsoleInteraction console = new([]);
+
+        new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], new FakeRepositoryDocumentAgent(), new FakeGitRunner()).Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
+
+        string saved = File.ReadAllText(ProjectDevCraftConfigurationStore.PathFor(root.Path));
+        Assert.Contains("ProjectProfile", saved);
+        Assert.Equal(key, ProjectDevCraftConfigurationReader.Read(root.Path)!.ProjectKey);
+    }
+
+    [Fact]
+    public void RunForce_KeylessConfig_GetsKey()
     {
         using TestDirectory root = new();
         using TestDirectory profileRoot = new();
@@ -500,20 +498,17 @@ public sealed class StartupFlowTests
         Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
         File.WriteAllText(soul, "- Default terminal AI agent: Codex");
         File.WriteAllText(ProjectDevCraftConfigurationStore.PathFor(root.Path), """{ "SelectedFeatureStorage": "system-central" }""");
-        FakeDevCraftRepositoryUpgradeLauncher upgrade = new();
+        FakeConsoleInteraction console = new([]);
 
-        new StartupFlow(new FakeConsoleInteraction([]), new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], upgrade)
-            .Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
+        new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], new FakeRepositoryDocumentAgent(), new FakeGitRunner()).Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
 
-        DevCraftRepositoryUpgradeRequest request = Assert.Single(upgrade.Requests);
-        Assert.True(Guid.TryParse(request.ProjectConfiguration.ProjectKey, out _));
         ProjectDevCraftConfiguration saved = ProjectDevCraftConfigurationReader.Read(root.Path)!;
-        Assert.Equal(request.ProjectConfiguration.ProjectKey, saved.ProjectKey);
+        Assert.True(Guid.TryParse(saved.ProjectKey, out _));
         Assert.Equal(Path.GetFileName(root.Path), saved.ProjectProfile.Name);
     }
 
     [Fact]
-    public void RunForceInDevCraftFolderWithMissingConfigurationLaunchesUpgradeAgent()
+    public void RunForce_KeylessConfigWithCurrentVersion_StillGetsKey()
     {
         using TestDirectory root = new();
         using TestDirectory profileRoot = new();
@@ -522,28 +517,55 @@ public sealed class StartupFlowTests
         Directory.CreateDirectory(profile);
         Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
         File.WriteAllText(soul, "- Default terminal AI agent: Codex");
-        StartupContext context = new(root.Path, profile, soul);
+        File.WriteAllText(ProjectDevCraftConfigurationStore.PathFor(root.Path), """{ "SelectedFeatureStorage": "system-central" }""");
+        DevCraftRepositoryVersionStore.Write(root.Path, DevCraftCurrentVersionProvider.Get());
         FakeConsoleInteraction console = new([]);
-        FakeDevCraftRepositoryUpgradeLauncher upgradeLauncher = new();
-        StartupFlow flow = new(
-            console,
-            new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))),
-            () => [],
-            upgradeLauncher);
 
-        bool shouldContinue = flow.Run(context, forceInstall: true);
+        new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], new FakeRepositoryDocumentAgent(), new FakeGitRunner()).Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
 
-        Assert.True(shouldContinue);
-        DevCraftRepositoryUpgradeRequest request = Assert.Single(upgradeLauncher.Requests);
-        Assert.Null(request.RepositoryVersion);
-        Assert.Equal(Path.GetFileName(root.Path), request.ProjectConfiguration.ProjectProfile.Name);
-        Assert.Equal(FeatureStorageMode.SystemCentral, request.EffectiveFeatureStorage);
-        Assert.Equal(DevCraftCurrentVersionProvider.Get(), File.ReadAllText(Path.Combine(root.Path, ".devcraft", "version")).Trim());
-        Assert.DoesNotContain(console.StatusMessages, message => message.Contains("configuration is missing", StringComparison.OrdinalIgnoreCase));
+        Assert.True(Guid.TryParse(ProjectDevCraftConfigurationReader.Read(root.Path)!.ProjectKey, out _));
     }
 
     [Fact]
-    public void RunForceInOlderVersionDevCraftFolderLaunchesUpgradeAgent()
+    public void RunForce_InvalidConfigJson_StopsWithReason()
+    {
+        using TestDirectory root = new();
+        using TestDirectory profileRoot = new();
+        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
+        string soul = Path.Combine(profile, "soul.md");
+        Directory.CreateDirectory(profile);
+        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+        File.WriteAllText(soul, "- Default terminal AI agent: Codex");
+        File.WriteAllText(ProjectDevCraftConfigurationStore.PathFor(root.Path), "{ not json");
+        FakeConsoleInteraction console = new([]);
+
+        bool shouldContinue = new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], new FakeRepositoryDocumentAgent(), new FakeGitRunner()).Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
+
+        Assert.False(shouldContinue);
+        Assert.Contains(console.StatusMessages, message => message.Contains("not valid JSON", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RunForceInDevCraftFolderWithMissingConfigurationUpgrades()
+    {
+        using TestDirectory root = new();
+        using TestDirectory profileRoot = new();
+        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
+        string soul = Path.Combine(profile, "soul.md");
+        Directory.CreateDirectory(profile);
+        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+        File.WriteAllText(soul, "- Default terminal AI agent: Codex");
+        FakeConsoleInteraction console = new([]);
+
+        bool shouldContinue = new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], new FakeRepositoryDocumentAgent(), new FakeGitRunner()).Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
+
+        Assert.True(shouldContinue);
+        Assert.Equal(Path.GetFileName(root.Path), ProjectDevCraftConfigurationReader.Read(root.Path)!.ProjectProfile.Name);
+        Assert.Equal(DevCraftCurrentVersionProvider.Get(), DevCraftRepositoryVersionStore.Read(root.Path));
+    }
+
+    [Fact]
+    public void RunForceInOlderVersionDevCraftFolderAsksAgentAboutLegacyFeatures()
     {
         using TestDirectory root = new();
         using TestDirectory profileRoot = new();
@@ -554,21 +576,18 @@ public sealed class StartupFlowTests
         File.WriteAllText(soul, "- Default terminal AI agent: Codex");
         ProjectDevCraftConfigurationWriter.WriteIfMissing(Path.Combine(root.Path, ".devcraft"), SampleProfile);
         DevCraftRepositoryVersionStore.Write(root.Path, "1.0.0-beta.10");
-        StartupContext context = new(root.Path, profile, soul);
+        AddLegacyFeatureFolder(root.Path);
         FakeConsoleInteraction console = new([]);
-        FakeDevCraftRepositoryUpgradeLauncher upgradeLauncher = new();
-        StartupFlow flow = new(
-            console,
-            new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))),
-            () => [],
-            upgradeLauncher);
+        FakeRepositoryDocumentAgent agent = new()
+        {
+            Response = """{ "success": true, "summary": "Described.", "features": [{ "legacyFolder": "0001-OldFeature", "name": "Old Feature" }] }""",
+        };
 
-        bool shouldContinue = flow.Run(context, forceInstall: true);
+        bool shouldContinue = new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], agent, new FakeGitRunner()).Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
 
         Assert.True(shouldContinue);
-        DevCraftRepositoryUpgradeRequest request = Assert.Single(upgradeLauncher.Requests);
-        Assert.Equal("1.0.0-beta.10", request.RepositoryVersion);
-        Assert.Equal(DevCraftCurrentVersionProvider.Get(), request.CurrentVersion);
+        Assert.Contains("1.0.0-beta.10", Assert.Single(agent.Prompts));
+        Assert.Equal(DevCraftCurrentVersionProvider.Get(), DevCraftRepositoryVersionStore.Read(root.Path));
     }
 
     [Fact]
@@ -583,23 +602,14 @@ public sealed class StartupFlowTests
         File.WriteAllText(soul, "- Default terminal AI agent: Codex");
         ProjectDevCraftConfigurationWriter.WriteIfMissing(Path.Combine(root.Path, ".devcraft"), SampleProfile);
         DevCraftRepositoryVersionStore.Write(root.Path, "1.0.0-beta.10");
-        StartupContext context = new(root.Path, profile, soul);
+        AddLegacyFeatureFolder(root.Path);
         FakeConsoleInteraction console = new([]);
-        FakeDevCraftRepositoryUpgradeLauncher upgradeLauncher = new()
-        {
-            Result = DevCraftRepositoryUpgradeResult.Failed("No agent."),
-        };
-        StartupFlow flow = new(
-            console,
-            new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))),
-            () => [],
-            upgradeLauncher);
+        FakeRepositoryDocumentAgent agent = new() { Response = """{ "success": false, "summary": "No agent." }""" };
 
-        bool shouldContinue = flow.Run(context, forceInstall: true);
+        bool shouldContinue = new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], agent, new FakeGitRunner()).Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
 
         Assert.False(shouldContinue);
-        Assert.Single(upgradeLauncher.Requests);
-        Assert.Equal("1.0.0-beta.10", File.ReadAllText(Path.Combine(root.Path, ".devcraft", "version")).Trim());
+        Assert.Equal("1.0.0-beta.10", DevCraftRepositoryVersionStore.Read(root.Path));
         Assert.Contains(console.StatusMessages, message => message.Contains("upgrade failed", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -624,5 +634,74 @@ public sealed class StartupFlowTests
         Assert.Contains(console.StatusMessages, message => message == "Folder already uses DevCraft");
         Assert.DoesNotContain(console.StatusMessages, message => message == "Folder has SDLC workflow markers");
         Assert.False(scanner.WasCalled);
+    }
+
+    [Fact]
+    public void RunInClonedDevCraftFolderRestoresMissingControlFiles()
+    {
+        using TestDirectory root = new();
+        using TestDirectory profileRoot = new();
+        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
+        string soul = Path.Combine(profile, "soul.md");
+        Directory.CreateDirectory(profile);
+        File.WriteAllText(soul, "- Default terminal AI agent: Codex");
+        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+        File.WriteAllText(Path.Combine(root.Path, ".devcraft", "AGENT.md"), "# Cloned agent notes");
+        FakeConsoleInteraction console = new([]);
+
+        bool shouldContinue = new StartupFlow(console, new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [])
+            .Run(new StartupContext(root.Path, profile, soul));
+
+        Assert.True(shouldContinue);
+        Assert.NotNull(ProjectDevCraftConfigurationReader.Read(root.Path));
+        Assert.True(File.Exists(Path.Combine(root.Path, ".devcraft", "DISCOVERY.md")));
+        Assert.True(Directory.Exists(Path.Combine(root.Path, ".devcraft", "features")));
+        Assert.Equal("# Cloned agent notes", File.ReadAllText(Path.Combine(root.Path, ".devcraft", "AGENT.md")));
+        Assert.Contains(console.StatusMessages, message => message.Contains("Restored missing DevCraft files", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RunInDevCraftFolderWithoutVersionLeavesVersionForUpgrade()
+    {
+        using TestDirectory root = new();
+        using TestDirectory profileRoot = new();
+        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
+        string soul = Path.Combine(profile, "soul.md");
+        Directory.CreateDirectory(profile);
+        File.WriteAllText(soul, "- Default terminal AI agent: Codex");
+        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+
+        new StartupFlow(new FakeConsoleInteraction([]), new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [])
+            .Run(new StartupContext(root.Path, profile, soul));
+
+        Assert.Null(DevCraftRepositoryVersionStore.Read(root.Path));
+    }
+
+    [Fact]
+    public void RunForceInCurrentDevCraftFolderRestoresMissingControlFiles()
+    {
+        using TestDirectory root = new();
+        using TestDirectory profileRoot = new();
+        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
+        string soul = Path.Combine(profile, "soul.md");
+        Directory.CreateDirectory(profile);
+        File.WriteAllText(soul, "- Default terminal AI agent: Codex");
+        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+        ProjectDevCraftConfigurationWriter.WriteIfMissing(Path.Combine(root.Path, ".devcraft"), SampleProfile);
+        DevCraftRepositoryVersionStore.Write(root.Path, DevCraftCurrentVersionProvider.Get());
+        FakeRepositoryDocumentAgent upgrade = new();
+
+        new StartupFlow(new FakeConsoleInteraction([]), new FakeAiProjectScanner(new ProjectScanResult(SampleProfile, [], new AiSdlcDetection(false, null))), () => [], upgrade, new FakeGitRunner())
+            .Run(new StartupContext(root.Path, profile, soul), forceInstall: true);
+
+        Assert.Empty(upgrade.Prompts);
+        Assert.True(File.Exists(Path.Combine(root.Path, ".devcraft", "GOV.md")));
+    }
+
+    private static void AddLegacyFeatureFolder(string root)
+    {
+        string folder = Path.Combine(root, ".devcraft", "features", "0001-OldFeature");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "spec.md"), "# Old feature");
     }
 }

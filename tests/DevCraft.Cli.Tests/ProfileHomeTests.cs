@@ -94,7 +94,7 @@ public sealed class ProfileHomeTests
         string before = home.Fingerprint();
         FakeConsoleInteraction console = new([], ["Exit"]);
 
-        bool proceed = new StartupFlow(console, ThrowingScanner(), () => [], new FakeDevCraftRepositoryUpgradeLauncher()).Run(home.Context);
+        bool proceed = new StartupFlow(console, ThrowingScanner(), () => [], new FakeRepositoryDocumentAgent(), new FakeGitRunner()).Run(home.Context);
         DevCraftMenuCommand.Run(home.Context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
 
         Assert.True(proceed);
@@ -110,12 +110,12 @@ public sealed class ProfileHomeTests
     {
         using Home home = new();
         string before = home.Fingerprint();
-        FakeDevCraftRepositoryUpgradeLauncher upgrade = new();
+        FakeRepositoryDocumentAgent upgrade = new();
         FakeConsoleInteraction console = new([]);
 
-        new StartupFlow(console, ThrowingScanner(), () => [], upgrade).Run(home.Context, forceInstall: true);
+        new StartupFlow(console, ThrowingScanner(), () => [], upgrade, new FakeGitRunner()).Run(home.Context, forceInstall: true);
 
-        Assert.Empty(upgrade.Requests);
+        Assert.Empty(upgrade.Prompts);
         Assert.Contains(console.StatusMessages, message => message.StartsWith(Message, StringComparison.Ordinal));
         Assert.Equal(before, home.Fingerprint());
     }

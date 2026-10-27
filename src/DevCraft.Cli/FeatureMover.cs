@@ -21,6 +21,24 @@ public static class FeatureMover
             return new FeatureMoveResult(index, false, "only Repo Central and System Central features can be moved.");
         }
 
+        return Relocate(context, index, source, feature with { StorageType = targetStorage }, copyFile);
+    }
+
+    // Moves the artifacts in source to the folder the feature record points at, then records the feature.
+    public static FeatureMoveResult Relocate(
+        StartupContext context,
+        FeatureIndex index,
+        string source,
+        DevCraftFeature feature,
+        Action<string, string>? copyFile = null)
+    {
+        string? target = FeatureDirectories.For(context, feature.StorageType, feature.FolderName);
+
+        if (target is null)
+        {
+            return new FeatureMoveResult(index, false, "only Repo Central and System Central features can be moved.");
+        }
+
         if (Directory.Exists(target))
         {
             return new FeatureMoveResult(index, false, "the target folder already exists.");
@@ -36,7 +54,7 @@ public static class FeatureMover
                 return new FeatureMoveResult(index, false, problem);
             }
 
-            index = index.Save(feature with { StorageType = targetStorage });
+            index = index.Save(feature);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ProjectsIndexBusyException)
         {

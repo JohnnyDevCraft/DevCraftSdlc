@@ -5,62 +5,62 @@ namespace DevCraft.Cli.Tests;
 public sealed class DevCraftRepositoryUpgradePromptBuilderTests
 {
     [Fact]
-    public void BuildIncludesEffectiveStorageAndStructuredResultContract()
+    public void BuildListsEachLegacyFolderPath()
     {
         using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
-        StartupContext context = new(root.Path, profile, Path.Combine(profile, "soul.md"));
-        ProjectDevCraftConfiguration projectConfiguration = new(
-            Guid.NewGuid().ToString(),
-            FeatureStorageMode.SystemCentral,
-            "features.json",
-            new ProjectProfile("Sample", "Purpose", "Description"),
-            []);
-        DevCraftRepositoryUpgradeRequest request = new(
-            context,
-            projectConfiguration,
-            "1.0.0-beta.17",
-            "1.0.0-beta.10",
-            FeatureStorageMode.SystemCentral);
 
-        string prompt = DevCraftRepositoryUpgradePromptBuilder.Build(request);
+        string prompt = DevCraftRepositoryUpgradePromptBuilder.Build(Request(root.Path), ["0001-Login", "0002-Billing"]);
 
-        Assert.Contains("non-interactive", prompt, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Effective feature storage for this repository: system-central", prompt);
-        Assert.Contains(ProjectDevCraftConfigurationStore.PathFor(root.Path), prompt);
-        Assert.Contains(SystemCentralProjectsStore.PathFor(profile), prompt);
-        Assert.Contains("\"success\": true", prompt);
-        Assert.Contains("Profile .DevCraft/features/projects.json indexes every feature of every storage type", prompt);
-        Assert.Contains("Repository .devcraft/configure.json Features lists only repo-central features", prompt);
-        Assert.Contains("working-copies", prompt);
-        Assert.Contains("repo-remote", prompt);
-        Assert.DoesNotContain("repo-location", prompt);
-        Assert.DoesNotContain("is the source for the active codebase", prompt);
-        Assert.Contains("If repository .devcraft/configure.json is missing or invalid, recreate it", prompt);
-        Assert.Contains(".devcraft/features/<guid>", prompt);
-        Assert.Contains(".DevCraft/features/<guid>", prompt);
-        Assert.Contains("feature browsing", prompt, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(Path.Combine(root.Path, ".devcraft", "features", "0001-Login"), prompt);
+        Assert.Contains(Path.Combine(root.Path, ".devcraft", "features", "0002-Billing"), prompt);
     }
 
     [Fact]
-    public void IncludesFallbackKeyProfileAndRequiredFields()
+    public void BuildIsReadOnlyAndNonInteractive()
     {
         using TestDirectory root = new();
-        StartupContext context = new(root.Path, Path.Combine(root.Path, ".DevCraft"), Path.Combine(root.Path, ".DevCraft", "soul.md"));
-        ProjectDevCraftConfiguration configuration = new(
-            "4f7c2b1e-1111-2222-3333-444455556666",
-            null,
-            "features.json",
-            new ProjectProfile("Code Arc", "Ship the arc.", "Arc services."),
-            []);
 
-        string prompt = DevCraftRepositoryUpgradePromptBuilder.Build(new DevCraftRepositoryUpgradeRequest(context, configuration, "1.0.0-beta.22", null, "system-central"));
+        string prompt = DevCraftRepositoryUpgradePromptBuilder.Build(Request(root.Path), ["0001-Login"]);
 
-        Assert.Contains("- ProjectKey: 4f7c2b1e-1111-2222-3333-444455556666", prompt);
-        Assert.Contains("- ProjectProfile.Name: Code Arc", prompt);
-        Assert.Contains("- ProjectProfile.Purpose: Ship the arc.", prompt);
-        Assert.Contains("- ProjectProfile.Description: Arc services.", prompt);
-        Assert.Contains("must keep ProjectKey, SelectedFeatureStorage, FeaturesIndexPath, and ProjectProfile (Name, Purpose, Description)", prompt);
+        Assert.Contains("non-interactive", prompt, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Do not create, edit, move, or delete any file", prompt);
+    }
+
+    [Fact]
+    public void BuildIncludesVersionsAndStatusValues()
+    {
+        using TestDirectory root = new();
+
+        string prompt = DevCraftRepositoryUpgradePromptBuilder.Build(Request(root.Path), ["0001-Login"]);
+
+        Assert.Contains("1.0.0-beta.24", prompt);
+        Assert.Contains("1.0.0-beta.10", prompt);
+        Assert.Contains("Discovery | Clarification | Research | Planning | Analysis | Implementation | Complete", prompt);
+    }
+
+    [Fact]
+    public void BuildDescribesFeatureJsonContract()
+    {
+        using TestDirectory root = new();
+
+        string prompt = DevCraftRepositoryUpgradePromptBuilder.Build(Request(root.Path), ["0001-Login"]);
+
+        Assert.Contains("\"success\": true", prompt);
+        Assert.Contains("\"legacyFolder\"", prompt);
+        Assert.Contains("\"shortDescription\"", prompt);
+        Assert.Contains("\"workItemId\"", prompt);
+        Assert.Contains("\"externalReference\"", prompt);
+    }
+
+    private static DevCraftRepositoryUpgradeRequest Request(string root)
+    {
+        string profile = Path.Combine(root, "profile", ".DevCraft");
+
+        return new DevCraftRepositoryUpgradeRequest(
+            new StartupContext(root, profile, Path.Combine(profile, "soul.md")),
+            new ProjectDevCraftConfiguration(Guid.NewGuid().ToString(), null, "features.json", new ProjectProfile("Sample", "Purpose", "Description"), []),
+            "1.0.0-beta.24",
+            "1.0.0-beta.10",
+            FeatureStorageMode.SystemCentral);
     }
 }

@@ -82,4 +82,32 @@ public sealed class DevCraftInstallerTests
         Assert.Equal("existing plural", File.ReadAllText(Path.Combine(root.Path, "AGENTS.md")));
         Assert.True(File.Exists(Path.Combine(root.Path, ".devcraft", "AGENT.md")));
     }
+
+    [Fact]
+    public void RepairUsesExistingProjectProfileForRestoredFiles()
+    {
+        using TestDirectory root = new();
+        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+        ProjectDevCraftConfigurationWriter.WriteIfMissing(
+            Path.Combine(root.Path, ".devcraft"),
+            new ProjectProfile("Recorded Name", "Recorded purpose.", "Recorded description."));
+
+        DevCraftInstaller.Repair(root.Path);
+
+        Assert.Contains("# Recorded Name", File.ReadAllText(Path.Combine(root.Path, ".devcraft", "README.md")));
+    }
+
+    [Fact]
+    public void RepairPreservesExistingFiles()
+    {
+        using TestDirectory root = new();
+        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
+        File.WriteAllText(Path.Combine(root.Path, ".devcraft", "ARCH.md"), "# Our architecture");
+
+        DevCraftInstallationResult result = DevCraftInstaller.Repair(root.Path);
+
+        Assert.Equal("# Our architecture", File.ReadAllText(Path.Combine(root.Path, ".devcraft", "ARCH.md")));
+        Assert.Contains(".devcraft/ARCH.md", result.PreservedPaths);
+        Assert.Contains(".devcraft/README.md", result.CreatedPaths);
+    }
 }

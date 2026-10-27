@@ -6,7 +6,7 @@ public static class SupportedTerminalClientResolver
     {
         if (clients.Count == 0)
         {
-            return SupportedTerminalClientCatalog.Create()[0];
+            clients = SupportedTerminalClientCatalog.Create();
         }
 
         return clients.FirstOrDefault(client => Matches(client, requestedClient))

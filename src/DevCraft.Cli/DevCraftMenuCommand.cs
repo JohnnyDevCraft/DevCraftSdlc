@@ -73,7 +73,7 @@ public static class DevCraftMenuCommand
         bool profileHome = ProfileHome.Is(context);
         ProjectDevCraftConfiguration? projectConfiguration = profileHome
             ? ProfileHomeConfiguration()
-            : ProjectDevCraftConfigurationReader.Read(context.CurrentDirectory);
+            : ReadRepositoryConfiguration(context, console);
 
         if (projectConfiguration is null)
         {
@@ -86,7 +86,7 @@ public static class DevCraftMenuCommand
         {
             projectConfiguration = profileHome
                 ? projectConfiguration
-                : ProjectDevCraftConfigurationReader.Read(context.CurrentDirectory);
+                : ReadRepositoryConfiguration(context, console);
 
             if (projectConfiguration is null)
             {
@@ -127,6 +127,27 @@ public static class DevCraftMenuCommand
                     notice = LaunchClient(() => RunConfigureDevCraft(context, console, launcher, projectConfiguration, gitRunner, profileHome));
                     break;
             }
+        }
+    }
+
+    // The menu cannot run without the repository configuration, so say why instead of quietly exiting.
+    private static ProjectDevCraftConfiguration? ReadRepositoryConfiguration(StartupContext context, IConsoleInteraction console)
+    {
+        try
+        {
+            ProjectDevCraftConfiguration? configuration = ProjectDevCraftConfigurationReader.Read(context.CurrentDirectory);
+
+            if (configuration is null)
+            {
+                console.WriteStatus(".devcraft/configure.json is missing, so DevCraft stopped. Run devcraft again in this folder to restore it.");
+            }
+
+            return configuration;
+        }
+        catch (System.Text.Json.JsonException exception)
+        {
+            console.WriteStatus($".devcraft/configure.json is not valid JSON, so DevCraft stopped. Fix or delete the file, then run devcraft again. ({exception.Message})");
+            return null;
         }
     }
 
