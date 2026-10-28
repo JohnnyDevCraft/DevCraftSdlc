@@ -39,6 +39,7 @@ Each feature entry has:
 - `description` - feature short description
 - `storage-type` - feature storage type
 - `work-item-id` - the work item's ID in any tracker (free text such as `1234`, `PROJ-482`, `AB#1234`), or `null`
+- `work-item-title` - the work item's own title, or `null`; Create Branch uses it for `{Title}`, falling back to the feature name
 - `external-reference` - the work item's web URL (absolute `http` or `https`), or `null`
 - `branch` - the git branch the feature is worked on, or `null`
 - `status` - feature state
@@ -88,7 +89,7 @@ The feature whose `branch` equals this working copy's current branch is listed f
 Selecting a feature from the list opens a `Feature actions` menu:
 
 - `Edit Feature Name` - asks for a new name and writes it to `feature-name` in profile `features/projects.json` (and `Name` in the repository `.devcraft/configure.json` for repo-central features). The slug, GUID folder name, storage type, work item, branch, status, and description do not change, and feature artifacts are not edited.
-- `Edit Work Item` - a form pre-filled with the Work Item ID and Work Item URL. Emptied fields save `null`; an invalid URL reopens the form.
+- `Edit Work Item` - a form pre-filled with the Work Item ID, Work Item Title, and Work Item URL. Emptied fields save `null`; an invalid URL reopens the form.
 - `Set Feature to Current Branch` - links the working copy's current branch to the feature. A feature has at most one branch and a branch belongs to at most one feature: replacing the feature's branch, or taking the branch from another feature (which clears it there), asks first. Stops on a detached HEAD or outside git.
 - `Clear Feature Branch` - shown when the feature has a branch; removes the link after confirmation. No git command runs.
 - `Open Feature Directory using Code` - runs `code {feature-dir}` to open the feature's artifact folder in Visual Studio Code. System Central features open `features/{feature-guid}` in the profile DevCraft folder; Repo Central features open `.devcraft/features/{feature-guid}` in the repository. Features on external storage have no local directory.

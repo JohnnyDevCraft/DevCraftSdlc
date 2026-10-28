@@ -1,17 +1,20 @@
 namespace DevCraft.Cli;
 
-// Work Item ID (free text, any tracker) and Work Item URL (the item's web page) as optional form fields.
+// Work Item ID (free text, any tracker), Work Item Title (used for branch names), and Work Item URL (the item's
+// web page) as optional form fields.
 // An invalid URL reopens the form with every entered value kept; empty values become null.
 public static class WorkItemForm
 {
     public const string WorkItemIdKey = "WorkItemId";
+    public const string WorkItemTitleKey = "WorkItemTitle";
     public const string WorkItemUrlKey = "WorkItemUrl";
 
-    public static IReadOnlyList<FieldEditField> Fields(string? workItemId, string? workItemUrl)
+    public static IReadOnlyList<FieldEditField> Fields(string? workItemId, string? workItemTitle, string? workItemUrl)
     {
         return
         [
             new FieldEditField(WorkItemIdKey, "Work Item ID", workItemId ?? string.Empty),
+            new FieldEditField(WorkItemTitleKey, "Work Item Title", workItemTitle ?? string.Empty),
             new FieldEditField(WorkItemUrlKey, "Work Item URL", workItemUrl ?? string.Empty),
         ];
     }

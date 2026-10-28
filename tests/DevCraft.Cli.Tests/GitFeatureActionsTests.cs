@@ -204,6 +204,20 @@ public sealed class GitFeatureActionsTests
     }
 
     [Fact]
+    public void CreateBranch_TitleDefaultsToWorkItemTitle()
+    {
+        using TestDirectory root = new();
+        WriteProfile(root, "{WorkItem}-{Title}", new Dictionary<string, string>());
+        FakeGitRunner git = CleanRepository("main").On("show-ref --verify --quiet refs/heads/77-Rework-SSO-login", exitCode: 1);
+        FakeConsoleInteraction console = new([], ["Use branch template"]);
+        console.EnqueueFieldEdit(new Dictionary<string, string> { ["WorkItem"] = "77", ["Title"] = "Rework SSO login" });
+
+        Actions(root, console, git, new FakeRepositoryDocumentAgent()).CreateBranch(Feature with { WorkItemTitle = "Rework SSO login" });
+
+        Assert.Equal("Rework SSO login", console.FieldEditFields[0].Single(field => field.Key == "Title").InitialValue);
+    }
+
+    [Fact]
     public void CreateBranch_DoesNotLinkFeatureBranch()
     {
         using TestDirectory root = new();

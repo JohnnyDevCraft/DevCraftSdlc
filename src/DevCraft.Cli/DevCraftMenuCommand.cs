@@ -234,7 +234,7 @@ public static class DevCraftMenuCommand
 
                 First, ask the user what they want to accomplish today. Use the situational-awareness guidance in the DevCraft handoff to read relevant people, log entries, and summaries directly when useful. Do not claim that situational awareness is loaded unless the records are actually available to you through the provided file or database access.
 
-                For conversational project and feature tracking, read the profile projects index at {Path.Combine(context.ProfileDirectory, "features", "projects.json")} when it is relevant. It tracks projects by id, name, repo-name, repo-remote, and working-copies (path, branch, last-seen), and features with id, feature-name, description, storage-type, work-item-id, external-reference (the work item URL), branch, and status. Re-read it right before editing and change only the values you mean to change; other DevCraft sessions may be writing it. The canonical DevCraft feature statuses are Discovery, Clarification, Research, Planning, Analysis, Implementation, and Complete. Update tracked project and feature information only when the conversation establishes a real change; do not manufacture projects, features, work item IDs, or status changes just to fill the index. Setting a status records the actual DevCraft state only and does not authorize implementation or bypass DevCraft gates.
+                For conversational project and feature tracking, read the profile projects index at {Path.Combine(context.ProfileDirectory, "features", "projects.json")} when it is relevant. It tracks projects by id, name, repo-name, repo-remote, and working-copies (path, branch, last-seen), and features with id, feature-name, description, storage-type, work-item-id, work-item-title, external-reference (the work item URL), branch, and status. Re-read it right before editing and change only the values you mean to change; other DevCraft sessions may be writing it. The canonical DevCraft feature statuses are Discovery, Clarification, Research, Planning, Analysis, Implementation, and Complete. Update tracked project and feature information only when the conversation establishes a real change; do not manufacture projects, features, work item IDs, or status changes just to fill the index. Setting a status records the actual DevCraft state only and does not authorize implementation or bypass DevCraft gates.
                 """));
     }
 
@@ -1262,7 +1262,7 @@ public static class DevCraftMenuCommand
         FieldEditResult form = WorkItemForm.Edit(
             console,
             "New Feature",
-            [new FieldEditField(NewFeatureNameKey, "Feature name", Required: true), .. WorkItemForm.Fields(null, null)]);
+            [new FieldEditField(NewFeatureNameKey, "Feature name", Required: true), .. WorkItemForm.Fields(null, null, null)]);
         string featureName = WorkItemForm.Value(form, NewFeatureNameKey) ?? string.Empty;
 
         if (!form.Saved || featureName.Length == 0)
@@ -1286,7 +1286,8 @@ public static class DevCraftMenuCommand
             SelectHandoff(context, console),
             gitRunner: gitRunner,
             workItemId: WorkItemForm.Value(form, WorkItemForm.WorkItemIdKey),
-            workItemUrl: WorkItemForm.Value(form, WorkItemForm.WorkItemUrlKey));
+            workItemUrl: WorkItemForm.Value(form, WorkItemForm.WorkItemUrlKey),
+            workItemTitle: WorkItemForm.Value(form, WorkItemForm.WorkItemTitleKey));
         return null;
     }
 

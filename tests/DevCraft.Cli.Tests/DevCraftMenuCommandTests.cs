@@ -347,7 +347,7 @@ public sealed class DevCraftMenuCommandTests : IDisposable
         Assert.Equal(2, console.FieldEditTitles.Count);
         Assert.Contains("Work Item URL must be an absolute http or https URL.", console.FieldEditTitles[1], StringComparison.Ordinal);
         Assert.Equal(
-            ["Linked Feature", "1234", "dev.azure.com/org/p/_workitems/edit/1234"],
+            ["Linked Feature", "1234", "", "dev.azure.com/org/p/_workitems/edit/1234"],
             console.FieldEditFields[1].Select(field => field.InitialValue));
         Assert.Equal(
             "https://dev.azure.com/org/p/_workitems/edit/1234",
@@ -466,12 +466,13 @@ public sealed class DevCraftMenuCommandTests : IDisposable
         return Assert.Single(SystemCentralProjectsStore.Read(context.ProfileDirectory).Projects).WorkingCopies.Select(copy => copy.Path).ToList();
     }
 
-    private static Dictionary<string, string> NewFeatureForm(string name, string workItemId = "", string workItemUrl = "")
+    private static Dictionary<string, string> NewFeatureForm(string name, string workItemId = "", string workItemUrl = "", string workItemTitle = "")
     {
         return new Dictionary<string, string>
         {
             ["FeatureName"] = name,
             ["WorkItemId"] = workItemId,
+            ["WorkItemTitle"] = workItemTitle,
             ["WorkItemUrl"] = workItemUrl,
         };
     }
@@ -643,7 +644,7 @@ public sealed class DevCraftMenuCommandTests : IDisposable
 
         Assert.Empty(console.AskPrompts);
         Assert.Equal("New Feature", Assert.Single(console.FieldEditTitles));
-        Assert.Equal(["Feature name", "Work Item ID", "Work Item URL"], console.FieldEditFields[0].Select(field => field.Label));
+        Assert.Equal(["Feature name", "Work Item ID", "Work Item Title", "Work Item URL"], console.FieldEditFields[0].Select(field => field.Label));
         Assert.All(console.FieldEditFields[0], field => Assert.Equal(string.Empty, field.InitialValue));
         Assert.True(console.FieldEditFields[0][0].Required);
         Assert.Equal("Form Feature", Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(context.ProfileDirectory).Projects).Features).Name);
@@ -1841,5 +1842,20 @@ public sealed class DevCraftMenuCommandTests : IDisposable
         DevCraftMenuCommand.Run(new StartupContext(root.Path, profile, Path.Combine(profile, "soul.md")), console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
 
         Assert.Contains(console.StatusMessages, message => message.Contains(".devcraft/configure.json is not valid JSON", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NewFeature_SavesWorkItemTitle()
+    {
+        using TestDirectory root = new();
+        using TestDirectory profileRoot = new();
+        StartupContext context = MenuContext(root, profileRoot);
+        FakeConsoleInteraction console = new([], ["Features", "Create new feature", "OpenAI Codex (codex)", "Exit"]);
+        console.EnqueueFieldEdit(NewFeatureForm("Login Rework", "4521", "", " Rework SSO login "));
+
+        DevCraftMenuCommand.Run(context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
+
+        DevCraftFeature feature = Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(context.ProfileDirectory).Projects).Features);
+        Assert.Equal("Rework SSO login", feature.WorkItemTitle);
     }
 }

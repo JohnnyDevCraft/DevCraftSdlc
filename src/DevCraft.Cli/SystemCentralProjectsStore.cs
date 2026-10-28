@@ -131,6 +131,7 @@ public static class SystemCentralProjectsStore
                     writer.WriteString("folder-name", feature.FolderName);
                     writer.WriteString("storage-type", feature.StorageType);
                     WriteNullableString(writer, "work-item-id", feature.WorkItemId);
+                    WriteNullableString(writer, "work-item-title", feature.WorkItemTitle);
                     WriteNullableString(writer, "external-reference", feature.ExternalReference);
                     WriteNullableString(writer, "branch", feature.Branch);
                     writer.WriteString("status", string.IsNullOrWhiteSpace(feature.Status) ? "Discovery" : feature.Status);
@@ -260,7 +261,8 @@ public static class SystemCentralProjectsStore
             externalReference,
             string.IsNullOrWhiteSpace(status) ? "Discovery" : status,
             ReadNullableString(featureElement, "work-item-id", "WorkItemId"),
-            ReadNullableString(featureElement, "branch", "Branch"));
+            ReadNullableString(featureElement, "branch", "Branch"),
+            ReadNullableString(featureElement, "work-item-title", "WorkItemTitle"));
     }
 
     private static string ReadString(JsonElement element, params string[] names)

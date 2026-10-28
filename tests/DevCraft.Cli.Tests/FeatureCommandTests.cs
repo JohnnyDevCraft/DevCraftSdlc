@@ -1134,10 +1134,24 @@ public sealed class FeatureCommandTests
         FeatureCommand.Run(context, ["list"], console, new FakeFeatureAiSessionLauncher());
 
         Assert.Equal("Edit Work Item", console.FieldEditTitles[0]);
-        Assert.Equal(["1", "https://example.com/1"], console.FieldEditFields[0].Select(field => field.InitialValue));
+        Assert.Equal(["1", "", "https://example.com/1"], console.FieldEditFields[0].Select(field => field.InitialValue));
         DevCraftFeature feature = Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(profile).Projects).Features);
         Assert.Equal(("PROJ-9", "https://jira.example.com/browse/PROJ-9"), (feature.WorkItemId, feature.ExternalReference));
         Assert.Contains("Work item updated for Linked.", console.StatusMessages);
+    }
+
+    [Fact]
+    public void EditWorkItem_PrefillsAndSavesTitle()
+    {
+        using TestDirectory root = new();
+        (StartupContext context, string profile) = CentralRepository(root, SampleFeature("Linked", "linked", "folder-linked", "Discovery") with { WorkItemId = "1", WorkItemTitle = "Old title" });
+        FakeConsoleInteraction console = new([], ["Linked (linked)", EditWorkItem, "Back"]);
+        console.EnqueueFieldEdit(new Dictionary<string, string> { ["WorkItemId"] = "1", ["WorkItemTitle"] = " New title ", ["WorkItemUrl"] = "" });
+
+        FeatureCommand.Run(context, ["list"], console, new FakeFeatureAiSessionLauncher());
+
+        Assert.Equal("Old title", console.FieldEditFields[0][1].InitialValue);
+        Assert.Equal("New title", Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(profile).Projects).Features).WorkItemTitle);
     }
 
     [Fact]
@@ -1182,7 +1196,7 @@ public sealed class FeatureCommandTests
         FeatureCommand.Run(context, ["list"], console, new FakeFeatureAiSessionLauncher());
 
         Assert.Equal(2, console.FieldEditTitles.Count);
-        Assert.Equal(["5", "example.com/5"], console.FieldEditFields[1].Select(field => field.InitialValue));
+        Assert.Equal(["5", "", "example.com/5"], console.FieldEditFields[1].Select(field => field.InitialValue));
         Assert.Equal("https://example.com/5", Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(profile).Projects).Features).ExternalReference);
     }
 
@@ -1199,6 +1213,19 @@ public sealed class FeatureCommandTests
         Assert.Empty(ProjectDevCraftConfigurationReader.Read(repo)!.Features);
         DevCraftFeature feature = Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(profile).Projects).Features);
         Assert.Equal(("1234", "https://example.com/1234"), (feature.WorkItemId, feature.ExternalReference));
+    }
+
+    [Fact]
+    public void NewFeature_RecordsWorkItemTitle()
+    {
+        using TestDirectory root = new();
+        string profile = Path.Combine(root.Path, ".DevCraft");
+        string repo = Path.Combine(root.Path, "repo");
+        WriteSystemCentralRepository(repo, Guid.NewGuid().ToString(), []);
+
+        FeatureCommand.Run(new StartupContext(repo, profile, Path.Combine(profile, "soul.md")), ["new", "Tracked"], new FakeConsoleInteraction([]), new FakeFeatureAiSessionLauncher(), workItemId: "1234", workItemTitle: "Rework SSO login");
+
+        Assert.Equal("Rework SSO login", Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(profile).Projects).Features).WorkItemTitle);
     }
 
     [Fact]

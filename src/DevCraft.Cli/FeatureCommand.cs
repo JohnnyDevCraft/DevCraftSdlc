@@ -35,7 +35,8 @@ public static class FeatureCommand
         IGitRunner? gitRunner = null,
         IRepositoryDocumentAgent? commitAgent = null,
         string? workItemId = null,
-        string? workItemUrl = null)
+        string? workItemUrl = null,
+        string? workItemTitle = null)
     {
         if (ProfileHome.Is(context))
         {
@@ -110,7 +111,7 @@ public static class FeatureCommand
             }
 
             DevCraftProfileConfiguration profileConfiguration = ProfileConfigurationReader.Read(context.ProfileDirectory);
-            CreateFeature(context, index, profileConfiguration, featureName, workItemId, workItemUrl, console, launcher, featureHandoff);
+            CreateFeature(context, index, profileConfiguration, featureName, workItemId, workItemTitle, workItemUrl, console, launcher, featureHandoff);
             return;
         }
 
@@ -354,10 +355,11 @@ public static class FeatureCommand
         FieldEditResult edit = WorkItemForm.Edit(
             console,
             EditWorkItem,
-            WorkItemForm.Fields(feature.WorkItemId, feature.ExternalReference));
+            WorkItemForm.Fields(feature.WorkItemId, feature.WorkItemTitle, feature.ExternalReference));
         DevCraftFeature edited = feature with
         {
             WorkItemId = WorkItemForm.Value(edit, WorkItemForm.WorkItemIdKey),
+            WorkItemTitle = WorkItemForm.Value(edit, WorkItemForm.WorkItemTitleKey),
             ExternalReference = WorkItemForm.Value(edit, WorkItemForm.WorkItemUrlKey),
         };
 
@@ -416,6 +418,7 @@ public static class FeatureCommand
         DevCraftProfileConfiguration profileConfiguration,
         string featureName,
         string? workItemId,
+        string? workItemTitle,
         string? workItemUrl,
         IConsoleInteraction console,
         IFeatureAiSessionLauncher launcher,
@@ -430,7 +433,8 @@ public static class FeatureCommand
             Guid.NewGuid().ToString(),
             storageType,
             Clean(workItemUrl),
-            WorkItemId: Clean(workItemId));
+            WorkItemId: Clean(workItemId),
+            WorkItemTitle: Clean(workItemTitle));
         FeatureIndex updated;
 
         try

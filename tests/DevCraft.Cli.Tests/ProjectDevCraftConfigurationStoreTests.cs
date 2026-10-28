@@ -56,6 +56,17 @@ public sealed class ProjectDevCraftConfigurationStoreTests
     }
 
     [Fact]
+    public void RepoCentralFeature_WorkItemTitle_RoundTrips()
+    {
+        using TestDirectory root = new();
+        DevCraftFeature feature = new("Local", "local", "Local feature.", "f1", FeatureStorageMode.RepoCentral, null, WorkItemTitle: "Rework SSO login");
+
+        ProjectDevCraftConfigurationStore.Write(root.Path, Configuration([feature]));
+
+        Assert.Equal("Rework SSO login", Assert.Single(ProjectDevCraftConfigurationReader.Read(root.Path)!.Features).WorkItemTitle);
+    }
+
+    [Fact]
     public void RepoCentralFeature_WorkItemIdAndBranch_RoundTrip()
     {
         using TestDirectory root = new();

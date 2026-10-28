@@ -258,7 +258,7 @@ public sealed class GitFeatureActions(
             }
             else if (token.Equals(BranchNameResolver.TitleToken, StringComparison.OrdinalIgnoreCase))
             {
-                fields.Add(new FieldEditField(token, "Title", feature.Name, Required: true));
+                fields.Add(new FieldEditField(token, "Title", feature.WorkItemTitle ?? feature.Name, Required: true));
             }
             else if (VariableValue(tooling, token) is string value && !IsInput(value))
             {

@@ -23,6 +23,7 @@ public static class AgentHandoffPromptBuilder
                 - Folder name: {feature.FolderName}
                 - Storage: {feature.StorageType}
                 - Work item ID: {feature.WorkItemId ?? "None"}
+                - Work item title: {feature.WorkItemTitle ?? "None"}
                 - Work item URL: {feature.ExternalReference ?? "None"}
                 - Branch: {feature.Branch ?? "None"}
                 """;

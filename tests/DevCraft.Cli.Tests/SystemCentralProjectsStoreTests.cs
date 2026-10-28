@@ -62,6 +62,17 @@ public sealed class SystemCentralProjectsStoreTests
     }
 
     [Fact]
+    public void WorkItemTitle_RoundTrips()
+    {
+        using TestDirectory profile = new();
+
+        SystemCentralProjectsStore.Write(profile.Path, Index(Project([Feature() with { WorkItemTitle = "Rework SSO login" }])));
+
+        Assert.Equal("Rework SSO login", Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(profile.Path).Projects).Features).WorkItemTitle);
+        Assert.Contains("\"work-item-title\": \"Rework SSO login\"", File.ReadAllText(SystemCentralProjectsStore.PathFor(profile.Path)));
+    }
+
+    [Fact]
     public void WorkItemId_IsNotDerivedFromExternalReference()
     {
         using TestDirectory profile = new();
