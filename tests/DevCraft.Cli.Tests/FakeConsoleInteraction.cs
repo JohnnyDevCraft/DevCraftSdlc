@@ -82,6 +82,7 @@ public sealed class FakeConsoleInteraction : IConsoleInteraction
     public void ShowMenuShell()
     {
         MenuShellCount++;
+        Events.Add("menu-shell");
     }
 
     public void WaitForEnter(string prompt)

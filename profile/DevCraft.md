@@ -106,6 +106,8 @@ DevCraft runs everyday git work itself, so it does not need an AI agent session 
 
 DevCraft never runs destructive recovery such as `reset --hard`, `clean`, `merge --abort`, or a force push. A failed step stops the action with a notice.
 
+The header shows the version, the folder DevCraft started in, the current git branch, and how far it is ahead of or behind its upstream (for example `master +2`). DevCraft re-reads the branch and the count each time a command finishes and a menu is shown again, so a branch created or switched by DevCraft or in another terminal appears on the next menu. Prompts inside a command, and the startup stages, reuse the last value and run no git.
+
 ## DevCraft Control Folder
 
 The hidden `.devcraft/` folder is the source of truth for DevCraft workflow artifacts.

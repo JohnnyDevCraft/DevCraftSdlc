@@ -6,6 +6,8 @@ public interface IConsoleInteraction
 
     void ShowStartupStage(string message);
 
+    // Menu loops call this each time control returns to them, after a command has finished.
+    // It re-reads the git branch for the header before drawing it.
     void ShowMenuShell();
 
     string Ask(string prompt);

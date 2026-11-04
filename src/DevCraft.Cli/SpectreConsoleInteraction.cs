@@ -11,7 +11,7 @@ public sealed class SpectreConsoleInteraction : IConsoleInteraction
 
     public void ShowStartupStage(string message)
     {
-        ShowMenuShell();
+        DrawShell();
         AnsiConsole
             .Status()
             .Spinner(Spinner.Known.Dots)
@@ -19,7 +19,15 @@ public sealed class SpectreConsoleInteraction : IConsoleInteraction
             .Start(Markup.Escape(message), _ => Thread.Sleep(150));
     }
 
+    // A menu loop calls this when control returns to it, which is when a command has finished,
+    // so the header re-reads the branch here. Redraws inside a prompt use DrawShell and run no git.
     public void ShowMenuShell()
+    {
+        CliHeaderContextCache.Refresh();
+        DrawShell();
+    }
+
+    private static void DrawShell()
     {
         AnsiConsole.Clear();
         ConsoleLogoWriter.Write(CliLogoRenderer.Create());
@@ -28,7 +36,7 @@ public sealed class SpectreConsoleInteraction : IConsoleInteraction
 
     public string Ask(string prompt)
     {
-        ShowMenuShell();
+        DrawShell();
 
         return AnsiConsole.Ask<string>(Markup.Escape(prompt));
     }
@@ -41,7 +49,7 @@ public sealed class SpectreConsoleInteraction : IConsoleInteraction
 
     public FieldEditResult EditFields(FieldEditOptions options)
     {
-        ShowMenuShell();
+        DrawShell();
 
         return TerminalGuiFieldEditor.Edit(options);
     }
@@ -58,14 +66,14 @@ public sealed class SpectreConsoleInteraction : IConsoleInteraction
 
     public TextEditResult EditText(TextEditOptions options)
     {
-        ShowMenuShell();
+        DrawShell();
 
         return TerminalGuiTextEditor.Edit(options);
     }
 
     public string Select(string title, IReadOnlyList<string> choices)
     {
-        ShowMenuShell();
+        DrawShell();
 
         return AnsiConsole.Prompt(
             new SelectionPrompt<string>()
@@ -75,7 +83,7 @@ public sealed class SpectreConsoleInteraction : IConsoleInteraction
 
     public IReadOnlyList<string> SelectMany(string title, IReadOnlyList<string> choices)
     {
-        ShowMenuShell();
+        DrawShell();
 
         return AnsiConsole.Prompt(
             new MultiSelectionPrompt<string>()

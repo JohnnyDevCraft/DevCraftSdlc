@@ -589,6 +589,28 @@ public sealed class FeatureCommandTests
     }
 
     [Fact]
+    public void FeatureActions_RedrawMenuShellAfterGitAction()
+    {
+        using TestDirectory root = new();
+        using TestDirectory profileRoot = new();
+        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
+        WriteSystemCentralRepository(
+            root.Path,
+            Guid.NewGuid().ToString(),
+            [SampleFeature("First Existing", "first-existing", "folder-one", "Implementation")]);
+        FakeConsoleInteraction console = new([], ["First Existing (first-existing)", "Create Branch", "Enter a custom branch name", "Back"]);
+        console.EnqueueValueEdit("topic/new-work");
+        FakeGitRunner git = new FakeGitRunner()
+            .On("symbolic-ref --short -q HEAD", output: "main\n")
+            .On("show-ref --verify --quiet refs/heads/topic/new-work", exitCode: 1);
+
+        FeatureCommand.Run(new StartupContext(root.Path, profile, Path.Combine(profile, "soul.md")), ["list"], console, new FakeFeatureAiSessionLauncher(), gitRunner: git, commitAgent: new FakeRepositoryDocumentAgent());
+
+        int afterBranch = console.Events.FindLastIndex(item => item.StartsWith("select:Created branch topic/new-work", StringComparison.Ordinal));
+        Assert.Equal("menu-shell", console.Events[afterBranch - 1]);
+    }
+
+    [Fact]
     public void ListFeatureActionsBackDoesNotLaunchOrSelectClient()
     {
         using TestDirectory root = new();

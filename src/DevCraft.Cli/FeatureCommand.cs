@@ -152,6 +152,8 @@ public static class FeatureCommand
 
         while (true)
         {
+            // Every git action runs from here, so redraw (and re-read the branch) each time an action finishes.
+            console.ShowMenuShell();
             string action = console.Select(
                 notice is null
                     ? FeatureActions
