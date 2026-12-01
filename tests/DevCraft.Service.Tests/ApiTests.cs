@@ -29,6 +29,20 @@ public sealed class ServiceFactory : WebApplicationFactory<Program>
 
     public string Root { get; }
 
+    public TestSecretStore Secrets { get; } = new();
+
+    public TestTrelloApi Trello { get; } = new();
+
+    /// <summary>Never the real keychain or Trello in tests.</summary>
+    protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+    {
+        builder.ConfigureServices(services =>
+        {
+            services.AddSingleton<DevCraft.Core.Secrets.ISecretStore>(Secrets);
+            services.AddSingleton<DevCraft.Core.Watchers.ITrelloApiFactory>(new TestTrelloApiFactory(Trello));
+        });
+    }
+
     public string DataFolder => Path.Combine(Root, "data");
 
     public string Token => File.ReadAllText(Path.Combine(DataFolder, "api-token")).Trim();
@@ -61,6 +75,7 @@ public sealed class ServiceFactory : WebApplicationFactory<Program>
     }
 }
 
+[Collection("Service")]
 public class ApiTests : IClassFixture<ServiceFactory>
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -193,7 +208,7 @@ public class ApiTests : IClassFixture<ServiceFactory>
     {
         var health = await _factory.CreateClient().GetFromJsonAsync<JsonObject>("/api/health");
 
-        Assert.Equal("2.0.0-beta.2", health!["version"]!.GetValue<string>());
+        Assert.Equal("2.0.0-beta.3", health!["version"]!.GetValue<string>());
     }
 
     [Fact]

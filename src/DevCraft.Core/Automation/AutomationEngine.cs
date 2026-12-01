@@ -171,6 +171,13 @@ public sealed class AutomationEngine(
             var alive = run.ProcessId is int pid && launcher.IsAlive(pid);
             if (run.Reported)
             {
+                // An interactive window belongs to the operator: the run closes, the window stays (RT-13).
+                if (run.Interactive)
+                {
+                    Close(run, run.Outcome ?? AgentRunOutcome.Completed);
+                    continue;
+                }
+
                 if (alive && now - (run.ReportedAt ?? now) > options.ReportedGrace)
                 {
                     launcher.Stop(run.ProcessId!.Value);
@@ -201,7 +208,7 @@ public sealed class AutomationEngine(
                 continue;
             }
 
-            if (now - run.StartedAt > options.AgentTimeout)
+            if (!run.Interactive && now - run.StartedAt > options.AgentTimeout)
             {
                 launcher.Stop(run.ProcessId!.Value);
                 Close(run, AgentRunOutcome.TimedOut);
@@ -515,6 +522,7 @@ public sealed class AutomationEngine(
             AgentId = agent.Id,
             Status = feature.Status,
             StartedAt = clock.UtcNow,
+            Interactive = feature.WorkItem.AutomationLevel == AutomationLevel.None,
         };
         var workingDirectory = WorkingCopyAllocator.PathOf(feature.Repo!);
         string prompt;
@@ -621,7 +629,8 @@ public sealed class AutomationEngine(
                 thinkingLevel,
                 workingDirectory,
                 promptFile,
-                Path.Combine(options.RunLogFolder, $"{run.Id:N}.log")));
+                Path.Combine(options.RunLogFolder, $"{run.Id:N}.log"),
+                run.Interactive));
         }
         catch (Exception exception)
         {

@@ -1,6 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { filter } from 'rxjs';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { ConnectionService } from '../../core/connection.service';
 import { DialogService } from '../../core/dialog.service';
@@ -12,15 +14,14 @@ import {
   ServiceResult,
   ServiceState,
   ServiceVerb,
-  TrelloWatcher,
-  TrelloWatcherStatus,
-  newTrelloWatcher,
+  TrelloWatcherView,
 } from '../../core/models';
 import { activeLevels, activeModels, activeSystems } from '../../shared/agent-choice';
+import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component';
 
 @Component({
   selector: 'dc-settings',
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule, DatePipe, TrelloWatcherWizardComponent],
   template: `
     <header class="page-head">
       <div>
@@ -205,42 +206,6 @@ import { activeLevels, activeModels, activeSystems } from '../../shared/agent-ch
           <label class="field check"><input type="checkbox" name="situationEnabled" [(ngModel)]="c.situation.enabled" /><span class="label">Situational awareness enabled</span></label>
         </fieldset>
 
-        <fieldset>
-          <legend class="label accent">Trello watchers</legend>
-          <p class="muted small help">
-            A watcher polls a Trello list, imports each new card as a Work Item and moves the card to the target list.
-            <strong>Board</strong> is a board URL, short link or id. <strong>Source list</strong> and <strong>target list</strong> are list names
-            as shown on the board. <strong>Key</strong> and <strong>token</strong> are the <em>names</em> of environment variables in your shell
-            that hold them, never the secrets themselves.
-          </p>
-          @for (w of watchers(); track $index; let i = $index) {
-            <div class="watcher form-grid" [attr.data-watcher]="i">
-              <label class="field"><span class="label">Name *</span><input [name]="'twName' + i" [(ngModel)]="w.name" required /></label>
-              <label class="field wide"><span class="label">Board *</span><input [name]="'twBoard' + i" [(ngModel)]="w.board" placeholder="https://trello.com/b/AbCd1234/my-board, AbCd1234 or a board id" /></label>
-              <label class="field"><span class="label">Source list *</span><input [name]="'twSource' + i" [(ngModel)]="w.sourceList" placeholder="e.g. To DevCraft" /></label>
-              <label class="field"><span class="label">Target list *</span><input [name]="'twTarget' + i" [(ngModel)]="w.targetList" placeholder="e.g. In DevCraft" /></label>
-              <label class="field"><span class="label">Interval (seconds)</span><input type="number" min="10" [name]="'twInterval' + i" [(ngModel)]="w.intervalSeconds" /></label>
-              <label class="field"><span class="label">API key variable</span><input class="mono" [name]="'twKey' + i" [(ngModel)]="w.apiKeyVariable" placeholder="TRELLO_KEY" /></label>
-              <label class="field"><span class="label">Token variable</span><input class="mono" [name]="'twToken' + i" [(ngModel)]="w.tokenVariable" placeholder="TRELLO_TOKEN" /></label>
-              <label class="field check"><input type="checkbox" [name]="'twEnabled' + i" [(ngModel)]="w.enabled" /><span class="label">Enabled</span></label>
-              <label class="field check"><input type="checkbox" [name]="'twAuto' + i" [(ngModel)]="w.autoReady" /><span class="label">Auto Ready</span></label>
-              @if (w.autoReady) {
-                <p class="warn-text small field wide" role="note">
-                  Auto Ready marks imported Work Items Ready, so cards start Full-automation agents without your approval.
-                </p>
-              }
-              <div class="actions left field wide">
-                <button type="button" class="btn danger-ghost small" (click)="removeWatcher(i)">Remove watcher</button>
-              </div>
-            </div>
-          } @empty {
-            <p class="muted small">No Trello watchers.</p>
-          }
-          <div class="actions left">
-            <button type="button" class="btn ghost small" (click)="addWatcher()">Add watcher</button>
-          </div>
-        </fieldset>
-
         <div class="actions">
           @if (saved()) {
             <span class="accent">Saved. Restart the service to apply.</span>
@@ -254,12 +219,17 @@ import { activeLevels, activeModels, activeSystems } from '../../shared/agent-ch
       <p class="error-text panel pad" role="alert">{{ loadError() }}</p>
     }
 
-    <section class="panel">
+    <section class="panel" data-panel="trello-watchers">
       <header class="panel-head">
-        <h2 class="label">Trello watcher status</h2>
+        <h2 class="label">Trello watchers</h2>
         <span class="spacer"></span>
-        <button type="button" class="btn ghost small" (click)="pollWatchers()" [disabled]="polling()">{{ polling() ? 'Polling…' : 'Poll now' }}</button>
+        <button type="button" class="btn ghost small" (click)="pollWatchers()" [disabled]="polling() || !watchers().length">{{ polling() ? 'Polling…' : 'Poll now' }}</button>
+        <button type="button" class="btn primary small" (click)="wizardOpen.set(true)">Add a watcher</button>
       </header>
+      <p class="muted small pad">
+        A watcher imports each new card on its intake list as a Work Item and moves the card to the imported list. To change a
+        watcher, remove it and add it again.
+      </p>
       @if (watcherError()) {
         <p class="error-text pad" role="alert">{{ watcherError() }}</p>
       }
@@ -267,31 +237,41 @@ import { activeLevels, activeModels, activeSystems } from '../../shared/agent-ch
         <table class="table">
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Enabled</th>
+              <th>Board</th>
+              <th>Intake → imported</th>
+              <th class="right">Interval</th>
+              <th>Auto Ready</th>
               <th>Last run</th>
-              <th class="right">Last imported</th>
-              <th class="right">Total imported</th>
+              <th class="right">Last / total imported</th>
               <th>Last error</th>
+              <th aria-label="Actions"></th>
             </tr>
           </thead>
           <tbody>
-            @for (st of watcherStatus(); track st.name) {
-              <tr>
-                <td>{{ st.name }}</td>
-                <td>{{ st.enabled ? 'Yes' : 'No' }}</td>
-                <td class="nowrap muted small">{{ st.lastRun ? (st.lastRun | date: 'medium') : 'Never' }}</td>
-                <td class="right">{{ st.lastImported }}</td>
-                <td class="right">{{ st.totalImported }}</td>
-                <td class="error-text small">{{ st.lastError }}</td>
+            @for (w of watchers(); track w.id) {
+              <tr [attr.data-watcher]="w.id">
+                <td>{{ w.boardName }}</td>
+                <td>{{ w.intakeListName }} → {{ w.importedListName }}</td>
+                <td class="right nowrap">{{ w.intervalSeconds }} s</td>
+                <td [class.warn-text]="w.autoReady">{{ w.autoReady ? 'Yes' : 'No' }}</td>
+                <td class="nowrap muted small">{{ w.lastRun ? (w.lastRun | date: 'medium') : 'Never' }}</td>
+                <td class="right">{{ w.lastImported }} / {{ w.totalImported }}</td>
+                <td class="error-text small">{{ w.lastError }}</td>
+                <td class="right">
+                  <button type="button" class="btn danger-ghost small" (click)="removeWatcher(w)" [disabled]="removing() === w.id">Remove</button>
+                </td>
               </tr>
             } @empty {
-              <tr><td colspan="6" class="muted">No Trello watchers are running. Saved watchers start after a service restart.</td></tr>
+              <tr><td colspan="8" class="muted">No Trello watchers. Add one to import cards from a Trello list.</td></tr>
             }
           </tbody>
         </table>
       </div>
     </section>
+
+    @if (wizardOpen()) {
+      <dc-trello-watcher-wizard (closed)="wizardOpen.set(false)" (created)="watcherAdded()" />
+    }
   `,
 })
 export class SettingsComponent {
@@ -329,15 +309,22 @@ export class SettingsComponent {
   protected readonly biModelKnown = computed(() => this.biModels().some((m) => m.value === this.biModel()));
   protected readonly biLevelKnown = computed(() => this.biLevels().some((t) => t.value === this.biLevel()));
 
-  // Trello watchers
-  protected readonly watchers = signal<TrelloWatcher[]>([]);
-  protected readonly watcherStatus = signal<TrelloWatcherStatus[]>([]);
+  // Trello watchers (stored by the service, not in AppConfig.json)
+  protected readonly watchers = signal<TrelloWatcherView[]>([]);
   protected readonly watcherError = signal<string | null>(null);
   protected readonly polling = signal(false);
+  protected readonly removing = signal<string | null>(null);
+  protected readonly wizardOpen = signal(false);
 
   constructor() {
     void this.load();
     if (this.desktop) void this.refreshState();
+    this.events.messages
+      .pipe(
+        filter((e) => e.kind === 'watcher'),
+        takeUntilDestroyed(inject(DestroyRef)),
+      )
+      .subscribe(() => void this.loadWatchers());
   }
 
   protected stateLabel(): string {
@@ -365,7 +352,6 @@ export class SettingsComponent {
       this.biSystem.set(config.builtInAgents?.system ?? '');
       this.biModel.set(config.builtInAgents?.model ?? '');
       this.biLevel.set(config.builtInAgents?.thinkingLevel ?? '');
-      this.watchers.set((config.trelloWatchers ?? []).map((w) => ({ ...newTrelloWatcher(), ...w })));
       this.health.set(health ? `${health.status}${health.version ? ` v${health.version}` : ''}` : null);
       this.config.set(config);
       this.featureTypes.set((config.featureTypes ?? []).join(', '));
@@ -378,7 +364,7 @@ export class SettingsComponent {
     } catch (e) {
       this.loadError.set(errorMessage(e));
     }
-    void this.loadWatcherStatus();
+    void this.loadWatchers();
   }
 
   protected async save(): Promise<void> {
@@ -395,25 +381,7 @@ export class SettingsComponent {
     }
     config.git.branchVariables = variables;
     config.builtInAgents = { ...config.builtInAgents, system: this.biSystem(), model: this.biModel(), thinkingLevel: this.biLevel() };
-    const watchers = this.watchers().map((w) => ({
-      ...w,
-      name: w.name.trim(),
-      board: w.board.trim(),
-      sourceList: w.sourceList.trim(),
-      targetList: w.targetList.trim(),
-      apiKeyVariable: w.apiKeyVariable.trim(),
-      tokenVariable: w.tokenVariable.trim(),
-      intervalSeconds: Number(w.intervalSeconds) || 60,
-    }));
-    if (watchers.some((w) => !w.name || !w.board || !w.sourceList || !w.targetList)) {
-      this.dialogs.error('Each Trello watcher needs a name, board, source list and target list.');
-      return;
-    }
-    if (watchers.some((w) => !w.apiKeyVariable || !w.tokenVariable)) {
-      this.dialogs.error('Each Trello watcher needs the names of the environment variables that hold the key and token.');
-      return;
-    }
-    config.trelloWatchers = watchers;
+    delete config['trelloWatchers'];
     this.busy.set(true);
     try {
       await this.api.saveSettings(config);
@@ -437,17 +405,9 @@ export class SettingsComponent {
     this.biLevel.set('');
   }
 
-  protected addWatcher(): void {
-    this.watchers.update((list) => [...list, newTrelloWatcher()]);
-  }
-
-  protected removeWatcher(index: number): void {
-    this.watchers.update((list) => list.filter((_, i) => i !== index));
-  }
-
-  protected async loadWatcherStatus(): Promise<void> {
+  protected async loadWatchers(): Promise<void> {
     try {
-      this.watcherStatus.set(await this.api.trelloWatchers());
+      this.watchers.set(await this.api.trelloWatchers());
       this.watcherError.set(null);
     } catch (e) {
       this.watcherError.set(errorMessage(e));
@@ -457,13 +417,36 @@ export class SettingsComponent {
   protected async pollWatchers(): Promise<void> {
     this.polling.set(true);
     try {
-      this.watcherStatus.set(await this.api.pollTrelloWatchers());
+      this.watchers.set(await this.api.pollTrelloWatchers());
       this.watcherError.set(null);
     } catch (e) {
       this.watcherError.set(errorMessage(e));
     } finally {
       this.polling.set(false);
     }
+  }
+
+  protected async removeWatcher(watcher: TrelloWatcherView): Promise<void> {
+    const ok = await this.dialogs.confirm(
+      `Stop watching '${watcher.intakeListName}' on '${watcher.boardName}'? Cards already imported stay as Work Items.`,
+      { title: 'Remove Trello watcher', confirmLabel: 'Remove', danger: true },
+    );
+    if (!ok) return;
+    this.removing.set(watcher.id);
+    try {
+      await this.api.deleteTrelloWatcher(watcher.id);
+      await this.loadWatchers();
+    } catch (e) {
+      this.dialogs.error(errorMessage(e));
+    } finally {
+      this.removing.set(null);
+    }
+  }
+
+  protected watcherAdded(): void {
+    this.wizardOpen.set(false);
+    this.dialogs.info('Trello watcher added.');
+    void this.loadWatchers();
   }
 
   protected async importLibrary(): Promise<void> {

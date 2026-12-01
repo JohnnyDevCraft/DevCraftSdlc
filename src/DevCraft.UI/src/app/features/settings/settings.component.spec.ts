@@ -1,10 +1,11 @@
 import { signal } from '@angular/core';
+import { Subject } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { SettingsComponent } from './settings.component';
 import { ApiService } from '../../core/api.service';
 import { ConnectionService } from '../../core/connection.service';
 import { DialogService } from '../../core/dialog.service';
-import { EventsService } from '../../core/events.service';
+import { EventsService, ServiceEvent } from '../../core/events.service';
 
 const systems = [
   {
@@ -43,17 +44,36 @@ function config() {
     shell: { executable: '' },
     situation: { enabled: false, scale: 'weeks' },
     featureTypes: ['feature'],
-    trelloWatchers: [],
   };
 }
 
+const watcher = {
+  id: 'w1',
+  boardId: 'b1',
+  boardName: 'Board One',
+  intakeListId: 'l2',
+  intakeListName: 'To DevCraft',
+  importedListId: 'l3',
+  importedListName: 'In DevCraft',
+  intervalSeconds: 90,
+  autoReady: true,
+  dateCreated: '2026-11-30T10:00:00Z',
+  lastRun: null,
+  lastImported: 2,
+  totalImported: 7,
+  lastError: 'Trello: 429',
+};
+
 async function render() {
+  const events = new Subject<ServiceEvent>();
   const api = {
     settings: vi.fn().mockResolvedValue(config()),
     health: vi.fn().mockResolvedValue({ status: 'running', version: '2.0.0' }),
     agentSystems: vi.fn().mockResolvedValue(systems),
-    trelloWatchers: vi.fn().mockResolvedValue([]),
-    pollTrelloWatchers: vi.fn().mockResolvedValue([]),
+    trelloWatchers: vi.fn().mockResolvedValue([watcher]),
+    pollTrelloWatchers: vi.fn().mockResolvedValue([watcher]),
+    deleteTrelloWatcher: vi.fn().mockResolvedValue(null),
+    trelloConnection: vi.fn().mockResolvedValue({ hasApiKey: true, connected: true, username: 'john', error: null }),
     saveSettings: vi.fn().mockResolvedValue({ ok: true, restartRequired: true }),
     importLibraryV1: vi.fn().mockResolvedValue({
       profileFolder: '/Users/someone/.DevCraft',
@@ -74,7 +94,7 @@ async function render() {
     providers: [
       { provide: ApiService, useValue: api },
       { provide: DialogService, useValue: dialogs },
-      { provide: EventsService, useValue: { restart: vi.fn() } },
+      { provide: EventsService, useValue: { restart: vi.fn(), messages: events.asObservable() } },
       {
         provide: ConnectionService,
         useValue: {
@@ -91,7 +111,7 @@ async function render() {
   const fixture = TestBed.createComponent(SettingsComponent);
   fixture.detectChanges();
   await settle(fixture);
-  return { fixture, element: fixture.nativeElement as HTMLElement, api, dialogs };
+  return { fixture, element: fixture.nativeElement as HTMLElement, api, dialogs, events };
 }
 
 async function settle(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }) {
@@ -149,5 +169,89 @@ describe('Settings', () => {
     expect(api.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ builtInAgents: { system: 'Codex', model: 'gpt-5', thinkingLevel: '' } }),
     );
+  });
+
+  it('lists Trello watchers without an edit control', async () => {
+    const { element } = await render();
+
+    const panel = element.querySelector('[data-panel="trello-watchers"]') as HTMLElement;
+    expect(panel).toBeTruthy();
+    const row = panel.querySelector('[data-watcher="w1"]') as HTMLElement;
+    expect(row.textContent).toContain('Board One');
+    expect(row.textContent).toContain('To DevCraft');
+    expect(row.textContent).toContain('In DevCraft');
+    expect(row.textContent).toContain('90');
+    expect(row.textContent).toContain('Yes');
+    expect(row.textContent).toContain('Never');
+    expect(row.textContent).toContain('7');
+    expect(row.textContent).toContain('Trello: 429');
+    const labels = Array.from(panel.querySelectorAll('button, a')).map((b) => b.textContent?.trim() ?? '');
+    expect(labels.some((l) => /edit/i.test(l))).toBe(false);
+    expect(element.querySelector('input[name="twBoard0"]')).toBeNull();
+  });
+
+  it('removes a watcher after confirmation', async () => {
+    const { fixture, element, api, dialogs } = await render();
+    const row = element.querySelector('[data-watcher="w1"]') as HTMLElement;
+    const remove = Array.from(row.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Remove');
+    expect(remove).toBeTruthy();
+    api.trelloWatchers.mockResolvedValue([]);
+
+    remove!.click();
+    await settle(fixture);
+
+    expect(dialogs.confirm).toHaveBeenCalled();
+    expect(api.deleteTrelloWatcher).toHaveBeenCalledWith('w1');
+    expect(element.querySelector('[data-watcher="w1"]')).toBeNull();
+  });
+
+  it('does not remove a watcher when the confirmation is declined', async () => {
+    const { fixture, element, api, dialogs } = await render();
+    dialogs.confirm.mockResolvedValue(false);
+    const row = element.querySelector('[data-watcher="w1"]') as HTMLElement;
+    Array.from(row.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Remove')!
+      .click();
+    await settle(fixture);
+    expect(api.deleteTrelloWatcher).not.toHaveBeenCalled();
+  });
+
+  it('polls watchers now', async () => {
+    const { fixture, element, api } = await render();
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Poll now')!
+      .click();
+    await settle(fixture);
+    expect(api.pollTrelloWatchers).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the wizard from Add a watcher', async () => {
+    const { fixture, element } = await render();
+    expect(element.querySelector('dc-trello-watcher-wizard')).toBeNull();
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Add a watcher')!
+      .click();
+    await settle(fixture);
+    expect(element.querySelector('dc-trello-watcher-wizard')).toBeTruthy();
+    expect(element.textContent).toContain('Connected to Trello as john');
+  });
+
+  it('reloads watchers when the service publishes a watcher event', async () => {
+    const { fixture, api, events } = await render();
+    const before = api.trelloWatchers.mock.calls.length;
+    events.next({ kind: 'watcher', id: 'w1', at: '2026-12-01T00:00:00Z' });
+    events.next({ kind: 'feature', id: 'f1', at: '2026-12-01T00:00:00Z' });
+    await settle(fixture);
+    expect(api.trelloWatchers.mock.calls.length).toBe(before + 1);
+  });
+
+  it('does not send trelloWatchers when saving settings', async () => {
+    const { fixture, element, api } = await render();
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Save settings')!
+      .click();
+    await settle(fixture);
+    expect(api.saveSettings).toHaveBeenCalledTimes(1);
+    expect(api.saveSettings.mock.calls[0][0]).not.toHaveProperty('trelloWatchers');
   });
 });

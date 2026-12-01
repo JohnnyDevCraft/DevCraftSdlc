@@ -36,6 +36,7 @@ import { AgentListComponent } from './agent-list.component';
               <span class="badge" [class.green]="s.active">{{ s.active ? 'Active' : 'Inactive' }}</span>
             </header>
             <p class="mono small break muted">{{ s.executable }} {{ s.arguments }}</p>
+            <p class="mono small break muted" title="Used for None automation runs, which open in a console window">interactive: {{ s.executable }} {{ s.interactiveArguments || '(default)' }}</p>
             <div class="two-col">
               <div>
                 <h3 class="label">Models</h3>

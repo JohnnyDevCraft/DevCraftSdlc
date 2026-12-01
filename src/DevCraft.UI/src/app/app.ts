@@ -3,6 +3,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { EventsService } from './core/events.service';
 import { DialogHostComponent } from './shared/dialog-host.component';
 import { ServiceBannerComponent } from './shared/service-banner.component';
+import { APP_VERSION } from './version';
 
 interface NavItem {
   path: string;
@@ -35,6 +36,11 @@ interface NavItem {
           <span class="live" [class.on]="events.connected()" aria-hidden="true"></span>
           <span class="label">{{ events.connected() ? 'Live' : 'Offline' }}</span>
         </div>
+        <footer class="sidenav-credits">
+          <p>Designed By: JohnnyDevCraft</p>
+          <p>Version: {{ version }}</p>
+          <p>Copyright © 2026</p>
+        </footer>
       </nav>
       <main class="content">
         <dc-service-banner />
@@ -46,6 +52,7 @@ interface NavItem {
 })
 export class App {
   protected readonly events = inject(EventsService);
+  protected readonly version = APP_VERSION;
 
   protected readonly nav: NavItem[] = [
     { path: '/board', label: 'Board' },

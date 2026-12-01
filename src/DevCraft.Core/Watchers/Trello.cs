@@ -1,13 +1,18 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using DevCraft.Core.Automation;
-using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
+using DevCraft.Core.Secrets;
 using DevCraft.Core.Workflow;
 
 namespace DevCraft.Core.Watchers;
+
+public sealed record TrelloMember(string Id, string Username, string FullName);
+
+public sealed record TrelloBoard(string Id, string Name);
 
 public sealed record TrelloList(string Id, string Name);
 
@@ -15,38 +20,45 @@ public sealed record TrelloCard(string Id, string ShortLink, string Name, string
 
 public interface ITrelloApi
 {
-    Task<IReadOnlyList<TrelloList>> GetListsAsync(string board, CancellationToken cancellationToken = default);
+    Task<TrelloMember> GetMemberAsync(CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<TrelloBoard>> GetBoardsAsync(CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<TrelloList>> GetListsAsync(string boardId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<TrelloCard>> GetCardsAsync(string listId, CancellationToken cancellationToken = default);
 
     Task MoveCardAsync(string cardId, string listId, CancellationToken cancellationToken = default);
 }
 
+public interface ITrelloApiFactory
+{
+    ITrelloApi Create(string key, string token);
+}
+
 public sealed record TrelloPollResult(int Imported, int Moved, string? Error);
 
 /// <summary>
-/// Imports new cards from a watched Trello list as Work Items (Name, Description, External ID, External URL; system
-/// Trello; automation Full) and moves each card to the target list (WI-13, WI-14). A card already imported is only
-/// moved, so a failed move never creates a duplicate.
+/// Imports new cards from a watcher's intake list as Work Items (Name, Description, External ID, External URL; system
+/// Trello; automation Full) and moves each card to the imported list (WI-13, WI-14). A card already imported is only
+/// moved, so a failed move never creates a duplicate. A missing board or list imports nothing (WI-18).
 /// </summary>
-public sealed class TrelloWatcher(DevCraftDbContext db, IClock clock)
+public sealed class TrelloCardImporter(DevCraftDbContext db, IClock clock)
 {
-    public async Task<TrelloPollResult> PollAsync(TrelloWatcherSettings settings, ITrelloApi api, CancellationToken cancellationToken = default)
+    public async Task<TrelloPollResult> PollAsync(TrelloWatcher watcher, ITrelloApi api, CancellationToken cancellationToken = default)
     {
         int imported = 0, moved = 0;
         try
         {
-            var lists = await api.GetListsAsync(settings.Board, cancellationToken);
-            var source = Find(lists, settings.SourceList);
-            var target = Find(lists, settings.TargetList);
-            if (source is null || target is null)
+            var lists = await api.GetListsAsync(watcher.BoardId, cancellationToken);
+            if (!lists.Any(l => l.Id == watcher.IntakeListId) || !lists.Any(l => l.Id == watcher.ImportedListId))
             {
-                var missing = source is null ? settings.SourceList : settings.TargetList;
-                return new TrelloPollResult(0, 0, $"List '{missing}' was not found on board {settings.Board}.");
+                var missing = lists.Any(l => l.Id == watcher.IntakeListId) ? watcher.ImportedListName : watcher.IntakeListName;
+                return new TrelloPollResult(0, 0, $"The list '{missing}' is no longer on the board '{watcher.BoardName}'. Remove this watcher and add a new one.");
             }
 
             var workflow = new WorkItemWorkflow(db, clock);
-            foreach (var card in await api.GetCardsAsync(source.Id, cancellationToken))
+            foreach (var card in await api.GetCardsAsync(watcher.IntakeListId, cancellationToken))
             {
                 var exists = db.WorkItems.Any(w => w.System == WorkItemSystem.Trello
                                                    && (w.ExternalId == card.ShortLink || w.ExternalId == card.Id || w.ExternalUrl == card.ShortUrl));
@@ -61,7 +73,7 @@ public sealed class TrelloWatcher(DevCraftDbContext db, IClock clock)
                         ExternalUrl = card.ShortUrl,
                         AutomationLevel = AutomationLevel.Full,
                     });
-                    if (settings.AutoReady)
+                    if (watcher.AutoReady)
                     {
                         workflow.MarkReady(item.Id);
                     }
@@ -69,7 +81,7 @@ public sealed class TrelloWatcher(DevCraftDbContext db, IClock clock)
                     imported++;
                 }
 
-                await api.MoveCardAsync(card.Id, target.Id, cancellationToken);
+                await api.MoveCardAsync(card.Id, watcher.ImportedListId, cancellationToken);
                 moved++;
             }
 
@@ -80,27 +92,28 @@ public sealed class TrelloWatcher(DevCraftDbContext db, IClock clock)
             return new TrelloPollResult(imported, moved, exception.Message);
         }
     }
-
-    private static TrelloList? Find(IReadOnlyList<TrelloList> lists, string nameOrId) =>
-        lists.FirstOrDefault(l => l.Id == nameOrId)
-        ?? lists.FirstOrDefault(l => string.Equals(l.Name.Trim(), nameOrId.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>The Trello REST API with the operator's key and token.</summary>
-public sealed partial class TrelloHttpApi(HttpClient http, string key, string token) : ITrelloApi
+public sealed class TrelloHttpApi(HttpClient http, string key, string token) : ITrelloApi
 {
     private const string Root = "https://api.trello.com/1";
 
-    /// <summary>The board ID or short link from a board URL, short link or ID.</summary>
-    public static string BoardKey(string board)
+    public async Task<TrelloMember> GetMemberAsync(CancellationToken cancellationToken = default)
     {
-        var match = BoardUrl().Match(board);
-        return match.Success ? match.Groups[1].Value : board.Trim();
+        var member = await http.GetFromJsonAsync<MemberDto>($"{Root}/members/me?fields=id,username,fullName&{Auth()}", cancellationToken);
+        return member is null ? throw new HttpRequestException("Trello returned no member.") : new TrelloMember(member.Id, member.Username, member.FullName ?? "");
     }
 
-    public async Task<IReadOnlyList<TrelloList>> GetListsAsync(string board, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<TrelloBoard>> GetBoardsAsync(CancellationToken cancellationToken = default)
     {
-        var lists = await http.GetFromJsonAsync<List<ListDto>>($"{Root}/boards/{Uri.EscapeDataString(BoardKey(board))}/lists?fields=id,name&{Auth()}", cancellationToken);
+        var boards = await http.GetFromJsonAsync<List<NamedDto>>($"{Root}/members/me/boards?filter=open&fields=id,name&{Auth()}", cancellationToken);
+        return (boards ?? []).Select(b => new TrelloBoard(b.Id, b.Name)).OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public async Task<IReadOnlyList<TrelloList>> GetListsAsync(string boardId, CancellationToken cancellationToken = default)
+    {
+        var lists = await http.GetFromJsonAsync<List<NamedDto>>($"{Root}/boards/{Uri.EscapeDataString(boardId)}/lists?filter=open&fields=id,name&{Auth()}", cancellationToken);
         return (lists ?? []).Select(l => new TrelloList(l.Id, l.Name)).ToList();
     }
 
@@ -118,10 +131,12 @@ public sealed partial class TrelloHttpApi(HttpClient http, string key, string to
 
     private string Auth() => $"key={Uri.EscapeDataString(key)}&token={Uri.EscapeDataString(token)}";
 
-    [GeneratedRegex(@"trello\.com/b/([A-Za-z0-9]+)")]
-    private static partial Regex BoardUrl();
+    private sealed record MemberDto(
+        [property: JsonPropertyName("id")] string Id,
+        [property: JsonPropertyName("username")] string Username,
+        [property: JsonPropertyName("fullName")] string? FullName);
 
-    private sealed record ListDto([property: JsonPropertyName("id")] string Id, [property: JsonPropertyName("name")] string Name);
+    private sealed record NamedDto([property: JsonPropertyName("id")] string Id, [property: JsonPropertyName("name")] string Name);
 
     private sealed record CardDto(
         [property: JsonPropertyName("id")] string Id,
@@ -131,33 +146,153 @@ public sealed partial class TrelloHttpApi(HttpClient http, string key, string to
         [property: JsonPropertyName("shortUrl")] string ShortUrl);
 }
 
-/// <summary>
-/// Reads the Trello key and token from the environment: the service's own first, else the operator's login shell, which
-/// a launchd or systemd service does not inherit (WI-16). Nothing is stored.
-/// </summary>
-public static class TrelloCredentials
+public sealed class TrelloHttpApiFactory(Func<HttpClient> client) : ITrelloApiFactory
 {
-    public static async Task<(string? Key, string? Token)> ResolveAsync(TrelloWatcherSettings settings, IShellRunner shell, string workingDirectory, CancellationToken cancellationToken = default)
+    public ITrelloApi Create(string key, string token) => new TrelloHttpApi(client(), key, token);
+}
+
+public sealed record TrelloConnectionStatus(bool HasApiKey, bool Connected, string? Username, string? Error);
+
+public sealed record TrelloConnectStart(bool Ok, string? Error, string? AuthorizeUrl);
+
+/// <summary>
+/// The operator's Trello connection (WI-16): the API key they enter once, and the token Trello's authorization page
+/// returns to the service's callback page. Both are kept in the OS keychain and never returned to the UI. Each
+/// authorization carries a one-time state value that expires after <see cref="StateLifetime"/>.
+/// </summary>
+public sealed partial class TrelloConnection(ISecretStore secrets, ITrelloApiFactory apis, IClock clock)
+{
+    public const string ApiKeySecret = "trello.api-key";
+    public const string TokenSecret = "trello.token";
+    public static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
+
+    private readonly ConcurrentDictionary<string, DateTime> _states = new(StringComparer.Ordinal);
+
+    public TrelloConnectStart Start(string? apiKey, string callbackBase)
     {
-        return (await ReadAsync(settings.ApiKeyVariable, shell, workingDirectory, cancellationToken),
-            await ReadAsync(settings.TokenVariable, shell, workingDirectory, cancellationToken));
+        try
+        {
+            var key = apiKey?.Trim();
+            if (!string.IsNullOrEmpty(key))
+            {
+                if (!KeyPattern().IsMatch(key))
+                {
+                    return new TrelloConnectStart(false, "That doesn't look like a Trello API key: it should be 32 letters and digits.", null);
+                }
+
+                secrets.Set(ApiKeySecret, key);
+            }
+            else
+            {
+                key = secrets.Get(ApiKeySecret);
+                if (string.IsNullOrEmpty(key))
+                {
+                    return new TrelloConnectStart(false, "Enter your Trello API key first.", null);
+                }
+            }
+
+            var now = clock.UtcNow;
+            foreach (var expired in _states.Where(s => s.Value <= now).Select(s => s.Key).ToList())
+            {
+                _states.TryRemove(expired, out _);
+            }
+
+            var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+            _states[state] = now + StateLifetime;
+            var returnUrl = $"{callbackBase.TrimEnd('/')}/trello/callback/{state}";
+            var url = "https://trello.com/1/authorize?expiration=never&name=DevCraft&scope=read%2Cwrite&response_type=token"
+                      + $"&callback_method=fragment&key={Uri.EscapeDataString(key)}&return_url={Uri.EscapeDataString(returnUrl)}";
+            return new TrelloConnectStart(true, null, url);
+        }
+        catch (SecretStoreException exception)
+        {
+            return new TrelloConnectStart(false, exception.Message, null);
+        }
     }
 
-    private static async Task<string?> ReadAsync(string name, IShellRunner shell, string workingDirectory, CancellationToken cancellationToken)
+    public async Task<WorkflowResult> CompleteAsync(string state, string? token, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(name) || !Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$"))
+        if (!_states.TryRemove(state ?? "", out var expires))
         {
-            return null;
+            return new WorkflowResult(false, "This authorization link is not valid. Start again from DevCraft.");
         }
 
-        if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
+        if (clock.UtcNow >= expires)
         {
-            return value;
+            return new WorkflowResult(false, "This authorization link has expired. Start again from DevCraft.");
         }
 
-        var command = OperatingSystem.IsWindows() ? $"[Environment]::GetEnvironmentVariable('{name}')" : $"printenv {name}";
-        var result = await shell.RunAsync(command, workingDirectory, cancellationToken);
-        var output = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
-        return result.ExitCode == 0 && !string.IsNullOrWhiteSpace(output) ? output : null;
+        token = token?.Trim();
+        if (string.IsNullOrEmpty(token) || !TokenPattern().IsMatch(token))
+        {
+            return new WorkflowResult(false, "Trello did not return a token.");
+        }
+
+        try
+        {
+            var key = secrets.Get(ApiKeySecret);
+            if (string.IsNullOrEmpty(key))
+            {
+                return new WorkflowResult(false, "The Trello API key is missing. Start again from DevCraft.");
+            }
+
+            await apis.Create(key, token).GetMemberAsync(cancellationToken);
+            secrets.Set(TokenSecret, token);
+            return new WorkflowResult(true);
+        }
+        catch (HttpRequestException exception)
+        {
+            return new WorkflowResult(false, $"Trello rejected the token: {exception.Message}");
+        }
+        catch (SecretStoreException exception)
+        {
+            return new WorkflowResult(false, exception.Message);
+        }
     }
+
+    public async Task<TrelloConnectionStatus> StatusAsync(CancellationToken cancellationToken = default)
+    {
+        string? key, token;
+        try
+        {
+            key = secrets.Get(ApiKeySecret);
+            token = secrets.Get(TokenSecret);
+        }
+        catch (SecretStoreException exception)
+        {
+            return new TrelloConnectionStatus(false, false, null, exception.Message);
+        }
+
+        var hasKey = !string.IsNullOrEmpty(key);
+        if (!hasKey || string.IsNullOrEmpty(token))
+        {
+            return new TrelloConnectionStatus(hasKey, false, null, null);
+        }
+
+        try
+        {
+            var member = await apis.Create(key!, token).GetMemberAsync(cancellationToken);
+            return new TrelloConnectionStatus(true, true, member.Username, null);
+        }
+        catch (HttpRequestException exception)
+        {
+            return new TrelloConnectionStatus(true, false, null, $"Trello rejected the saved token: {exception.Message}");
+        }
+    }
+
+    /// <summary>The API with the saved key and token, or null when DevCraft is not connected.</summary>
+    public ITrelloApi? Api()
+    {
+        var key = secrets.Get(ApiKeySecret);
+        var token = secrets.Get(TokenSecret);
+        return string.IsNullOrEmpty(key) || string.IsNullOrEmpty(token) ? null : apis.Create(key, token);
+    }
+
+    public void Disconnect() => secrets.Delete(TokenSecret);
+
+    [GeneratedRegex("^[A-Za-z0-9]{32}$")]
+    private static partial Regex KeyPattern();
+
+    [GeneratedRegex("^[A-Za-z0-9]{32,512}$")]
+    private static partial Regex TokenPattern();
 }

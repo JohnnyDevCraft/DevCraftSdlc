@@ -10,7 +10,7 @@ namespace DevCraft.Core.Data;
 /// </summary>
 public static class DatabaseInitializer
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     public static void Initialize(DevCraftDbContext context)
     {

@@ -10,7 +10,8 @@ public sealed record AgentLaunch(
     string? ThinkingLevel,
     string WorkingDirectory,
     string PromptFile,
-    string LogFile);
+    string LogFile,
+    bool Interactive = false);
 
 /// <summary>Starts agent processes in the operator's shell (RT-7) and watches them.</summary>
 public interface IAgentLauncher

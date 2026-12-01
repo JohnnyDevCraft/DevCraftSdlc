@@ -238,6 +238,12 @@ public class AgentSystem
     /// <summary>Non-interactive, full-access argument template (SA-12).</summary>
     public string Arguments { get; set; } = "";
 
+    /// <summary>
+    /// Full-access arguments for an interactive session in a console window (RT-13). Empty means the known default
+    /// for the executable.
+    /// </summary>
+    public string InteractiveArguments { get; set; } = "";
+
     public string ModelArg { get; set; } = "";
     public string ThinkingLevelArg { get; set; } = "";
     public string? Version { get; set; }
@@ -362,10 +368,36 @@ public class AgentRun
     /// <summary>Set when the agent reported completion or a block through the API.</summary>
     public bool Reported { get; set; }
 
+    /// <summary>The run opened in an interactive console window for the operator (RT-12).</summary>
+    public bool Interactive { get; set; }
+
     public DateTime? ReportedAt { get; set; }
 
     /// <summary>The working directory the run used.</summary>
     public string? WorkingDirectory { get; set; }
+}
+
+/// <summary>
+/// A Trello watcher (WI-13, WI-17): new cards in the intake list become Work Items and move to the imported list. Created
+/// by the Settings wizard and never edited. Names are kept for display and error messages.
+/// </summary>
+public class TrelloWatcher
+{
+    public const int MinimumIntervalSeconds = 15;
+
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string BoardId { get; set; } = "";
+    public string BoardName { get; set; } = "";
+    public string IntakeListId { get; set; } = "";
+    public string IntakeListName { get; set; } = "";
+    public string ImportedListId { get; set; } = "";
+    public string ImportedListName { get; set; } = "";
+    public int IntervalSeconds { get; set; } = 60;
+
+    /// <summary>Marks imported Work Items Ready, so agents start without the operator. Off by default.</summary>
+    public bool AutoReady { get; set; }
+
+    public DateTime DateCreated { get; set; } = DateTime.UtcNow;
 }
 
 public class SchemaInfo

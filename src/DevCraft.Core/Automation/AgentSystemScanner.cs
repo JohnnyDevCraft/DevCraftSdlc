@@ -17,6 +17,7 @@ public sealed partial class AgentSystemScanner(DevCraftDbContext db, IShellRunne
         string Name,
         string Executable,
         string Arguments,
+        string InteractiveArguments,
         string ModelArg,
         string ThinkingLevelArg,
         string[] Models,
@@ -24,9 +25,9 @@ public sealed partial class AgentSystemScanner(DevCraftDbContext db, IShellRunne
 
     public static readonly KnownSystem[] KnownSystems =
     [
-        new("Claude Code", "claude", "-p --dangerously-skip-permissions", "--model", "--effort",
+        new("Claude Code", "claude", "-p --dangerously-skip-permissions", "--dangerously-skip-permissions", "--model", "--effort",
             ["fable", "opus", "sonnet", "haiku"], ["low", "medium", "high", "xhigh", "max"]),
-        new("Codex", "codex", "exec --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -", "-m", "-c model_reasoning_effort={value}",
+        new("Codex", "codex", "exec --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -", "--dangerously-bypass-approvals-and-sandbox", "-m", "-c model_reasoning_effort={value}",
             ["gpt-5-codex", "gpt-5"], ["minimal", "low", "medium", "high"]),
     ];
 
@@ -69,12 +70,17 @@ public sealed partial class AgentSystemScanner(DevCraftDbContext db, IShellRunne
                 Name = known.Name,
                 Executable = known.Executable,
                 Arguments = known.Arguments,
+                InteractiveArguments = known.InteractiveArguments,
                 ModelArg = known.ModelArg,
                 ThinkingLevelArg = known.ThinkingLevelArg,
             };
             if (existing is null)
             {
                 db.AgentSystems.Add(system);
+            }
+            else if (string.IsNullOrWhiteSpace(existing.InteractiveArguments))
+            {
+                existing.InteractiveArguments = known.InteractiveArguments;
             }
 
             system.Active = true;

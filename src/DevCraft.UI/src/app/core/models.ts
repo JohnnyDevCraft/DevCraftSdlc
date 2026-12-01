@@ -306,6 +306,8 @@ export interface AgentSystem {
   name: string;
   executable: string;
   arguments: string;
+  /** Arguments for an interactive console session; empty means the known default for the executable. */
+  interactiveArguments: string;
   modelArg: string;
   thinkingLevelArg: string;
   version: string | null;
@@ -360,41 +362,47 @@ export interface AppConfig {
   shell: { executable: string };
   situation: { enabled: boolean; scale: string };
   featureTypes: string[];
-  trelloWatchers?: TrelloWatcher[];
   [extra: string]: unknown;
 }
 
-export interface TrelloWatcher {
+/** GET /api/trello/connection. The key and token never leave the service. */
+export interface TrelloConnectionStatus {
+  hasApiKey: boolean;
+  connected: boolean;
+  username: string | null;
+  error: string | null;
+}
+
+export interface TrelloBoard {
+  id: string;
   name: string;
-  enabled: boolean;
-  /** A board URL, short link or id. */
-  board: string;
-  sourceList: string;
-  targetList: string;
-  autoReady: boolean;
+}
+
+export interface TrelloList {
+  id: string;
+  name: string;
+}
+
+export interface TrelloWatcherRequest {
+  boardId: string;
+  intakeListId: string;
+  importedListId: string;
   intervalSeconds: number;
-  /** Names of environment variables holding the key and token, never the secrets themselves. */
-  apiKeyVariable: string;
-  tokenVariable: string;
+  autoReady: boolean;
 }
 
-export function newTrelloWatcher(): TrelloWatcher {
-  return {
-    name: '',
-    enabled: true,
-    board: '',
-    sourceList: '',
-    targetList: '',
-    autoReady: false,
-    intervalSeconds: 60,
-    apiKeyVariable: 'TRELLO_KEY',
-    tokenVariable: 'TRELLO_TOKEN',
-  };
-}
-
-export interface TrelloWatcherStatus {
-  name: string;
-  enabled: boolean;
+/** A Trello watcher as the service shows it, with its live run status. */
+export interface TrelloWatcherView {
+  id: string;
+  boardId: string;
+  boardName: string;
+  intakeListId: string;
+  intakeListName: string;
+  importedListId: string;
+  importedListName: string;
+  intervalSeconds: number;
+  autoReady: boolean;
+  dateCreated: string;
   lastRun: string | null;
   lastImported: number;
   totalImported: number;

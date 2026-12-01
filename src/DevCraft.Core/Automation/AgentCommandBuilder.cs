@@ -21,6 +21,27 @@ public static class AgentCommandBuilder
             : $"{command} < {shell.Quote(promptFile)}";
     }
 
+    /// <summary>
+    /// The command for an interactive session (RT-13): the system's interactive arguments, the model and thinking
+    /// level, and a short opening message that points the agent at the prompt file.
+    /// </summary>
+    public static string BuildInteractive(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell)
+    {
+        var arguments = !string.IsNullOrWhiteSpace(system.InteractiveArguments)
+            ? system.InteractiveArguments.Trim()
+            : AgentSystemScanner.KnownSystems.FirstOrDefault(k => string.Equals(k.Executable, Path.GetFileNameWithoutExtension(system.Executable), StringComparison.OrdinalIgnoreCase))?.InteractiveArguments
+              ?? throw new InvalidOperationException($"{system.Name} has no interactive arguments. Set them on the agent system to run it in a console window.");
+
+        var parts = new List<string> { system.Executable, arguments };
+        AddValue(parts, system.ModelArg, model, shell);
+        AddValue(parts, system.ThinkingLevelArg, thinkingLevel, shell);
+        parts.Add(shell.Quote(OpeningMessage(promptFile)));
+        return string.Join(' ', parts);
+    }
+
+    public static string OpeningMessage(string promptFile) =>
+        $"Read the file {promptFile} and follow its instructions exactly. The operator is watching this session and may answer your questions here; when the step is done, report to DevCraft as the instructions say.";
+
     private static void AddValue(List<string> parts, string argument, string? value, IShellRunner shell)
     {
         if (string.IsNullOrWhiteSpace(argument) || string.IsNullOrWhiteSpace(value))
