@@ -10,7 +10,13 @@ public static class RunEndpoints
 {
     public sealed record ImplementationRequest(string? PrTitle, string? PrDescription, string? Branch);
 
-    public sealed record WorkInitRequest(List<WorkInitProject>? Projects, List<WorkInitFeature>? Features);
+    public sealed record WorkInitRequest(
+        string? Dossier,
+        string? Description,
+        string? ReproSteps,
+        string? AcceptanceCriteria,
+        List<WorkInitProject>? Projects,
+        List<WorkInitFeature>? Features);
 
     public sealed record FailRequest(string? Reason);
 
@@ -53,7 +59,8 @@ public static class RunEndpoints
             reporter.Run(r => r.Unblock(id, body.Comment ?? "Resolved by the Blocked agent.")));
 
         runs.MapPost("/{id:guid}/work-init", (Guid id, WorkInitRequest body, Reporter reporter) =>
-            reporter.Run(r => r.CompleteWorkInit(id, body.Projects ?? [], body.Features ?? [])));
+            reporter.Run(r => r.CompleteWorkInit(id, new WorkInitResult(
+                body.Dossier, body.Description, body.ReproSteps, body.AcceptanceCriteria, body.Projects ?? [], body.Features ?? []))));
 
         runs.MapPost("/{id:guid}/import", (Guid id, ImportResult body, Reporter reporter) =>
             reporter.Run(r => r.CompleteImport(id, body)));

@@ -19,9 +19,13 @@ public enum WorkItemStatus
     Canceled,
 }
 
-/// <summary>Feature document types. The work item dossier lives on <see cref="WorkItem.Dossier"/> (CL-014).</summary>
+/// <summary>
+/// Feature document types. The dossier lives on <see cref="WorkItem.Dossier"/>; Work Init copies it to each Feature as
+/// <see cref="WorkItemDossier"/> (CL-036).
+/// </summary>
 public enum FileType
 {
+    WorkItemDossier,
     PRDossier,
     Communication,
     Spec,

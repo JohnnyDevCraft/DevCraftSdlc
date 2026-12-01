@@ -33,12 +33,26 @@ internal sealed class FakeGitInspector : IGitInspector
 {
     public HashSet<string> Dirty { get; } = new(StringComparer.Ordinal);
     public List<(string Remote, string Path)> Clones { get; } = [];
+    public Dictionary<string, string> Branches { get; } = new(StringComparer.Ordinal);
+    public List<(string Path, string Branch)> Checkouts { get; } = [];
+    public string Default { get; set; } = "main";
 
     public bool Exists(string path) => true;
 
     public bool IsDirty(string path) => Dirty.Contains(path);
 
     public void Clone(string remote, string path) => Clones.Add((remote, path));
+
+    public string? CurrentBranch(string path) => Branches.TryGetValue(path, out var branch) ? branch : Default;
+
+    public string DefaultBranch(string path) => Default;
+
+    public bool Checkout(string path, string branch)
+    {
+        Checkouts.Add((path, branch));
+        Branches[path] = branch;
+        return true;
+    }
 }
 
 internal sealed class FakeShellRunner : IShellRunner

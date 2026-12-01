@@ -28,6 +28,42 @@ public sealed class GitInspector : IGitInspector
         }
     }
 
+    public string? CurrentBranch(string path)
+    {
+        var (exitCode, output) = Run(path, "symbolic-ref", "--quiet", "--short", "HEAD");
+        return exitCode == 0 && !string.IsNullOrWhiteSpace(output) ? output.Trim() : null;
+    }
+
+    public string DefaultBranch(string path)
+    {
+        var (exitCode, output) = Run(path, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
+        if (exitCode == 0 && output.Trim().StartsWith("origin/", StringComparison.Ordinal))
+        {
+            return output.Trim()["origin/".Length..];
+        }
+
+        foreach (var candidate in new[] { "main", "master" })
+        {
+            if (Run(path, "rev-parse", "--verify", "--quiet", "refs/heads/" + candidate).ExitCode == 0)
+            {
+                return candidate;
+            }
+        }
+
+        return "main";
+    }
+
+    public bool Checkout(string path, string branch)
+    {
+        if (Run(path, "checkout", branch).ExitCode != 0)
+        {
+            return false;
+        }
+
+        Run(path, "pull", "--ff-only");
+        return true;
+    }
+
     private static (int ExitCode, string Output) Run(string workingDirectory, params string[] arguments)
     {
         var info = new ProcessStartInfo("git")

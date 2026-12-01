@@ -6,6 +6,9 @@ public sealed class TickReport
     public DateTime At { get; set; }
     public List<Guid> WaitingForCopy { get; } = [];
     public List<string> DirtyCopies { get; } = [];
+    public List<string> OffBaseBranch { get; } = [];
+    public List<string> ResetCopies { get; } = [];
+    public List<Guid> WaitingForRepoGroup { get; } = [];
     public List<Guid> NoAgent { get; } = [];
     public List<Guid> WaitingForSlot { get; } = [];
     public List<Guid> Started { get; } = [];

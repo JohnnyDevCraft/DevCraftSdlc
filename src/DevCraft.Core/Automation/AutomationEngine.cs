@@ -5,6 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Core.Automation;
 
+public sealed record ImportStartResult(bool Ok, string? Error, Guid? WorkItemId, Guid? RunId)
+{
+    public static ImportStartResult Fail(string error) => new(false, error, null, null);
+}
+
 /// <summary>
 /// One pass of the automation loop (AU-1 to AU-27, RG-6 to RG-15). The service calls <see cref="TickAsync"/> every
 /// minute and after operator actions.
@@ -24,7 +29,9 @@ public sealed class AutomationEngine(
     {
         var report = new TickReport { At = clock.UtcNow };
         Housekeeping(startup);
-        new WorkingCopyAllocator(db, git).Allocate(report);
+        new RepoAvailability(db, git, options.BaseBranch).ResetReleasedCopies(report);
+        AssignInitPlans(report);
+        new WorkingCopyAllocator(db, git, options.BaseBranch).Allocate(report);
         await CreatePendingPullRequestsAsync(report, cancellationToken);
         StartEligibleRuns(report);
         return report;
@@ -45,11 +52,7 @@ public sealed class AutomationEngine(
             return WorkflowResult.Fail($"{item.System} Work Items have no tracker to import from.");
         }
 
-        var skill = db.Skills.FirstOrDefault(s => s.Name == skillName);
-        if (skill is null)
-        {
-            return WorkflowResult.Fail($"No skill named '{skillName}' is in the library.");
-        }
+        var skill = db.Skills.FirstOrDefault(s => s.Name == skillName)?.Content ?? TrackerInstructions.For(item.System);
 
         if (OpenRunCount() >= options.MaxConcurrentAgents)
         {
@@ -63,10 +66,70 @@ public sealed class AutomationEngine(
 
         var run = new AgentRun { Kind = AgentRunKind.Import, WorkItemId = item.Id, StartedAt = clock.UtcNow };
         var workingDirectory = WorkItemFolder(item);
-        var prompt = prompts.BuildImport(item, run, skill.Content, reference, workingDirectory);
+        var prompt = prompts.BuildImport(item, run, skill, reference, workingDirectory);
         return Launch(run, system!, choice!.Model, choice.ThinkingLevel, workingDirectory, prompt, null, null)
             ? WorkflowResult.Success
             : WorkflowResult.Fail(item.LastError ?? "The import agent could not be started.");
+    }
+
+    /// <summary>
+    /// Creates a Work Item from a tracker URL and starts an import run with the agent system, model and thinking level
+    /// the operator chose (WI-12). The Work Item starts Unapproved with automation None.
+    /// </summary>
+    public ImportStartResult StartImportFromUrl(WorkItemSystem system, string url, Guid agentSystemId, Guid modelId, Guid? thinkingLevelId)
+    {
+        if (system is not (WorkItemSystem.ADO or WorkItemSystem.Jira or WorkItemSystem.Trello))
+        {
+            return ImportStartResult.Fail("Choose ADO, Jira or Trello.");
+        }
+
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            return ImportStartResult.Fail("Enter the Work Item's http or https URL.");
+        }
+
+        var agentSystem = db.AgentSystems.FirstOrDefault(s => s.Id == agentSystemId && s.Active);
+        if (agentSystem is null)
+        {
+            return ImportStartResult.Fail("Choose an active agent system.");
+        }
+
+        var model = db.AgentSystemModels.FirstOrDefault(m => m.Id == modelId && m.AgentSystemId == agentSystemId);
+        if (model is null)
+        {
+            return ImportStartResult.Fail("The model does not belong to that agent system.");
+        }
+
+        AgentThinkingLevel? level = null;
+        if (thinkingLevelId is not null)
+        {
+            level = db.AgentThinkingLevels.FirstOrDefault(t => t.Id == thinkingLevelId && t.AgentSystemId == agentSystemId);
+            if (level is null)
+            {
+                return ImportStartResult.Fail("The thinking level does not belong to that agent system.");
+            }
+        }
+
+        if (OpenRunCount() >= options.MaxConcurrentAgents)
+        {
+            return ImportStartResult.Fail("The agent limit is reached. Try again when a run finishes.");
+        }
+
+        var item = new WorkItemWorkflow(db, clock).Create(new WorkItem
+        {
+            Name = "Importing " + uri,
+            System = system,
+            ExternalUrl = uri.ToString(),
+            AutomationLevel = AutomationLevel.None,
+        });
+        var skillName = DossierSkillName(system)!;
+        var how = db.Skills.FirstOrDefault(s => s.Name == skillName)?.Content ?? TrackerInstructions.For(system);
+        var run = new AgentRun { Kind = AgentRunKind.Import, WorkItemId = item.Id, StartedAt = clock.UtcNow };
+        var workingDirectory = WorkItemFolder(item);
+        var prompt = prompts.BuildImport(item, run, how, uri.ToString(), workingDirectory);
+        return Launch(run, agentSystem, model.Value, level?.Value, workingDirectory, prompt, null, null)
+            ? new ImportStartResult(true, null, item.Id, run.Id)
+            : ImportStartResult.Fail(item.LastError ?? "The import agent could not be started.");
     }
 
     /// <summary>Stops every open run of a Feature or Work Item (CL-032).</summary>
@@ -240,6 +303,79 @@ public sealed class AutomationEngine(
         }
     }
 
+    /// <summary>
+    /// Creates the Features of a Work Init plan in the first available Repo Group, copying the dossier to each, and moves
+    /// the Work Item to InProgress. Without an available group the plan waits for a later pass (CL-036 steps 4 to 6).
+    /// </summary>
+    private void AssignInitPlans(TickReport report)
+    {
+        var availability = new RepoAvailability(db, git, options.BaseBranch);
+        foreach (var item in db.WorkItems.Where(w => w.InitPlan != null).ToList())
+        {
+            if (item.Status is WorkItemStatus.Canceled or WorkItemStatus.Complete)
+            {
+                item.InitPlan = null;
+                continue;
+            }
+
+            var plan = WorkInitPlan.FromJson(item.InitPlan);
+            if (plan is null)
+            {
+                item.InitPlan = null;
+                continue;
+            }
+
+            var written = plan.Features.Select(f => f.ProjectId).Distinct().ToList();
+            var read = plan.Projects.Where(p => !p.Writes).Select(p => p.ProjectId).Except(written).ToList();
+            var choice = availability.FindGroup(written, read, report, item.Id);
+            if (choice is null)
+            {
+                report.WaitingForRepoGroup.Add(item.Id);
+                continue;
+            }
+
+            foreach (var project in plan.Projects)
+            {
+                if (!db.WorkItemProjects.Any(p => p.WorkItemId == item.Id && p.ProjectId == project.ProjectId))
+                {
+                    db.WorkItemProjects.Add(new WorkItemProject { WorkItemId = item.Id, ProjectId = project.ProjectId, Writes = project.Writes });
+                }
+            }
+
+            foreach (var planned in plan.Features)
+            {
+                var feature = new Feature
+                {
+                    Name = planned.Name.Trim(),
+                    Description = planned.Description ?? "",
+                    ProjectId = planned.ProjectId,
+                    WorkItemId = item.Id,
+                    RepoId = choice.Repos[planned.ProjectId].Id,
+                    Status = FeatureStatus.Discovery,
+                    StartDate = clock.UtcNow,
+                    StatusChangedAt = clock.UtcNow,
+                };
+                if (!string.IsNullOrWhiteSpace(item.Dossier))
+                {
+                    feature.Docs.Add(new FeatureDoc { Type = FileType.WorkItemDossier, Contents = item.Dossier });
+                }
+
+                if (!string.IsNullOrWhiteSpace(planned.Spec))
+                {
+                    feature.Docs.Add(new FeatureDoc { Type = FileType.Spec, Contents = planned.Spec });
+                }
+
+                db.Features.Add(feature);
+            }
+
+            item.InitPlan = null;
+            item.Status = WorkItemStatus.InProgress;
+            db.SaveChanges();
+        }
+
+        db.SaveChanges();
+    }
+
     private AgentRun? LatestImplementationRun(Guid featureId) =>
         db.AgentRuns.Where(r => r.FeatureId == featureId && r.Kind == AgentRunKind.StepAgent && r.Status == FeatureStatus.Implementation)
             .OrderByDescending(r => r.StartedAt)
@@ -294,7 +430,8 @@ public sealed class AutomationEngine(
 
         foreach (var item in ready)
         {
-            if (db.AgentRuns.Any(r => r.WorkItemId == item.Id && r.Kind == AgentRunKind.WorkInit && r.EndedAt == null))
+            if (item.InitPlan != null
+                || db.AgentRuns.Any(r => r.WorkItemId == item.Id && r.Kind == AgentRunKind.WorkInit && r.EndedAt == null))
             {
                 continue;
             }
@@ -303,7 +440,11 @@ public sealed class AutomationEngine(
             {
                 var run = new AgentRun { Kind = AgentRunKind.WorkInit, WorkItemId = item.Id, StartedAt = clock.UtcNow };
                 var workingDirectory = WorkItemFolder(item);
-                var prompt = prompts.BuildWorkInit(item, run, db.Projects.OrderBy(p => p.Name).ToList(), workingDirectory);
+                var skillName = DossierSkillName(item.System);
+                var skill = skillName is null ? null : db.Skills.FirstOrDefault(s => s.Name == skillName)?.Content;
+                var projects = db.Projects.OrderBy(p => p.Name).ToList();
+                var copies = db.Repos.Where(r => r.RepoGroupId != null).GroupBy(r => r.ProjectId).ToDictionary(g => g.Key, g => g.Count());
+                var prompt = prompts.BuildWorkInit(item, run, projects, workingDirectory, skill, copies);
                 return Launch(run, system!, choice!.Model, choice.ThinkingLevel, workingDirectory, prompt, null, null);
             }));
         }

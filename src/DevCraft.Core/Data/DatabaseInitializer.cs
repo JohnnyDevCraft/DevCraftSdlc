@@ -10,7 +10,7 @@ namespace DevCraft.Core.Data;
 /// </summary>
 public static class DatabaseInitializer
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     public static void Initialize(DevCraftDbContext context)
     {
@@ -27,6 +27,13 @@ public static class DatabaseInitializer
         {
             throw new InvalidOperationException(
                 $"The database schema version {info.Version} is newer than this DevCraft ({CurrentSchemaVersion}). Upgrade DevCraft.");
+        }
+
+        if (info.Version < CurrentSchemaVersion)
+        {
+            SchemaUpgrader.Upgrade(context, info.Version);
+            info.Version = CurrentSchemaVersion;
+            context.SaveChanges();
         }
     }
 

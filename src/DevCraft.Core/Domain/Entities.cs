@@ -26,6 +26,12 @@ public class WorkItem
     /// <summary>The last failure of a Work Init or import run, shown to the operator.</summary>
     public string? LastError { get; set; }
 
+    /// <summary>
+    /// A Work Init plan waiting for an available Repo Group (JSON; RG-16). DevCraft assigns it on a later pass without
+    /// rerunning the agent, then clears it.
+    /// </summary>
+    public string? InitPlan { get; set; }
+
     public List<WorkItemProject> Projects { get; set; } = [];
     public List<Feature> Features { get; set; } = [];
 

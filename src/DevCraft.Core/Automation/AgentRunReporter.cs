@@ -8,6 +8,26 @@ public sealed record WorkInitProject(Guid ProjectId, bool Writes);
 
 public sealed record WorkInitFeature(Guid ProjectId, string Name, string? Description, string? Spec);
 
+/// <summary>What the Work Init agent reports (CL-036 steps 1 to 3).</summary>
+public sealed record WorkInitResult(
+    string? Dossier,
+    string? Description,
+    string? ReproSteps,
+    string? AcceptanceCriteria,
+    IReadOnlyList<WorkInitProject> Projects,
+    IReadOnlyList<WorkInitFeature> Features);
+
+/// <summary>A Work Init plan kept on the Work Item until a Repo Group is available (RG-16).</summary>
+public sealed record WorkInitPlan(IReadOnlyList<WorkInitProject> Projects, IReadOnlyList<WorkInitFeature> Features)
+{
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    public string ToJson() => System.Text.Json.JsonSerializer.Serialize(this, Json);
+
+    public static WorkInitPlan? FromJson(string? json) =>
+        string.IsNullOrWhiteSpace(json) ? null : System.Text.Json.JsonSerializer.Deserialize<WorkInitPlan>(json, Json);
+}
+
 public sealed record ImportResult(
     string? ExternalId,
     string? ExternalUrl,
@@ -135,7 +155,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         return result;
     }
 
-    public WorkflowResult CompleteWorkInit(Guid runId, IReadOnlyList<WorkInitProject> projects, IReadOnlyList<WorkInitFeature> features)
+    /// <summary>
+    /// Stores what the Work Init agent found: the dossier and fields on the Work Item, and the Feature plan, which DevCraft
+    /// assigns to an available Repo Group on its next pass (CL-036 steps 4 to 6).
+    /// </summary>
+    public WorkflowResult CompleteWorkInit(Guid runId, WorkInitResult result)
     {
         var run = db.AgentRuns.FirstOrDefault(r => r.Id == runId);
         if (run is null || run.Kind != AgentRunKind.WorkInit || run.Reported || run.WorkItemId is null)
@@ -145,48 +169,35 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
 
         var workItem = db.WorkItems.Single(w => w.Id == run.WorkItemId);
         var known = db.Projects.Select(p => p.Id).ToHashSet();
-        if (features.Count == 0)
+        if (result.Features.Count == 0)
         {
             return WorkflowResult.Fail("At least one Feature is required.");
         }
 
-        if (projects.Any(p => !known.Contains(p.ProjectId)) || features.Any(f => !known.Contains(f.ProjectId)))
+        if (result.Projects.Any(p => !known.Contains(p.ProjectId)) || result.Features.Any(f => !known.Contains(f.ProjectId)))
         {
             return WorkflowResult.Fail("Unknown project ID.");
         }
 
-        var written = features.Select(f => f.ProjectId).ToHashSet();
-        foreach (var project in projects.Where(p => !written.Contains(p.ProjectId)).DistinctBy(p => p.ProjectId))
+        if (result.Features.Any(f => string.IsNullOrWhiteSpace(f.Name)))
         {
-            db.WorkItemProjects.Add(new WorkItemProject { WorkItemId = workItem.Id, ProjectId = project.ProjectId, Writes = false });
+            return WorkflowResult.Fail("Every Feature needs a name.");
         }
 
-        foreach (var projectId in written)
+        if (workItem.System is not (WorkItemSystem.AdHoc or WorkItemSystem.CustomUrl) && !string.IsNullOrWhiteSpace(result.Dossier))
         {
-            db.WorkItemProjects.Add(new WorkItemProject { WorkItemId = workItem.Id, ProjectId = projectId, Writes = true });
+            workItem.Dossier = result.Dossier.Trim();
         }
 
-        foreach (var item in features)
-        {
-            var feature = new Feature
-            {
-                Name = item.Name,
-                Description = item.Description ?? "",
-                ProjectId = item.ProjectId,
-                WorkItemId = workItem.Id,
-                Status = FeatureStatus.Discovery,
-                StartDate = clock.UtcNow,
-                StatusChangedAt = clock.UtcNow,
-            };
-            if (!string.IsNullOrWhiteSpace(item.Spec))
-            {
-                feature.Docs.Add(new FeatureDoc { Type = FileType.Spec, Contents = item.Spec });
-            }
-
-            db.Features.Add(feature);
-        }
-
-        workItem.Status = WorkItemStatus.InProgress;
+        workItem.Description = Prefer(result.Description, workItem.Description);
+        workItem.RepoSteps = Prefer(result.ReproSteps, workItem.RepoSteps);
+        workItem.AcceptanceCriteria = Prefer(result.AcceptanceCriteria, workItem.AcceptanceCriteria);
+        var written = result.Features.Select(f => f.ProjectId).ToHashSet();
+        var projects = result.Projects.Where(p => !written.Contains(p.ProjectId)).Select(p => p with { Writes = false })
+            .Concat(written.Select(id => new WorkInitProject(id, true)))
+            .DistinctBy(p => p.ProjectId)
+            .ToList();
+        workItem.InitPlan = new WorkInitPlan(projects, result.Features).ToJson();
         workItem.LastError = null;
         MarkReported(run, AgentRunOutcome.Completed);
         return WorkflowResult.Success;

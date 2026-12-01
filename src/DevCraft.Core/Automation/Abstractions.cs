@@ -31,6 +31,15 @@ public interface IGitInspector
     bool IsDirty(string path);
 
     void Clone(string remote, string path);
+
+    /// <summary>The checked-out branch, or null when it cannot be read (detached HEAD, not a repository).</summary>
+    string? CurrentBranch(string path);
+
+    /// <summary>The repository's default branch (<c>origin/HEAD</c>), else <c>main</c> or <c>master</c>.</summary>
+    string DefaultBranch(string path);
+
+    /// <summary>Checks out a branch and fast-forwards it from origin when possible; true when the checkout worked.</summary>
+    bool Checkout(string path, string branch);
 }
 
 public sealed record ShellResult(int ExitCode, string Output, string Error);

@@ -64,30 +64,51 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         return text.ToString();
     }
 
-    public string BuildWorkInit(WorkItem workItem, AgentRun run, IEnumerable<Project> projects, string workingDirectory)
+    public string BuildWorkInit(
+        WorkItem workItem,
+        AgentRun run,
+        IEnumerable<Project> projects,
+        string workingDirectory,
+        string? dossierSkill = null,
+        IReadOnlyDictionary<Guid, int>? workingCopies = null)
     {
         var text = Header(run, workingDirectory);
-        text.AppendLine("You are the DevCraft **Work Init** agent (built in).").AppendLine();
-        text.AppendLine($"Work Item: `{workItem.Id}` ({workItem.DisplayNumber}) - {workItem.Name}").AppendLine();
-        text.AppendLine("Read it with `GET /api/workitems/{id}` (description, reproduction steps, acceptance criteria, dossier).").AppendLine();
+        text.AppendLine("You are the DevCraft **WorkItem Init** agent.").AppendLine();
+        text.AppendLine($"Work Item: `{workItem.Id}` ({workItem.DisplayNumber}) - {workItem.Name}");
+        var url = string.IsNullOrWhiteSpace(workItem.ExternalUrl) ? "" : " " + workItem.ExternalUrl;
+        var id = string.IsNullOrWhiteSpace(workItem.ExternalId) ? "" : " (ID " + workItem.ExternalId + ")";
+        text.AppendLine($"Source: {workItem.System}{url}{id}").AppendLine();
+        text.AppendLine("Read what DevCraft already has with `GET /api/workitems/{id}`.").AppendLine();
+
         text.AppendLine("## Projects known to DevCraft").AppendLine();
         foreach (var project in projects)
         {
-            text.AppendLine($"- `{project.Id}` {project.Name} ({project.RemoteRepoUrl}){(string.IsNullOrWhiteSpace(project.Description) ? "" : " - " + project.Description)}");
+            var copies = workingCopies?.GetValueOrDefault(project.Id) ?? 0;
+            var description = string.IsNullOrWhiteSpace(project.Description) ? "" : " - " + project.Description;
+            text.AppendLine($"- `{project.Id}` {project.Name} ({project.RemoteRepoUrl}); working copies in Repo Groups: {copies}{description}");
         }
 
-        text.AppendLine().AppendLine("## Your step").AppendLine();
-        text.AppendLine($$"""
-            Decide which Projects this Work Item must change (written) and which it only needs to read. Create one
-            Feature per written Project, each with a name, a one-paragraph description and an initial `spec` in Markdown
-            (overview, goals, requirements, acceptance criteria). Then call:
+        text.AppendLine().AppendLine("## Your steps").AppendLine();
+        if (workItem.System is not (WorkItemSystem.AdHoc or WorkItemSystem.CustomUrl))
+        {
+            text.AppendLine($"1. Connect to {workItem.System} with the tools in your shell and build the Work Item **dossier**: a Markdown document with everything a developer needs (summary, type and status, description, acceptance criteria, reproduction steps, parent and linked items, linked code, discussion, open questions). Never change the tracker item.");
+            if (!string.IsNullOrWhiteSpace(dossierSkill))
+            {
+                text.AppendLine().AppendLine($"   How to read {workItem.System}:").AppendLine().AppendLine(dossierSkill.Trim()).AppendLine();
+            }
+        }
+        else
+        {
+            text.AppendLine("1. This is an ad hoc or custom URL Work Item: skip the dossier and work from the Work Item's own fields.");
+        }
 
-            `POST /api/runs/{{run.Id}}/work-init` with JSON
-            `{ "projects": [ { "projectId": "...", "writes": true } ], "features": [ { "projectId": "...", "name": "...", "description": "...", "spec": "..." } ] }`
-
-            If the Work Item cannot be understood well enough, call `POST /api/runs/{{run.Id}}/fail` with
-            `{ "reason": "..." }` instead. You must make exactly one of these calls.
-            """).AppendLine();
+        text.AppendLine("2. Write the Work Item's description, reproduction steps (for bugs) and acceptance criteria from the dossier and details.");
+        text.AppendLine("3. Decide which Projects this Work Item changes (one Feature per changed Project, each with a name, a one-paragraph description and an initial spec in Markdown) and which Projects it only needs to read. Only choose Projects that have working copies.");
+        text.AppendLine("4. Report with one call. DevCraft then picks a Repo Group where every repository you named is on its base branch with a clean working tree, creates the Features on those working copies, links them to their Projects and copies the dossier to each. When no group is available yet, DevCraft keeps your plan and assigns it later; you do not need to check git yourself.").AppendLine();
+        text.AppendLine($"`POST /api/runs/{run.Id}/work-init` with JSON:");
+        text.AppendLine("`{ \"dossier\": \"...\", \"description\": \"...\", \"reproSteps\": \"...\", \"acceptanceCriteria\": \"...\", \"projects\": [ { \"projectId\": \"...\", \"writes\": false } ], \"features\": [ { \"projectId\": \"...\", \"name\": \"...\", \"description\": \"...\", \"spec\": \"...\" } ] }`");
+        text.AppendLine("(omit `dossier` for ad hoc and custom URL items; `projects` lists the Projects only read).").AppendLine();
+        text.AppendLine($"If the Work Item cannot be understood or the tracker cannot be read, call `POST /api/runs/{run.Id}/fail` with `{{ \"reason\": \"...\" }}` instead. You must make exactly one of these calls.").AppendLine();
         Endpoints(text, run);
         return text.ToString();
     }
@@ -97,13 +118,13 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         var text = Header(run, workingDirectory);
         text.AppendLine($"You are the DevCraft **{workItem.System} import** agent (built in).").AppendLine();
         text.AppendLine($"Item reference given by the operator: `{reference}`").AppendLine();
-        text.AppendLine("## Skill").AppendLine().AppendLine(skill).AppendLine();
+        text.AppendLine($"## How to read {workItem.System}").AppendLine().AppendLine(skill).AppendLine();
         text.AppendLine("## Your step").AppendLine();
         text.AppendLine($$"""
             Using the skill and the tools in your shell, read the tracker item. Never change it. Then call
             `POST /api/runs/{{run.Id}}/import` with JSON
-            `{ "externalId": "...", "externalUrl": "...", "title": "...", "description": "...", "acceptanceCriteria": "...", "reproSteps": "...", "dossier": "..." }`
-            (Markdown values; omit what does not exist). If you cannot read the item, call `POST /api/runs/{{run.Id}}/fail`
+            `{ "externalId": "...", "externalUrl": "...", "title": "...", "description": "...", "acceptanceCriteria": "...", "reproSteps": "..." }`
+            (Markdown values; omit what does not exist; the WorkItem Init agent builds the dossier later). If you cannot read the item, call `POST /api/runs/{{run.Id}}/fail`
             with `{ "reason": "..." }`.
             """).AppendLine();
         Endpoints(text, run);
