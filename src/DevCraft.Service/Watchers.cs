@@ -1,96 +1,97 @@
 using System.Collections.Concurrent;
 using DevCraft.Core;
 using DevCraft.Core.Automation;
-using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
+using DevCraft.Core.Domain;
 using DevCraft.Core.Watchers;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Service;
 
-public sealed record WatcherStatus(string Name, bool Enabled, DateTime? LastRun, int LastImported, int TotalImported, string? LastError);
+public sealed record WatcherStatus(DateTime? LastRun, int LastImported, int TotalImported, string? LastError);
 
-/// <summary>Polls the configured Trello watchers and keeps their last status (WI-13).</summary>
+/// <summary>Polls the Trello watchers stored in the database and keeps their last status (WI-13, WI-18).</summary>
 public sealed class TrelloWatcherMonitor(
-    ServiceEnvironment environment,
     IDbContextFactory<DevCraftDbContext> dbFactory,
-    IShellRunner shell,
-    IHttpClientFactory httpFactory,
+    TrelloConnection connection,
     TickCoordinator coordinator,
     EventHub events,
     ILogger<TrelloWatcherMonitor> logger)
 {
-    private readonly ConcurrentDictionary<string, WatcherStatus> _status = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<Guid, WatcherStatus> _status = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public IReadOnlyList<WatcherStatus> Status() =>
-        environment.Config.TrelloWatchers
-            .Select(w => _status.TryGetValue(Key(w), out var status)
-                ? status with { Enabled = w.Enabled }
-                : new WatcherStatus(Key(w), w.Enabled, null, 0, 0, null))
-            .ToList();
+    public WatcherStatus? StatusOf(Guid watcherId) => _status.GetValueOrDefault(watcherId);
 
-    /// <summary>Polls every enabled watcher that is due, or all enabled watchers when <paramref name="force"/> is set.</summary>
-    public async Task<IReadOnlyList<WatcherStatus>> PollAsync(bool force, CancellationToken cancellationToken)
+    public void Forget(Guid watcherId) => _status.TryRemove(watcherId, out _);
+
+    public async Task<bool> AnyAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.TrelloWatchers.AnyAsync(cancellationToken);
+    }
+
+    /// <summary>Polls every watcher that is due, or every watcher when <paramref name="force"/> is set.</summary>
+    public async Task PollAsync(bool force, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var imported = 0;
-            foreach (var settings in environment.Config.TrelloWatchers.Where(w => w.Enabled))
+            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            var now = DateTime.UtcNow;
+            var due = (await db.TrelloWatchers.AsNoTracking().ToListAsync(cancellationToken))
+                .Where(w => force
+                            || _status.GetValueOrDefault(w.Id)?.LastRun is not DateTime last
+                            || now - last >= TimeSpan.FromSeconds(Math.Max(TrelloWatcher.MinimumIntervalSeconds, w.IntervalSeconds)))
+                .ToList();
+            if (due.Count == 0)
             {
-                var key = Key(settings);
-                _status.TryGetValue(key, out var previous);
-                var due = previous?.LastRun is not DateTime last
-                          || DateTime.UtcNow - last >= TimeSpan.FromSeconds(Math.Max(15, settings.IntervalSeconds));
-                if (!force && !due)
-                {
-                    continue;
-                }
+                return;
+            }
 
-                var result = await PollOneAsync(settings, cancellationToken);
+            ITrelloApi? api = null;
+            string? connectionError = null;
+            try
+            {
+                api = connection.Api();
+                connectionError = api is null ? "DevCraft is not connected to Trello. Add a watcher to connect again." : null;
+            }
+            catch (Core.Secrets.SecretStoreException exception)
+            {
+                connectionError = exception.Message;
+            }
+
+            var imported = 0;
+            foreach (var watcher in due)
+            {
+                var result = api is null
+                    ? new TrelloPollResult(0, 0, connectionError)
+                    : await new TrelloCardImporter(db, SystemClock.Instance).PollAsync(watcher, api, cancellationToken);
                 imported += result.Imported;
-                _status[key] = new WatcherStatus(key, true, DateTime.UtcNow, result.Imported, (previous?.TotalImported ?? 0) + result.Imported, result.Error);
+                var previous = _status.GetValueOrDefault(watcher.Id);
+                _status[watcher.Id] = new WatcherStatus(DateTime.UtcNow, result.Imported, (previous?.TotalImported ?? 0) + result.Imported, result.Error);
                 if (result.Error is not null)
                 {
-                    logger.LogWarning("Trello watcher {Watcher}: {Error}", key, result.Error);
+                    logger.LogWarning("Trello watcher {Board} / {List}: {Error}", watcher.BoardName, watcher.IntakeListName, result.Error);
                 }
             }
 
+            events.Publish("watcher");
             if (imported > 0)
             {
                 events.Publish("workitem");
                 coordinator.Trigger();
             }
-
-            return Status();
         }
         finally
         {
             _gate.Release();
         }
     }
-
-    private async Task<TrelloPollResult> PollOneAsync(TrelloWatcherSettings settings, CancellationToken cancellationToken)
-    {
-        var (key, token) = await TrelloCredentials.ResolveAsync(settings, shell, environment.DataFolder, cancellationToken);
-        if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(token))
-        {
-            return new TrelloPollResult(0, 0,
-                $"Set {settings.ApiKeyVariable} and {settings.TokenVariable} in your shell profile; DevCraft reads them from there and does not store them.");
-        }
-
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var api = new TrelloHttpApi(httpFactory.CreateClient("trello"), key, token);
-        return await new TrelloWatcher(db, SystemClock.Instance).PollAsync(settings, api, cancellationToken);
-    }
-
-    private static string Key(TrelloWatcherSettings settings) =>
-        string.IsNullOrWhiteSpace(settings.Name) ? $"{settings.Board} / {settings.SourceList}" : settings.Name;
 }
 
 /// <summary>Runs the Trello watchers on their intervals.</summary>
-public sealed class TrelloWatcherService(TrelloWatcherMonitor monitor, ServiceEnvironment environment) : BackgroundService
+public sealed class TrelloWatcherService(TrelloWatcherMonitor monitor) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -101,12 +102,19 @@ public sealed class TrelloWatcherService(TrelloWatcherMonitor monitor, ServiceEn
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (environment.Config.TrelloWatchers.Any(w => w.Enabled))
+            try
             {
-                await monitor.PollAsync(force: false, stoppingToken);
+                if (await monitor.AnyAsync(stoppingToken))
+                {
+                    await monitor.PollAsync(force: false, stoppingToken);
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // One bad poll must not stop the watcher service; the next pass tries again.
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+            await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
         }
     }
 }

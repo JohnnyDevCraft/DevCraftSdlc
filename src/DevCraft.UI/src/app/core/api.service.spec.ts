@@ -40,4 +40,24 @@ describe('ApiService', () => {
     request.flush({ ok: false, warning: 'The PR is not merged.' }, { status: 409, statusText: 'Conflict' });
     await expect(pending).rejects.toMatchObject({ status: 409, warning: 'The PR is not merged.' });
   });
+
+  it('calls the Trello connect, lists and watcher routes', async () => {
+    const connect = api.connectTrello({ apiKey: null });
+    const c = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/trello/connect'));
+    expect(c.request.method).toBe('POST');
+    expect(c.request.body).toEqual({ apiKey: null });
+    c.flush({ authorizeUrl: 'https://trello.com/1/authorize' });
+    await expect(connect).resolves.toEqual({ authorizeUrl: 'https://trello.com/1/authorize' });
+
+    const lists = api.trelloLists('b1');
+    const l = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/trello/boards/b1/lists'));
+    l.flush([]);
+    await lists;
+
+    const removal = api.deleteTrelloWatcher('w1');
+    const d = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/watchers/trello/w1'));
+    expect(d.request.method).toBe('DELETE');
+    d.flush(null, { status: 204, statusText: 'No Content' });
+    await removal;
+  });
 });

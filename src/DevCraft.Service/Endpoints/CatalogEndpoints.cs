@@ -229,6 +229,7 @@ public static class CatalogEndpoints
                 s.Name,
                 s.Executable,
                 s.Arguments,
+                s.InteractiveArguments,
                 s.ModelArg,
                 s.ThinkingLevelArg,
                 s.Version,
@@ -250,6 +251,7 @@ public static class CatalogEndpoints
             system.Name = body.Name;
             system.Executable = body.Executable;
             system.Arguments = body.Arguments;
+            system.InteractiveArguments = body.InteractiveArguments ?? "";
             system.ModelArg = body.ModelArg;
             system.ThinkingLevelArg = body.ThinkingLevelArg;
             system.Active = body.Active;

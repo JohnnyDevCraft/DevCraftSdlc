@@ -18,7 +18,11 @@ import {
   LibraryImportResult,
   LibraryKind,
   ProjectLinks,
-  TrelloWatcherStatus,
+  TrelloBoard,
+  TrelloConnectionStatus,
+  TrelloList,
+  TrelloWatcherRequest,
+  TrelloWatcherView,
   WorkItemDetail,
   WorkItemRequest,
   WorkItemSummary,
@@ -120,11 +124,38 @@ export class ApiService {
     return this.post('/api/loop/tick');
   }
 
-  trelloWatchers(): Promise<TrelloWatcherStatus[]> {
+  // ---- trello ----------------------------------------------------------------------------------------------------
+
+  trelloConnection(): Promise<TrelloConnectionStatus> {
+    return this.get('/api/trello/connection');
+  }
+
+  /** Starts the Trello sign-in. A null key reuses the saved one. */
+  connectTrello(body: { apiKey: string | null }): Promise<{ authorizeUrl: string }> {
+    return this.post('/api/trello/connect', body);
+  }
+
+  trelloBoards(): Promise<TrelloBoard[]> {
+    return this.get('/api/trello/boards');
+  }
+
+  trelloLists(boardId: string): Promise<TrelloList[]> {
+    return this.get(`/api/trello/boards/${encodeURIComponent(boardId)}/lists`);
+  }
+
+  trelloWatchers(): Promise<TrelloWatcherView[]> {
     return this.get('/api/watchers/trello');
   }
 
-  pollTrelloWatchers(): Promise<TrelloWatcherStatus[]> {
+  createTrelloWatcher(body: TrelloWatcherRequest): Promise<TrelloWatcherView> {
+    return this.post('/api/watchers/trello', body);
+  }
+
+  deleteTrelloWatcher(id: string): Promise<unknown> {
+    return this.delete(`/api/watchers/trello/${encodeURIComponent(id)}`);
+  }
+
+  pollTrelloWatchers(): Promise<TrelloWatcherView[]> {
     return this.post('/api/watchers/trello/poll');
   }
 

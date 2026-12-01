@@ -1,4 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 
 namespace DevCraft.Core.Data;
 
@@ -13,19 +18,111 @@ public static class SchemaUpgrader
         var provider = context.Database.ProviderName ?? "";
         for (var version = fromVersion; version < DatabaseInitializer.CurrentSchemaVersion; version++)
         {
-            foreach (var sql in StepsFrom(version, provider))
+            foreach (var (table, column, sql) in StepsFrom(version, provider))
             {
-                context.Database.ExecuteSqlRaw(sql);
+                if (!ColumnExists(context, table, column))
+                {
+                    context.Database.ExecuteSqlRaw(sql);
+                }
+            }
+
+            foreach (var table in TablesFrom(version))
+            {
+                CreateTable(context, table);
             }
         }
     }
 
-    private static IEnumerable<string> StepsFrom(int version, string provider) => version switch
+    private static IEnumerable<(string Table, string Column, string Sql)> StepsFrom(int version, string provider) => version switch
     {
         // Version 2 (2.0.0-beta.2): a Work Init plan waiting for a Repo Group.
-        1 => [AddColumn(provider, "WorkItems", "InitPlan")],
+        1 => [("WorkItems", "InitPlan", AddColumn(provider, "WorkItems", "InitPlan"))],
+        // Version 3 (2.0.0-beta.3): interactive agent runs (RT-12, RT-13).
+        2 =>
+        [
+            ("AgentSystems", "InteractiveArguments", AddTextColumnNotNull(provider, "AgentSystems", "InteractiveArguments")),
+            ("AgentRuns", "Interactive", AddBoolColumn(provider, "AgentRuns", "Interactive")),
+        ],
         _ => [],
     };
+
+    private static IEnumerable<string> TablesFrom(int version) => version switch
+    {
+        // Version 3 (2.0.0-beta.3): Trello watchers move from AppConfig.json to the database (DB-13).
+        2 => ["TrelloWatchers"],
+        _ => [],
+    };
+
+    /// <summary>Creates one table, with its indexes, exactly as EnsureCreated would for this provider.</summary>
+    private static void CreateTable(DevCraftDbContext context, string table)
+    {
+        if (TableExists(context, table))
+        {
+            return;
+        }
+
+        var model = context.GetService<IDesignTimeModel>().Model.GetRelationalModel();
+        var operations = context.GetService<IMigrationsModelDiffer>().GetDifferences(null, model)
+            .Where(o => o is CreateTableOperation create && create.Name == table
+                        || o is CreateIndexOperation index && index.Table == table)
+            .ToList();
+        foreach (var command in context.GetService<IMigrationsSqlGenerator>().Generate(operations, context.Model))
+        {
+            context.Database.ExecuteSqlRaw(command.CommandText);
+        }
+    }
+
+    private static bool TableExists(DevCraftDbContext context, string table) => Selects(context, table, "COUNT(*)");
+
+    private static bool ColumnExists(DevCraftDbContext context, string table, string column) =>
+        Selects(context, table, context.GetService<ISqlGenerationHelper>().DelimitIdentifier(column));
+
+    /// <summary>True when the SELECT runs; an upgrade step that already ran is then skipped, so an upgrade can resume.</summary>
+    private static bool Selects(DevCraftDbContext context, string table, string what)
+    {
+        var name = context.GetService<ISqlGenerationHelper>().DelimitIdentifier(table);
+        try
+        {
+#pragma warning disable EF1002 // Table and column names are constants from this class, not input.
+            context.Database.ExecuteSqlRaw($"SELECT {what} FROM {name} WHERE 1 = 0");
+#pragma warning restore EF1002
+            return true;
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return false;
+        }
+    }
+
+    private static string AddTextColumnNotNull(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] nvarchar(max) NOT NULL DEFAULT N''";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` longtext NOT NULL DEFAULT ('')";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NOT NULL DEFAULT ''";
+    }
+
+    private static string AddBoolColumn(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] bit NOT NULL DEFAULT 0";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` tinyint(1) NOT NULL DEFAULT 0";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NOT NULL DEFAULT 0";
+    }
 
     private static string AddColumn(string provider, string table, string column)
     {

@@ -1,4 +1,3 @@
-using DevCraft.Core.Configuration;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Watchers;
 
@@ -6,13 +5,27 @@ namespace DevCraft.Core.Tests;
 
 internal sealed class FakeTrelloApi : ITrelloApi
 {
+    public TrelloMember Member { get; set; } = new("m1", "operator", "The Operator");
+    public bool RejectToken { get; set; }
+    public List<TrelloBoard> Boards { get; } = [new("B1", "DevCraft"), new("B2", "Home")];
     public List<TrelloList> Lists { get; } = [new("L-new", "Incoming"), new("L-done", "Imported")];
     public Dictionary<string, List<TrelloCard>> Cards { get; } = new() { ["L-new"] = [], ["L-done"] = [] };
     public List<(string Card, string List)> Moves { get; } = [];
+    public List<string> ListRequests { get; } = [];
     public bool FailMoves { get; set; }
+    public bool BoardMissing { get; set; }
 
-    public Task<IReadOnlyList<TrelloList>> GetListsAsync(string board, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<TrelloList>>(Lists);
+    public Task<TrelloMember> GetMemberAsync(CancellationToken cancellationToken = default) =>
+        RejectToken ? throw new HttpRequestException("401 invalid token") : Task.FromResult(Member);
+
+    public Task<IReadOnlyList<TrelloBoard>> GetBoardsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<TrelloBoard>>(Boards);
+
+    public Task<IReadOnlyList<TrelloList>> GetListsAsync(string boardId, CancellationToken cancellationToken = default)
+    {
+        ListRequests.Add(boardId);
+        return BoardMissing ? throw new HttpRequestException("404 board not found") : Task.FromResult<IReadOnlyList<TrelloList>>(Lists);
+    }
 
     public Task<IReadOnlyList<TrelloCard>> GetCardsAsync(string listId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<TrelloCard>>(Cards[listId].ToList());
@@ -38,12 +51,14 @@ internal sealed class FakeTrelloApi : ITrelloApi
 
 public class TrelloWatcherTests
 {
-    private static TrelloWatcherSettings Settings(bool autoReady = false) => new()
+    private static TrelloWatcher Watcher(bool autoReady = false) => new()
     {
-        Name = "Inbox",
-        Board = "https://trello.com/b/BoArD123/devcraft",
-        SourceList = "Incoming",
-        TargetList = "Imported",
+        BoardId = "B1",
+        BoardName = "DevCraft",
+        IntakeListId = "L-new",
+        IntakeListName = "Incoming",
+        ImportedListId = "L-done",
+        ImportedListName = "Imported",
         AutoReady = autoReady,
     };
 
@@ -57,10 +72,11 @@ public class TrelloWatcherTests
         var api = new FakeTrelloApi();
         api.Cards["L-new"].Add(Card());
 
-        var result = await new TrelloWatcher(db, new FakeClock()).PollAsync(Settings(), api);
+        var result = await new TrelloCardImporter(db, new FakeClock()).PollAsync(Watcher(), api);
 
         Assert.Null(result.Error);
         Assert.Equal(1, result.Imported);
+        Assert.Equal(["B1"], api.ListRequests);
         var item = db.WorkItems.Single();
         Assert.Equal("Login page", item.Name);
         Assert.Equal("Users sign in.", item.Description);
@@ -80,7 +96,7 @@ public class TrelloWatcherTests
         var api = new FakeTrelloApi();
         api.Cards["L-new"].Add(Card());
 
-        await new TrelloWatcher(db, new FakeClock()).PollAsync(Settings(autoReady: true), api);
+        await new TrelloCardImporter(db, new FakeClock()).PollAsync(Watcher(autoReady: true), api);
 
         Assert.Equal(WorkItemStatus.Ready, db.WorkItems.Single().Status);
     }
@@ -92,11 +108,11 @@ public class TrelloWatcherTests
         using var db = directory.CreateContext();
         var api = new FakeTrelloApi { FailMoves = true };
         api.Cards["L-new"].Add(Card());
-        var watcher = new TrelloWatcher(db, new FakeClock());
+        var importer = new TrelloCardImporter(db, new FakeClock());
 
-        var first = await watcher.PollAsync(Settings(), api);
+        var first = await importer.PollAsync(Watcher(), api);
         api.FailMoves = false;
-        var second = await watcher.PollAsync(Settings(), api);
+        var second = await importer.PollAsync(Watcher(), api);
 
         Assert.Contains("401", first.Error);
         Assert.Single(db.WorkItems);
@@ -105,38 +121,73 @@ public class TrelloWatcherTests
     }
 
     [Fact]
-    public async Task Poll_UnknownList_ReportsError()
+    public async Task Poll_IntakeListGone_ReportsListByNameAndImportsNothing()
     {
         using var directory = new TestDirectory();
         using var db = directory.CreateContext();
-        var settings = Settings();
-        settings.SourceList = "Nope";
+        var api = new FakeTrelloApi();
+        api.Lists.RemoveAll(l => l.Id == "L-new");
 
-        var result = await new TrelloWatcher(db, new FakeClock()).PollAsync(settings, new FakeTrelloApi());
+        var result = await new TrelloCardImporter(db, new FakeClock()).PollAsync(Watcher(), api);
 
-        Assert.Contains("Nope", result.Error);
+        Assert.Contains("Incoming", result.Error);
+        Assert.Contains("DevCraft", result.Error);
         Assert.Empty(db.WorkItems);
     }
 
-    [Theory]
-    [InlineData("https://trello.com/b/BoArD123/devcraft", "BoArD123")]
-    [InlineData("BoArD123", "BoArD123")]
-    [InlineData("5f1e2d3c4b5a69788796a5b4", "5f1e2d3c4b5a69788796a5b4")]
-    public void BoardKey_AcceptsUrlShortLinkOrId(string board, string expected)
+    [Fact]
+    public async Task Poll_ImportedListGone_ReportsAndImportsNothing()
     {
-        Assert.Equal(expected, TrelloHttpApi.BoardKey(board));
+        using var directory = new TestDirectory();
+        using var db = directory.CreateContext();
+        var api = new FakeTrelloApi();
+        api.Cards["L-new"].Add(Card());
+        api.Lists.RemoveAll(l => l.Id == "L-done");
+
+        var result = await new TrelloCardImporter(db, new FakeClock()).PollAsync(Watcher(), api);
+
+        Assert.Contains("Imported", result.Error);
+        Assert.Empty(db.WorkItems);
     }
 
     [Fact]
-    public void Settings_Defaults()
+    public async Task Poll_BoardGone_ReportsError()
     {
-        var settings = new TrelloWatcherSettings();
+        using var directory = new TestDirectory();
+        using var db = directory.CreateContext();
 
-        Assert.True(settings.Enabled);
-        Assert.False(settings.AutoReady);
-        Assert.Equal(60, settings.IntervalSeconds);
-        Assert.Equal("TRELLO_KEY", settings.ApiKeyVariable);
-        Assert.Equal("TRELLO_TOKEN", settings.TokenVariable);
-        Assert.Empty(new AppConfig().TrelloWatchers);
+        var result = await new TrelloCardImporter(db, new FakeClock()).PollAsync(Watcher(), new FakeTrelloApi { BoardMissing = true });
+
+        Assert.Contains("404", result.Error);
+        Assert.Empty(db.WorkItems);
+    }
+
+    [Fact]
+    public void Watcher_Defaults()
+    {
+        var watcher = new TrelloWatcher();
+
+        Assert.False(watcher.AutoReady);
+        Assert.Equal(60, watcher.IntervalSeconds);
+        Assert.Equal(15, TrelloWatcher.MinimumIntervalSeconds);
+    }
+
+    [Fact]
+    public void Watchers_AreStoredInTheDatabase()
+    {
+        using var directory = new TestDirectory();
+        using (var db = directory.CreateContext())
+        {
+            db.TrelloWatchers.Add(Watcher(autoReady: true));
+            db.SaveChanges();
+        }
+
+        using (var db = directory.CreateContext())
+        {
+            var stored = db.TrelloWatchers.Single();
+            Assert.Equal("Incoming", stored.IntakeListName);
+            Assert.Equal("L-done", stored.ImportedListId);
+            Assert.True(stored.AutoReady);
+        }
     }
 }

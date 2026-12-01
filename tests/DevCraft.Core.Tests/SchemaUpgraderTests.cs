@@ -13,6 +13,8 @@ public class SchemaUpgraderTests
         using (var context = directory.CreateContext())
         {
             context.Database.ExecuteSqlRaw("ALTER TABLE \"WorkItems\" DROP COLUMN \"InitPlan\"");
+            context.Database.ExecuteSqlRaw("DROP TABLE \"TrelloWatchers\"");
+            DropVersion3Columns(context);
             context.SchemaInfo.Add(new SchemaInfo { Id = 1, Version = 1 });
             context.SaveChanges();
         }
@@ -26,7 +28,7 @@ public class SchemaUpgraderTests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(2, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             Assert.Equal("{}", context.WorkItems.Single().InitPlan);
         }
     }
@@ -39,8 +41,61 @@ public class SchemaUpgraderTests
 
         DatabaseInitializer.Initialize(context);
 
-        Assert.Equal(2, DatabaseInitializer.CurrentSchemaVersion);
-        Assert.Equal(2, context.SchemaInfo.Single().Version);
+        Assert.Equal(3, DatabaseInitializer.CurrentSchemaVersion);
+        Assert.Equal(3, context.SchemaInfo.Single().Version);
+    }
+
+    [Fact]
+    public void Initialize_Version2DatabaseThatAlreadyHasTheTable_StillUpgrades()
+    {
+        using var directory = new TestDirectory();
+        using (var context = directory.CreateContext())
+        {
+            context.SchemaInfo.Add(new SchemaInfo { Id = 1, Version = 2 });
+            context.SaveChanges();
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            DatabaseInitializer.Initialize(context);
+            Assert.Equal(3, context.SchemaInfo.Single().Version);
+        }
+    }
+
+    [Fact]
+    public void Initialize_Version2Database_AddsTrelloWatchersTable()
+    {
+        using var directory = new TestDirectory();
+        using (var context = directory.CreateContext())
+        {
+            context.Database.ExecuteSqlRaw("DROP TABLE \"TrelloWatchers\"");
+            DropVersion3Columns(context);
+            context.SchemaInfo.Add(new SchemaInfo { Id = 1, Version = 2 });
+            context.WorkItems.Add(new WorkItem { Name = "Kept", Number = 1 });
+            context.SaveChanges();
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            DatabaseInitializer.Initialize(context);
+            context.AgentSystems.Add(new AgentSystem { Name = "Claude Code", Executable = "claude", InteractiveArguments = "--dangerously-skip-permissions" });
+            context.TrelloWatchers.Add(new TrelloWatcher { BoardId = "B1", BoardName = "Board", IntakeListId = "L1", IntakeListName = "In", ImportedListId = "L2", ImportedListName = "Done" });
+            context.SaveChanges();
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            Assert.Equal(3, context.SchemaInfo.Single().Version);
+            Assert.Equal("In", context.TrelloWatchers.Single().IntakeListName);
+            Assert.Equal("Kept", context.WorkItems.Single().Name);
+            Assert.Equal("--dangerously-skip-permissions", context.AgentSystems.Single().InteractiveArguments);
+        }
+    }
+
+    private static void DropVersion3Columns(DevCraftDbContext context)
+    {
+        context.Database.ExecuteSqlRaw("ALTER TABLE \"AgentSystems\" DROP COLUMN \"InteractiveArguments\"");
+        context.Database.ExecuteSqlRaw("ALTER TABLE \"AgentRuns\" DROP COLUMN \"Interactive\"");
     }
 
     [Fact]

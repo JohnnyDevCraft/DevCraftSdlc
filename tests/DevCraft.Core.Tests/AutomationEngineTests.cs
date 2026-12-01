@@ -147,6 +147,77 @@ public class AutomationEngineTests
     }
 
     [Fact]
+    public async Task Tick_NoneAutomationRunRequest_OpensInteractiveRun()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Planning);
+        h.AddFeature(FeatureStatus.Planning, AutomationLevel.None);
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        Assert.True(Assert.Single(h.Launcher.Launches).Interactive);
+        Assert.True(h.Context.AgentRuns.Single().Interactive);
+    }
+
+    [Theory]
+    [InlineData(AutomationLevel.Full)]
+    [InlineData(AutomationLevel.Gated)]
+    public async Task Tick_AutomatedOrGatedRun_StaysInBackground(AutomationLevel automation)
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Research, gated: automation == AutomationLevel.Gated);
+        h.AddFeature(FeatureStatus.Research, automation);
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        Assert.False(Assert.Single(h.Launcher.Launches).Interactive);
+        Assert.False(h.Context.AgentRuns.Single().Interactive);
+    }
+
+    [Fact]
+    public async Task Housekeeping_InteractiveRun_IsNeverTimedOut()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Planning);
+        h.AddFeature(FeatureStatus.Planning, AutomationLevel.None);
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+        await h.Engine().TickAsync();
+
+        h.Clock.Advance(h.Options.AgentTimeout * 3);
+        await h.Engine().TickAsync();
+
+        Assert.Empty(h.Launcher.Stopped);
+        Assert.Null(h.Context.AgentRuns.Single().EndedAt);
+    }
+
+    [Fact]
+    public async Task Housekeeping_InteractiveRunReported_ClosesRunWithoutClosingWindow()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Planning);
+        h.AddFeature(FeatureStatus.Planning, AutomationLevel.None);
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+        await h.Engine().TickAsync();
+        var run = h.Context.AgentRuns.Single();
+        run.Reported = true;
+        run.ReportedAt = h.Clock.UtcNow;
+        run.Outcome = AgentRunOutcome.Completed;
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        Assert.Empty(h.Launcher.Stopped);
+        Assert.NotNull(h.Context.AgentRuns.Single().EndedAt);
+        Assert.Equal(AgentRunOutcome.Completed, h.Context.AgentRuns.Single().Outcome);
+    }
+
+    [Fact]
     public async Task Tick_NoAgentForStatus_ReportsAndStartsNothing()
     {
         using var h = new Harness();

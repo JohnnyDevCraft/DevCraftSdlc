@@ -25,7 +25,6 @@ public class AppConfig
     public SituationSettings Situation { get; set; } = new();
 
     /// <summary>Trello lists the service watches for new cards (WI-13).</summary>
-    public List<TrelloWatcherSettings> TrelloWatchers { get; set; } = [];
 
     public List<string> FeatureTypes { get; set; } = ["enabler", "bug", "story"];
 }
@@ -79,30 +78,4 @@ public class SituationSettings
 {
     public bool Enabled { get; set; } = true;
     public string Scale { get; set; } = "weeks";
-}
-
-/// <summary>
-/// One Trello watcher: new cards in <see cref="SourceList"/> become Work Items (Full automation) and are moved to
-/// <see cref="TargetList"/>. The key and token are read from the operator's shell environment (WI-16).
-/// </summary>
-public class TrelloWatcherSettings
-{
-    public string Name { get; set; } = "";
-    public bool Enabled { get; set; } = true;
-
-    /// <summary>Board URL, short link or ID.</summary>
-    public string Board { get; set; } = "";
-
-    /// <summary>List name or ID to watch.</summary>
-    public string SourceList { get; set; } = "";
-
-    /// <summary>List name or ID cards move to after import.</summary>
-    public string TargetList { get; set; } = "";
-
-    /// <summary>Marks imported Work Items Ready, so agents start without the operator's approval. Off by default.</summary>
-    public bool AutoReady { get; set; }
-
-    public int IntervalSeconds { get; set; } = 60;
-    public string ApiKeyVariable { get; set; } = "TRELLO_KEY";
-    public string TokenVariable { get; set; } = "TRELLO_TOKEN";
 }

@@ -23,7 +23,7 @@ builder.Services.AddDbContextFactory<DevCraftDbContext>(options =>
 builder.Services.AddSingleton(_ => AutomationOptions.From(environment.Config, environment.DataFolder, environment.Token, environment.Soul));
 builder.Services.AddSingleton(_ => new OperatorShell(environment.Config.Shell.Executable));
 builder.Services.AddSingleton<IShellRunner>(sp => sp.GetRequiredService<OperatorShell>());
-builder.Services.AddSingleton<ShellAgentLauncher>();
+builder.Services.AddSingleton(sp => new ShellAgentLauncher(sp.GetRequiredService<OperatorShell>()));
 builder.Services.AddSingleton<IAgentLauncher>(sp => sp.GetRequiredService<ShellAgentLauncher>());
 builder.Services.AddSingleton<IGitInspector, GitInspector>();
 builder.Services.AddSingleton<PullRequestService>();
@@ -32,6 +32,11 @@ builder.Services.AddSingleton<TickCoordinator>();
 builder.Services.AddSingleton<RunEndpoints.Reporter>();
 builder.Services.AddSingleton<FeatureEndpoints.Actions>();
 builder.Services.AddHttpClient("trello", client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton(_ => DevCraft.Core.Secrets.SecretStores.ForCurrentPlatform());
+builder.Services.AddSingleton<DevCraft.Core.Watchers.ITrelloApiFactory>(sp =>
+    new DevCraft.Core.Watchers.TrelloHttpApiFactory(() => sp.GetRequiredService<IHttpClientFactory>().CreateClient("trello")));
+builder.Services.AddSingleton(sp => new DevCraft.Core.Watchers.TrelloConnection(
+    sp.GetRequiredService<DevCraft.Core.Secrets.ISecretStore>(), sp.GetRequiredService<DevCraft.Core.Watchers.ITrelloApiFactory>(), DevCraft.Core.SystemClock.Instance));
 builder.Services.AddSingleton<TrelloWatcherMonitor>();
 builder.Services.AddHostedService<LoopService>();
 builder.Services.AddHostedService<TrelloWatcherService>();
@@ -72,14 +77,13 @@ app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env) =>
     env.SaveConfig(config);
     return Results.Ok(new { ok = true, restartRequired = true });
 });
-app.MapGet("/api/watchers/trello", (TrelloWatcherMonitor monitor) => Results.Ok(monitor.Status()));
-app.MapPost("/api/watchers/trello/poll", async (TrelloWatcherMonitor monitor) => Results.Ok(await monitor.PollAsync(force: true, CancellationToken.None)));
 app.MapPost("/api/loop/tick", async (TickCoordinator tick) => Results.Ok(await tick.TickAsync(false, CancellationToken.None)));
 
 RunEndpoints.Map(app);
 FeatureEndpoints.Map(app);
 WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
+TrelloEndpoints.Map(app);
 
 app.Run();
 

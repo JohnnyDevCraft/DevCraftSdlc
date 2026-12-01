@@ -34,6 +34,7 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
     public DbSet<ReviewAgentSkill> ReviewAgentSkills => Set<ReviewAgentSkill>();
     public DbSet<ReviewAgentGovernance> ReviewAgentGovernance => Set<ReviewAgentGovernance>();
     public DbSet<AgentRun> AgentRuns => Set<AgentRun>();
+    public DbSet<TrelloWatcher> TrelloWatchers => Set<TrelloWatcher>();
     public DbSet<SchemaInfo> SchemaInfo => Set<SchemaInfo>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -137,6 +138,16 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
         });
 
         modelBuilder.Entity<SchemaInfo>().Property(s => s.Id).ValueGeneratedNever();
+
+        modelBuilder.Entity<TrelloWatcher>(entity =>
+        {
+            entity.Property(w => w.BoardId).HasMaxLength(64);
+            entity.Property(w => w.IntakeListId).HasMaxLength(64);
+            entity.Property(w => w.ImportedListId).HasMaxLength(64);
+            entity.Property(w => w.BoardName).HasMaxLength(400);
+            entity.Property(w => w.IntakeListName).HasMaxLength(400);
+            entity.Property(w => w.ImportedListName).HasMaxLength(400);
+        });
     }
 
     private static void ConfigureAgent<T>(ModelBuilder modelBuilder, string table)
