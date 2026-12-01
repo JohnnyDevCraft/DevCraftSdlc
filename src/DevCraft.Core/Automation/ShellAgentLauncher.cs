@@ -69,21 +69,20 @@ public sealed class ShellAgentLauncher(OperatorShell shell) : IAgentLauncher
         }
     }
 
+    /// <summary>
+    /// Stops an agent this launcher started. A process ID recorded by an earlier service instance may since have been
+    /// reused by an unrelated process, so untracked IDs are never killed.
+    /// </summary>
     public void Stop(int processId)
     {
+        if (!_processes.TryRemove(processId, out var tracked))
+        {
+            return;
+        }
+
         try
         {
-            if (_processes.TryRemove(processId, out var tracked))
-            {
-                tracked.Kill(entireProcessTree: true);
-                return;
-            }
-
-            using var process = Process.GetProcessById(processId);
-            process.Kill(entireProcessTree: true);
-        }
-        catch (ArgumentException)
-        {
+            tracked.Kill(entireProcessTree: true);
         }
         catch (InvalidOperationException)
         {
