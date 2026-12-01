@@ -34,6 +34,7 @@ win:
 
 nsis:
   oneClick: false
+  buildUniversalInstaller: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
