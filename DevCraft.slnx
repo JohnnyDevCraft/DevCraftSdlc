@@ -1,8 +1,12 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/DevCraft.Cli/DevCraft.Cli.csproj" />
+    <Project Path="src/DevCraft.Core/DevCraft.Core.csproj" />
+    <Project Path="src/DevCraft.Service/DevCraft.Service.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/DevCraft.Cli.Tests/DevCraft.Cli.Tests.csproj" />
+    <Project Path="tests/DevCraft.Core.Tests/DevCraft.Core.Tests.csproj" />
+    <Project Path="tests/DevCraft.Service.Tests/DevCraft.Service.Tests.csproj" />
   </Folder>
 </Solution>

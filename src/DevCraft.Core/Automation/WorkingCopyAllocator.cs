@@ -1,0 +1,56 @@
+using DevCraft.Core.Data;
+using DevCraft.Core.Domain;
+using DevCraft.Core.Workflow;
+
+namespace DevCraft.Core.Automation;
+
+/// <summary>
+/// Gives working copies to open Features that have none (for example migrated Features), per Work Item, using the
+/// availability rule of <see cref="RepoAvailability"/> (RG-6, RG-7, RG-8, RG-13, RG-14, RG-16). Features of a Work Item
+/// already placed in a group stay in that group.
+/// </summary>
+public sealed class WorkingCopyAllocator(DevCraftDbContext db, IGitInspector git, string baseBranch = "")
+{
+    public static string PathOf(Repo repo) => Path.Combine(repo.RepoGroup?.Path ?? "", repo.FolderName);
+
+    public void Allocate(TickReport report)
+    {
+        var waiting = db.Features
+            .Where(f => f.RepoId == null && f.Status != FeatureStatus.Complete && f.Status != FeatureStatus.Canceled)
+            .Select(f => f.WorkItemId)
+            .Distinct()
+            .ToList();
+        var availability = new RepoAvailability(db, git, baseBranch);
+        foreach (var workItemId in waiting)
+        {
+            AllocateWorkItem(workItemId, availability, report);
+        }
+    }
+
+    private void AllocateWorkItem(Guid workItemId, RepoAvailability availability, TickReport report)
+    {
+        var features = db.Features.Where(f => f.WorkItemId == workItemId).ToList()
+            .Where(f => FeatureLifecycle.IsOpen(f.Status)).ToList();
+        var unassigned = features.Where(f => f.RepoId == null).ToList();
+        var written = unassigned.Select(f => f.ProjectId).Distinct().ToList();
+        var read = db.WorkItemProjects.Where(p => p.WorkItemId == workItemId && !p.Writes).Select(p => p.ProjectId).ToList()
+            .Except(written).ToList();
+        var placedGroup = features.Where(f => f.RepoId != null)
+            .Select(f => db.Repos.Where(r => r.Id == f.RepoId).Select(r => r.RepoGroupId).FirstOrDefault())
+            .FirstOrDefault(id => id != null);
+
+        var choice = availability.FindGroup(written, placedGroup is null ? read : [], report, workItemId, placedGroup);
+        if (choice is null)
+        {
+            report.WaitingForCopy.AddRange(unassigned.Select(f => f.Id));
+            return;
+        }
+
+        foreach (var feature in unassigned)
+        {
+            feature.RepoId = choice.Repos[feature.ProjectId].Id;
+        }
+
+        db.SaveChanges();
+    }
+}

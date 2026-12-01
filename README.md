@@ -15,7 +15,7 @@ The installer creates `~/.DevCraft`, copies the DevCraft binary and profile seed
 By default, the installer chooses the highest published DevCraft SemVer release, including prereleases such as beta builds. To install a specific release, set `DEVCRAFT_VERSION`, for example:
 
 ```sh
-DEVCRAFT_VERSION="1.0.0-beta.26" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
+DEVCRAFT_VERSION="2.0.0-beta.2" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
 ```
 
 After installation, refresh your shell:
@@ -41,7 +41,7 @@ The command works in both Windows PowerShell 5.1 and PowerShell 7. Set `DEVCRAFT
 To install a specific release, set `DEVCRAFT_VERSION` before running the installer:
 
 ```powershell
-$env:DEVCRAFT_VERSION="1.0.0-beta.26"; $env:DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc"; iwr https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.ps1 -UseB | iex
+$env:DEVCRAFT_VERSION="2.0.0-beta.2"; $env:DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc"; iwr https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.ps1 -UseB | iex
 ```
 
 Open a new PowerShell window after installation, then run:
@@ -65,6 +65,60 @@ devcraft merge ./configure.json
 ```
 
 The merge command reads `Skills`, `Standards`, `Architectures`, and `ProjectTypes` from the supplied JSON file and merges them into `~/.DevCraft/configure.json`. Existing entries with the same slug are replaced, and new slugs are appended.
+
+## Version 2: service, automation and desktop app
+
+Version 2 adds a background service (`devcraft-service`) that owns a relational database (SQLite by default; SQL
+Server or MySQL by setting), the Local DevCraft API on `127.0.0.1`, and a one-minute automation loop that runs agents
+for Work Items and their Features. The desktop app in `src/DevCraft.UI` and the CLI are clients of the service.
+
+Run the service as a per-user service (launchd on macOS, a systemd user unit on Linux, the sign-in Run key on
+Windows; no administrator rights):
+
+```sh
+devcraft service install     # also starts it
+devcraft service status      # not installed | stopped | running   (add --json for scripts)
+devcraft service stop
+devcraft service start
+devcraft service uninstall
+```
+
+Copy Version 1 data (catalog, projects, working copies, features and their documents, situational awareness, git
+branch settings) into the Version 2 database. Version 1 files are backed up and never changed, and the command can be
+run again safely:
+
+```sh
+devcraft migrate
+```
+
+Settings live in `AppConfig.json` beside the binaries (`~/.DevCraft`): data folder, database provider and connection
+string, API port (default 5517), agent limit (default 2), agent timeout (default 60 minutes), built-in agent system and
+model, branch template and base branch, and the shell used to start agents. Upgrades keep your values and add new
+settings with their defaults. `soul.md` beside it is given to every agent run. The API requires the bearer token stored
+in `<data folder>/api-token`.
+
+The install scripts above install the CLI and the service together, register the service and start it (set
+`DEVCRAFT_NO_SERVICE=1` to skip that). An upgrade stops the service, replaces both binaries and starts it again.
+
+### Desktop app
+
+The desktop app is installed separately and needs the service running; when it cannot reach the service it shows a
+banner with Install and Start buttons. Each GitHub Release has one installer per platform:
+
+| Platform | File |
+|---|---|
+| Windows x64 | `DevCraft-Setup-<version>-win-x64.exe` (per-user, no administrator rights) |
+| Windows Arm64 | `DevCraft-Setup-<version>-win-arm64.exe` |
+| Ubuntu/Debian x64 | `DevCraft-<version>-linux-amd64.deb` (`sudo apt install ./DevCraft-<version>-linux-amd64.deb`) |
+| Ubuntu/Debian Arm64 | `DevCraft-<version>-linux-arm64.deb` |
+| macOS Apple silicon | `DevCraft-<version>-mac-arm64.dmg` |
+
+The installers are not code-signed yet. Windows SmartScreen asks you to confirm ("More info", "Run anyway"). On macOS,
+open the app the first time with right-click, Open (or `xattr -dr com.apple.quarantine /Applications/DevCraft.app`).
+
+Agents run unattended with full access in your own login shell (so they have your `PATH`, `gh`, and tracker tools).
+Agent systems, models and thinking levels are found by scanning for `claude` and `codex` (Agents screen, Reinitialize
+agents).
 
 ## Release
 

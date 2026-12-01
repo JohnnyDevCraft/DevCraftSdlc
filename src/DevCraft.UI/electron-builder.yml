@@ -1,0 +1,56 @@
+# DevCraft desktop app installers: Windows x64/Arm64 (per-user NSIS), Linux x64/Arm64 (.deb for Ubuntu/Debian),
+# macOS Arm64 (DMG). Unsigned except an ad-hoc signature on macOS; see README.
+appId: com.xelseor.devcraft
+productName: DevCraft
+copyright: "© 2026 Xelseor LLC"
+directories:
+  output: release
+  buildResources: build
+files:
+  - package.json
+  - electron/**
+  - dist/DevCraft.UI/browser/**
+  - "!node_modules/**"
+asar: true
+artifactName: "DevCraft-${version}-${os}-${arch}.${ext}"
+
+mac:
+  target:
+    - target: dmg
+      arch: [arm64]
+  category: public.app-category.developer-tools
+  icon: build/icon.png
+  identity: "-"
+  hardenedRuntime: false
+
+dmg:
+  title: "DevCraft ${version}"
+
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+  icon: build/icon.png
+
+nsis:
+  oneClick: false
+  buildUniversalInstaller: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: DevCraft
+  artifactName: "DevCraft-Setup-${version}-win-${arch}.${ext}"
+
+linux:
+  target:
+    - target: deb
+      arch: [x64, arm64]
+  icon: build/icon.png
+  category: Development
+  maintainer: "JohnnyDevCraft <JohnnyDevCraft@users.noreply.github.com>"
+  synopsis: DevCraft desktop app
+  description: Feature board and Agent Manager for the DevCraft service.
+
+deb:
+  artifactName: "DevCraft-${version}-linux-${arch}.${ext}"

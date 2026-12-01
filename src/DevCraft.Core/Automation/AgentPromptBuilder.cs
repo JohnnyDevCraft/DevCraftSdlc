@@ -1,0 +1,233 @@
+using System.Text;
+using DevCraft.Core.Domain;
+
+namespace DevCraft.Core.Automation;
+
+/// <summary>
+/// Builds the default DevCraft prompt for each kind of run (AU-1, AU-3, AU-7, AU-9). Agents read the rest of their
+/// context (documents, library, log) from the Local DevCraft API.
+/// </summary>
+public sealed class AgentPromptBuilder(AutomationOptions options)
+{
+    public const string PrCreationSkillName = "PR Creation";
+
+    public string BuildStep(Feature feature, AgentBase agent, AgentRun run, string workingDirectory, string? prCreationSkill)
+    {
+        var text = Header(run, workingDirectory);
+        text.AppendLine($"You are the DevCraft agent for the **{feature.Status}** step of a Feature.").AppendLine();
+        FeatureFacts(text, feature);
+        text.AppendLine("## Your step").AppendLine();
+        text.AppendLine(Instructions(agent, StepInstructions(feature.Status))).AppendLine();
+        if (feature.Status == FeatureStatus.Implementation)
+        {
+            Implementation(text, feature, prCreationSkill);
+        }
+
+        Reporting(text, run, feature.Status == FeatureStatus.Implementation);
+        return text.ToString();
+    }
+
+    public string BuildBlocked(Feature feature, AgentBase agent, AgentRun run, string workingDirectory)
+    {
+        var text = Header(run, workingDirectory);
+        text.AppendLine("You are the DevCraft agent for **blocked** Features.").AppendLine();
+        FeatureFacts(text, feature);
+        text.AppendLine("## Your step").AppendLine();
+        text.AppendLine(Instructions(agent, DefaultAgentPrompts.Workflow[FeatureStatus.Blocked].Prompt)).AppendLine();
+        text.AppendLine("""
+            Read the Feature log with `GET /api/features/{id}/context`. When you resolved the block, call
+            `POST /api/runs/{runId}/unblock` with a comment explaining what you did. When only the operator can resolve it,
+            call `POST /api/runs/{runId}/comment` with what the operator must do, and leave the Feature blocked.
+            """).AppendLine();
+        Endpoints(text, run);
+        return text.ToString();
+    }
+
+    public string BuildReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory)
+    {
+        var text = Header(run, workingDirectory);
+        text.AppendLine($"You are the DevCraft review agent **{agent.Name}**.").AppendLine();
+        FeatureFacts(text, feature);
+        text.AppendLine("## Your review").AppendLine();
+        text.AppendLine(Instructions(agent, "Review the pull request for correctness, tests and maintainability.")).AppendLine();
+        text.AppendLine("## How to report").AppendLine();
+        text.AppendLine($"""
+            The pull request is {feature.PullRequestUrl}. Work in `{workingDirectory}`: if that folder is
+            not on the pull request branch, run `gh pr checkout {feature.PullRequestUrl}` there first.
+            Do not push, merge, approve or comment on GitHub. Record your review as one Markdown comment with
+            `POST /api/runs/{run.Id}/comment` (findings with file and line, severity, and suggested fixes; say plainly
+            if you found nothing). That call ends your run.
+            """).AppendLine();
+        Endpoints(text, run);
+        return text.ToString();
+    }
+
+    public string BuildWorkInit(
+        WorkItem workItem,
+        AgentRun run,
+        IEnumerable<Project> projects,
+        string workingDirectory,
+        string? dossierSkill = null,
+        IReadOnlyDictionary<Guid, int>? workingCopies = null)
+    {
+        var text = Header(run, workingDirectory);
+        text.AppendLine("You are the DevCraft **WorkItem Init** agent.").AppendLine();
+        text.AppendLine($"Work Item: `{workItem.Id}` ({workItem.DisplayNumber}) - {workItem.Name}");
+        var url = string.IsNullOrWhiteSpace(workItem.ExternalUrl) ? "" : " " + workItem.ExternalUrl;
+        var id = string.IsNullOrWhiteSpace(workItem.ExternalId) ? "" : " (ID " + workItem.ExternalId + ")";
+        text.AppendLine($"Source: {workItem.System}{url}{id}").AppendLine();
+        text.AppendLine("Read what DevCraft already has with `GET /api/workitems/{id}`.").AppendLine();
+
+        text.AppendLine("## Projects known to DevCraft").AppendLine();
+        foreach (var project in projects)
+        {
+            var copies = workingCopies?.GetValueOrDefault(project.Id) ?? 0;
+            var description = string.IsNullOrWhiteSpace(project.Description) ? "" : " - " + project.Description;
+            text.AppendLine($"- `{project.Id}` {project.Name} ({project.RemoteRepoUrl}); working copies in Repo Groups: {copies}{description}");
+        }
+
+        text.AppendLine().AppendLine("## Your steps").AppendLine();
+        if (workItem.System is not (WorkItemSystem.AdHoc or WorkItemSystem.CustomUrl))
+        {
+            text.AppendLine($"1. Connect to {workItem.System} with the tools in your shell and build the Work Item **dossier**: a Markdown document with everything a developer needs (summary, type and status, description, acceptance criteria, reproduction steps, parent and linked items, linked code, discussion, open questions). Never change the tracker item.");
+            if (!string.IsNullOrWhiteSpace(dossierSkill))
+            {
+                text.AppendLine().AppendLine($"   How to read {workItem.System}:").AppendLine().AppendLine(dossierSkill.Trim()).AppendLine();
+            }
+        }
+        else
+        {
+            text.AppendLine("1. This is an ad hoc or custom URL Work Item: skip the dossier and work from the Work Item's own fields.");
+        }
+
+        text.AppendLine("2. Write the Work Item's description, reproduction steps (for bugs) and acceptance criteria from the dossier and details.");
+        text.AppendLine("3. Decide which Projects this Work Item changes (one Feature per changed Project, each with a name, a one-paragraph description and an initial spec in Markdown) and which Projects it only needs to read. Only choose Projects that have working copies.");
+        text.AppendLine("4. Report with one call. DevCraft then picks a Repo Group where every repository you named is on its base branch with a clean working tree, creates the Features on those working copies, links them to their Projects and copies the dossier to each. When no group is available yet, DevCraft keeps your plan and assigns it later; you do not need to check git yourself.").AppendLine();
+        text.AppendLine($"`POST /api/runs/{run.Id}/work-init` with JSON:");
+        text.AppendLine("`{ \"dossier\": \"...\", \"description\": \"...\", \"reproSteps\": \"...\", \"acceptanceCriteria\": \"...\", \"projects\": [ { \"projectId\": \"...\", \"writes\": false } ], \"features\": [ { \"projectId\": \"...\", \"name\": \"...\", \"description\": \"...\", \"spec\": \"...\" } ] }`");
+        text.AppendLine("(omit `dossier` for ad hoc and custom URL items; `projects` lists the Projects only read).").AppendLine();
+        text.AppendLine($"If the Work Item cannot be understood or the tracker cannot be read, call `POST /api/runs/{run.Id}/fail` with `{{ \"reason\": \"...\" }}` instead. You must make exactly one of these calls.").AppendLine();
+        Endpoints(text, run);
+        return text.ToString();
+    }
+
+    public string BuildImport(WorkItem workItem, AgentRun run, string skill, string reference, string workingDirectory)
+    {
+        var text = Header(run, workingDirectory);
+        text.AppendLine($"You are the DevCraft **{workItem.System} import** agent (built in).").AppendLine();
+        text.AppendLine($"Item reference given by the operator: `{reference}`").AppendLine();
+        text.AppendLine($"## How to read {workItem.System}").AppendLine().AppendLine(skill).AppendLine();
+        text.AppendLine("## Your step").AppendLine();
+        text.AppendLine($$"""
+            Using the skill and the tools in your shell, read the tracker item. Never change it. Then call
+            `POST /api/runs/{{run.Id}}/import` with JSON
+            `{ "externalId": "...", "externalUrl": "...", "title": "...", "description": "...", "acceptanceCriteria": "...", "reproSteps": "..." }`
+            (Markdown values; omit what does not exist; the WorkItem Init agent builds the dossier later). If you cannot read the item, call `POST /api/runs/{{run.Id}}/fail`
+            with `{ "reason": "..." }`.
+            """).AppendLine();
+        Endpoints(text, run);
+        return text.ToString();
+    }
+
+    public static string StepInstructions(FeatureStatus status) => status switch
+    {
+        FeatureStatus.Discovery => "Understand the Feature: read the Work Item, its dossier and the Project documents. Write or improve the `Spec` document (overview, goals, non-goals, requirements, acceptance criteria, open questions).",
+        FeatureStatus.Clarification => "Resolve the open questions in the `Spec` document. Answer what the documents and code answer; when only the operator can answer, block with the questions, each with options and a recommendation.",
+        FeatureStatus.Research => "Research the current code, APIs and constraints the `Spec` depends on. Write the `Research` document with sources, findings, risks and the recommended direction.",
+        FeatureStatus.Planning => "Write the `Tasks` document: phases, explicit tasks, and named red, green and refactor tests per phase.",
+        FeatureStatus.Analysis => "Compare `Tasks` with `Spec` and `Research`. Write the `Analysis` document with each gap, inconsistency or risk and its resolution, and update `Spec` and `Tasks` to match. Block only for decisions that are the operator's.",
+        FeatureStatus.Implementation => "Implement the `Tasks` with TDD (red test, green code, refactor). Record changes and red/green/refactor evidence in the `Results` document.",
+        _ => "Do the work this status needs.",
+    };
+
+    private StringBuilder Header(AgentRun run, string workingDirectory)
+    {
+        var text = new StringBuilder();
+        text.AppendLine("# DevCraft agent run").AppendLine();
+        if (!string.IsNullOrWhiteSpace(options.Soul))
+        {
+            text.AppendLine("## Who you work for").AppendLine().AppendLine(options.Soul.Trim()).AppendLine();
+        }
+
+        text.AppendLine($"- Run ID: `{run.Id}`");
+        text.AppendLine($"- Working directory: `{workingDirectory}`");
+        text.AppendLine("- You run unattended with full access. Nobody is watching this session; talk to DevCraft only through its API.").AppendLine();
+        return text;
+    }
+
+    /// <summary>The agent's own prompt is its instructions (AG-11); the built-in text is only a fallback.</summary>
+    private static string Instructions(AgentBase agent, string fallback) =>
+        string.IsNullOrWhiteSpace(agent.PersonaPrompt) ? fallback : agent.PersonaPrompt.Trim();
+
+    private static void FeatureFacts(StringBuilder text, Feature feature)
+    {
+        text.AppendLine("## Feature").AppendLine();
+        text.AppendLine($"- Feature ID: `{feature.Id}`");
+        text.AppendLine($"- Name: {feature.Name}");
+        text.AppendLine($"- Work Item ID: `{feature.WorkItemId}`");
+        text.AppendLine($"- Project ID: `{feature.ProjectId}`");
+        if (!string.IsNullOrWhiteSpace(feature.Branch))
+        {
+            text.AppendLine($"- Branch: `{feature.Branch}`");
+        }
+
+        text.AppendLine();
+        text.AppendLine("Start by reading `GET /api/features/{id}/context`: the Feature, its documents and log, the Work Item, the Project documents, the linked standards, architectures and governance, and your skills.").AppendLine();
+    }
+
+    private void Implementation(StringBuilder text, Feature feature, string? prCreationSkill)
+    {
+        text.AppendLine("### Branch and pull request").AppendLine();
+        if (string.IsNullOrWhiteSpace(feature.Branch))
+        {
+            text.AppendLine("Create a new git branch for the Work Item before changing code.");
+            if (!string.IsNullOrWhiteSpace(options.BranchTemplate))
+            {
+                text.AppendLine($"Name it with the branching strategy `{options.BranchTemplate}`.");
+                foreach (var (name, value) in options.BranchVariables)
+                {
+                    text.AppendLine($"- `{{{name}}}` = `{value}`");
+                }
+            }
+        }
+        else
+        {
+            text.AppendLine($"Continue on the existing branch `{feature.Branch}`.");
+        }
+
+        var baseBranch = string.IsNullOrWhiteSpace(options.BaseBranch) ? "the repository's default branch" : $"`{options.BaseBranch}`";
+        text.AppendLine($"Branch from {baseBranch}. Commit your work and push the branch to `origin`. Do not create the pull request yourself; DevCraft creates it.").AppendLine();
+        if (!string.IsNullOrWhiteSpace(feature.PullRequestUrl))
+        {
+            text.AppendLine($"This Feature was returned from Approval. Its pull request is {feature.PullRequestUrl}. Read every comment in the Feature log since the last Implementation run (review agents' and the operator's) and fix what they raise.").AppendLine();
+        }
+
+        text.AppendLine("When you finish, report the pull request title and description with `POST /api/runs/{runId}/complete-implementation`:");
+        text.AppendLine("`{ \"prTitle\": \"[WorkItemId] - Short Name For PR\", \"prDescription\": \"...\", \"branch\": \"...\" }`");
+        text.AppendLine("Use the Work Item's `titleId` from the context for `[WorkItemId]`. The description describes the work completed, lists the files changed and why each changed, and links to the source ticket when the Work Item has one.").AppendLine();
+        if (!string.IsNullOrWhiteSpace(prCreationSkill))
+        {
+            text.AppendLine($"### Skill: {PrCreationSkillName}").AppendLine().AppendLine(prCreationSkill.Trim()).AppendLine();
+        }
+    }
+
+    private void Reporting(StringBuilder text, AgentRun run, bool implementation)
+    {
+        text.AppendLine("## Reporting").AppendLine();
+        text.AppendLine(implementation
+            ? "End with exactly one of: `complete-implementation`, or `block` when you need the operator."
+            : "End with exactly one of: `POST /api/runs/{runId}/complete` with `{ \"comment\": \"...\" }` when the step is done (DevCraft then moves the Feature on), or `POST /api/runs/{runId}/block` with `{ \"comment\": \"...\" }` when only the operator can unblock you.");
+        text.AppendLine("Save documents as you go with `PUT /api/features/{id}/docs/{type}` (types: Spec, Research, Tasks, Analysis, Issues, Results, Communication). If you exit without reporting, DevCraft blocks the Feature.").AppendLine();
+        Endpoints(text, run);
+    }
+
+    private void Endpoints(StringBuilder text, AgentRun run)
+    {
+        text.AppendLine("## Local DevCraft API").AppendLine();
+        text.AppendLine($"- Base URL: `{options.ApiBaseUrl}`");
+        text.AppendLine($"- Every call needs the header `Authorization: Bearer {options.ApiToken}`.");
+        text.AppendLine($"- Example: `curl -s -H \"Authorization: Bearer {options.ApiToken}\" {options.ApiBaseUrl}/api/runs/{run.Id}`");
+        text.AppendLine($"- POST example: `curl -s -X POST -H \"Authorization: Bearer {options.ApiToken}\" -H \"Content-Type: application/json\" -d @body.json {options.ApiBaseUrl}/api/runs/{run.Id}/complete`");
+        text.AppendLine($"- `{{runId}}` is `{run.Id}`.");
+    }
+}

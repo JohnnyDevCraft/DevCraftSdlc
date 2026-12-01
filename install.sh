@@ -279,8 +279,28 @@ install_from_directory() {
     binary="$package_dir/devcraft"
     [ -f "$binary" ] || fail "package binary not found"
 
+    # An installed Version 2 service is stopped before its binaries are replaced. Only a Version 2 install (one that
+    # has devcraft-service) is asked: a Version 1 devcraft would open its interactive menu instead.
+    if [ -x "$INSTALL_DIR/devcraft-service" ] && [ -x "$INSTALL_DIR/devcraft" ]; then
+        "$INSTALL_DIR/devcraft" service stop >/dev/null 2>&1 || true
+    fi
+
     copy_profile "$package_dir/profile"
     install_binary "$binary" "$INSTALL_DIR/devcraft"
+
+    # Version 2 service. AppConfig.json and soul.md in the install folder are never overwritten; the service adds new
+    # settings to AppConfig.json with their defaults when it starts. The service is registered as a per-user service
+    # and started (set DEVCRAFT_NO_SERVICE=1 to skip). The desktop app is installed separately and needs it running.
+    if [ -f "$package_dir/devcraft-service" ]; then
+        install_binary "$package_dir/devcraft-service" "$INSTALL_DIR/devcraft-service"
+        if [ "${DEVCRAFT_NO_SERVICE:-0}" != "1" ]; then
+            if "$INSTALL_DIR/devcraft" service install; then
+                info "DevCraft service installed and running."
+            else
+                info "The DevCraft service could not be started. Run: devcraft service install"
+            fi
+        fi
+    fi
 }
 
 install_from_release() {

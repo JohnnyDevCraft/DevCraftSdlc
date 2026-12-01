@@ -1,0 +1,446 @@
+// Shapes of the Local DevCraft API (camelCase JSON, enums as strings).
+
+export type WorkItemSystem = 'AdHoc' | 'ADO' | 'Jira' | 'Trello' | 'CustomUrl';
+export type WorkItemStatus = 'Unapproved' | 'Ready' | 'InProgress' | 'Blocked' | 'Complete' | 'Canceled';
+export type FileType =
+  | 'PRDossier'
+  | 'Communication'
+  | 'Spec'
+  | 'Research'
+  | 'Tasks'
+  | 'Analysis'
+  | 'Issues'
+  | 'Results'
+  | 'WorkItemDossier';
+export type FeatureStatus =
+  | 'Discovery'
+  | 'Clarification'
+  | 'Research'
+  | 'Planning'
+  | 'Analysis'
+  | 'Implementation'
+  | 'Approval'
+  | 'Complete'
+  | 'Canceled'
+  | 'Blocked';
+export type LogType = 'Start' | 'Block' | 'Complete' | 'Comment';
+export type LogContext = 'Meeting' | 'Project' | 'Task' | 'Interaction' | 'General' | 'Personal';
+export type SummaryType = 'Daily' | 'Weekly' | 'Sprint' | 'Month' | 'Quarterly' | 'Annually';
+export type AutomationLevel = 'None' | 'Gated' | 'Full';
+export type AgentRunKind = 'StepAgent' | 'WorkInit' | 'Import' | 'Review' | 'Blocked';
+export type AgentRunOutcome = 'Completed' | 'Blocked' | 'Failed' | 'TimedOut' | 'Released' | 'Canceled';
+
+export const WORK_ITEM_SYSTEMS: WorkItemSystem[] = ['AdHoc', 'ADO', 'Jira', 'Trello', 'CustomUrl'];
+export const AUTOMATION_LEVELS: AutomationLevel[] = ['None', 'Gated', 'Full'];
+export const FILE_TYPES: FileType[] = [
+  'WorkItemDossier',
+  'PRDossier',
+  'Communication',
+  'Spec',
+  'Research',
+  'Tasks',
+  'Analysis',
+  'Issues',
+  'Results',
+];
+/** Tab labels for document types whose name is not readable as is. */
+export const FILE_TYPE_LABELS: Partial<Record<FileType, string>> = { WorkItemDossier: 'Work Item Dossier' };
+/** Document types the service writes; the UI shows them read-only. */
+export const READ_ONLY_FILE_TYPES: FileType[] = ['WorkItemDossier'];
+
+/** Trackers a Work Item can be imported from by URL. */
+export type ImportSystem = 'ADO' | 'Jira' | 'Trello';
+export const IMPORT_SYSTEMS: ImportSystem[] = ['ADO', 'Jira', 'Trello'];
+export const LOG_CONTEXTS: LogContext[] = ['Meeting', 'Project', 'Task', 'Interaction', 'General', 'Personal'];
+export const SUMMARY_TYPES: SummaryType[] = ['Daily', 'Weekly', 'Sprint', 'Month', 'Quarterly', 'Annually'];
+
+/** Board columns in lifecycle order (Blocked last among the open ones), then the closed ones. */
+export const OPEN_COLUMNS: FeatureStatus[] = [
+  'Discovery',
+  'Clarification',
+  'Research',
+  'Planning',
+  'Analysis',
+  'Implementation',
+  'Approval',
+  'Blocked',
+];
+export const CLOSED_COLUMNS: FeatureStatus[] = ['Complete', 'Canceled'];
+
+/** Statuses a step agent can work on. */
+export const AGENT_STATUSES: FeatureStatus[] = [
+  'Discovery',
+  'Clarification',
+  'Research',
+  'Planning',
+  'Analysis',
+  'Implementation',
+  'Approval',
+  'Blocked',
+];
+
+export interface Connection {
+  baseUrl: string;
+  token: string;
+}
+
+export interface FeatureCard {
+  id: string;
+  name: string;
+  status: FeatureStatus;
+  branch: string | null;
+  isActive: boolean;
+  runRequested: boolean;
+  pullRequestUrl: string | null;
+  statusChangedAt: string;
+  startDate: string;
+  completeDate: string | null;
+  project: { id: string; name: string };
+  workItem: {
+    id: string;
+    number: number;
+    name: string;
+    automationLevel: AutomationLevel;
+    titleId: string;
+    externalUrl: string | null;
+  };
+  workingCopy: string | null;
+  waitingForOperator: boolean;
+  waitingForCopy: boolean;
+  noAgent: boolean;
+  waitingForSlot: boolean;
+  repoGroup: string | null;
+}
+
+export interface BoardColumn {
+  status: FeatureStatus;
+  cards: FeatureCard[];
+}
+
+export interface BoardResponse {
+  columns: BoardColumn[];
+  report: { at: string; dirtyCopies: unknown; errors: unknown } | null;
+}
+
+export interface FeatureDoc {
+  id: string;
+  type: FileType;
+  contents: string;
+}
+
+export interface FeatureLogEntry {
+  id: string;
+  type: LogType;
+  status: FeatureStatus;
+  content: string | null;
+  logDate: string | null;
+  agentProcessId: string | null;
+  author: string;
+  agentId: string | null;
+  reviewAgentId: string | null;
+}
+
+export interface AgentRun {
+  id: string;
+  kind: AgentRunKind;
+  featureId: string | null;
+  workItemId: string | null;
+  agentId: string | null;
+  reviewAgentId: string | null;
+  processId: number | null;
+  startedAt: string;
+  endedAt: string | null;
+  outcome: AgentRunOutcome | null;
+  status: FeatureStatus | null;
+  pullRequestDone: boolean;
+  reported: boolean;
+  reportedAt: string | null;
+  workingDirectory: string | null;
+}
+
+export interface FeatureDetail {
+  card: FeatureCard;
+  description: string;
+  docs: FeatureDoc[];
+  logs: FeatureLogEntry[];
+  runs: AgentRun[];
+}
+
+export interface ImageUploadResult {
+  path: string;
+  markdown: string;
+}
+
+export interface WorkItemSummary {
+  id: string;
+  number: number;
+  displayNumber: string;
+  titleId: string;
+  name: string;
+  system: WorkItemSystem;
+  externalId: string | null;
+  externalUrl: string | null;
+  status: WorkItemStatus;
+  automationLevel: AutomationLevel;
+  dateCreated: string;
+  dateCompleted: string | null;
+  lastError: string | null;
+  featureCount: number;
+}
+
+export interface WorkItemDetail extends Omit<WorkItemSummary, 'featureCount'> {
+  description: string | null;
+  repoSteps: string | null;
+  acceptanceCriteria: string | null;
+  dossier: string | null;
+  waitingForRepoGroup: boolean;
+  projects: { projectId: string; name: string; writes: boolean }[];
+  features: {
+    id: string;
+    name: string;
+    status: FeatureStatus;
+    branch: string | null;
+    pullRequestUrl: string | null;
+    project: string;
+    workingCopy: string | null;
+  }[];
+}
+
+export interface WorkItemRequest {
+  name: string;
+  description?: string | null;
+  repoSteps?: string | null;
+  acceptanceCriteria?: string | null;
+  system?: WorkItemSystem;
+  externalId?: string | null;
+  externalUrl?: string | null;
+  automationLevel?: AutomationLevel;
+  dossier?: string | null;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string | null;
+  architecture: string;
+  discovery: string | null;
+  theme: string | null;
+  design: string | null;
+  standards: string | null;
+  model: string | null;
+  governance: string | null;
+  remoteRepoUrl: string;
+}
+
+export interface ProjectLinks {
+  standardIds: string[];
+  architectureIds: string[];
+  governanceIds: string[];
+}
+
+export interface RepoGroup {
+  id: string;
+  name: string;
+  path: string;
+  forPrs: boolean;
+  sortOrder: number;
+}
+
+export interface Repo {
+  id: string;
+  projectId: string;
+  repoGroupId: string | null;
+  folderName: string;
+}
+
+export type LibraryKind = 'skills' | 'standards' | 'architectures' | 'governance' | 'templates';
+export const LIBRARY_KINDS: LibraryKind[] = ['skills', 'standards', 'architectures', 'governance', 'templates'];
+
+export interface LibraryItem {
+  id: string;
+  name: string;
+  content: string;
+}
+
+export interface Person {
+  id: string;
+  firstName: string;
+  lastName: string;
+  emailAddress: string | null;
+  cellPhone: string | null;
+  homePhone: string | null;
+  company: string | null;
+  division: string | null;
+  role: string | null;
+  relationship: string | null;
+  active: boolean;
+  inactiveDate: string | null;
+}
+
+export interface SALogEntry {
+  id: string;
+  logDate: string;
+  contents: string;
+  contextType: LogContext;
+  summaryId: string | null;
+}
+
+export interface LogSummary {
+  id: string;
+  dateCreated: string;
+  contents: string;
+  summaryType: SummaryType;
+  summaryId: string | null;
+}
+
+export interface NamedValue {
+  id: string;
+  name: string;
+  value: string;
+  active: boolean;
+  addedByOperator: boolean;
+}
+
+export interface AgentSystem {
+  id: string;
+  name: string;
+  executable: string;
+  arguments: string;
+  modelArg: string;
+  thinkingLevelArg: string;
+  version: string | null;
+  active: boolean;
+  models: NamedValue[];
+  thinkingLevels: NamedValue[];
+}
+
+export interface AgentDescription {
+  id: string;
+  name: string;
+  systemId: string;
+  system: string;
+  modelId: string;
+  model: string;
+  thinkingLevelId: string | null;
+  thinkingLevel: string | null;
+  personaPrompt: string;
+  projectId: string | null;
+  project: string | null;
+  status: FeatureStatus | null;
+  gated: boolean | null;
+  active: boolean | null;
+}
+
+export interface AgentListEntry {
+  agent: AgentDescription;
+  links: { skillIds: string[]; governanceIds: string[] };
+}
+
+export interface AgentRequest {
+  name: string;
+  systemId: string;
+  modelId: string;
+  thinkingLevelId: string | null;
+  personaPrompt: string;
+  projectId: string | null;
+  status?: FeatureStatus | null;
+  gated: boolean;
+  active?: boolean | null;
+  skillIds: string[];
+  governanceIds: string[];
+}
+
+export interface AppConfig {
+  dataFolder: string;
+  database: { provider: 'Sqlite' | 'SqlServer' | 'MySql'; connectionString: string };
+  api: { port: number };
+  automation: { maxConcurrentAgents: number; agentTimeoutMinutes: number; loopIntervalSeconds: number };
+  builtInAgents: { system: string; model: string; thinkingLevel: string };
+  git: { branchTemplate: string; branchVariables: Record<string, string>; baseBranch: string };
+  shell: { executable: string };
+  situation: { enabled: boolean; scale: string };
+  featureTypes: string[];
+  trelloWatchers?: TrelloWatcher[];
+  [extra: string]: unknown;
+}
+
+export interface TrelloWatcher {
+  name: string;
+  enabled: boolean;
+  /** A board URL, short link or id. */
+  board: string;
+  sourceList: string;
+  targetList: string;
+  autoReady: boolean;
+  intervalSeconds: number;
+  /** Names of environment variables holding the key and token, never the secrets themselves. */
+  apiKeyVariable: string;
+  tokenVariable: string;
+}
+
+export function newTrelloWatcher(): TrelloWatcher {
+  return {
+    name: '',
+    enabled: true,
+    board: '',
+    sourceList: '',
+    targetList: '',
+    autoReady: false,
+    intervalSeconds: 60,
+    apiKeyVariable: 'TRELLO_KEY',
+    tokenVariable: 'TRELLO_TOKEN',
+  };
+}
+
+export interface TrelloWatcherStatus {
+  name: string;
+  enabled: boolean;
+  lastRun: string | null;
+  lastImported: number;
+  totalImported: number;
+  lastError: string | null;
+}
+
+export type LibraryImportKind = 'skills' | 'standards' | 'architectures' | 'templates';
+
+export interface LibraryImportResult {
+  profileFolder: string;
+  added: number;
+  skipped: number;
+  kinds: { kind: LibraryImportKind; added: number; skipped: number }[];
+  errors: string[];
+}
+
+export interface ImportUrlRequest {
+  system: ImportSystem;
+  url: string;
+  agentSystemId: string;
+  modelId: string;
+  thinkingLevelId: string | null;
+}
+
+export interface ImportUrlResult {
+  workItemId: string;
+  runId: string;
+}
+
+export type ServiceState = 'NotInstalled' | 'Stopped' | 'Running';
+export type ServiceVerb = 'install' | 'uninstall' | 'start' | 'stop' | 'status';
+
+export interface ServiceResult {
+  ok?: boolean;
+  error?: string | null;
+  state?: ServiceState;
+}
+
+/** The bridge the Electron preload exposes as window.devcraft. */
+export interface DevCraftBridge {
+  getConnection(): Promise<Connection>;
+  serviceControl(verb: ServiceVerb): Promise<ServiceResult>;
+}
+
+declare global {
+  interface Window {
+    devcraft?: DevCraftBridge;
+  }
+}

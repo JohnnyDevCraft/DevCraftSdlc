@@ -1,0 +1,67 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace DevCraft.Core.Automation;
+
+/// <summary>
+/// The operator's own shell with the profile loaded (RT-7, research R-6): <c>$SHELL -l -i -c</c> on macOS and Linux,
+/// PowerShell with the user profile on Windows. The configured executable overrides the default.
+/// </summary>
+public sealed class OperatorShell(string? configuredExecutable = null, bool? windows = null) : IShellRunner
+{
+    private readonly bool _windows = windows ?? OperatingSystem.IsWindows();
+
+    public string Executable => !string.IsNullOrWhiteSpace(configuredExecutable)
+        ? configuredExecutable!
+        : _windows
+            ? (CommandExists("pwsh") ? "pwsh" : "powershell")
+            : Environment.GetEnvironmentVariable("SHELL") is { Length: > 0 } shell ? shell : "/bin/zsh";
+
+    public IReadOnlyList<string> Arguments(string commandLine) => _windows
+        ? ["-NoLogo", "-NonInteractive", "-Command", commandLine]
+        : ["-l", "-i", "-c", commandLine];
+
+    public string Quote(string value) => _windows
+        ? "'" + value.Replace("'", "''") + "'"
+        : "'" + value.Replace("'", "'\\''") + "'";
+
+    public ProcessStartInfo CreateStartInfo(string commandLine, string workingDirectory)
+    {
+        var info = new ProcessStartInfo
+        {
+            FileName = Executable,
+            WorkingDirectory = workingDirectory,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var argument in Arguments(commandLine))
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        return info;
+    }
+
+    public async Task<ShellResult> RunAsync(string commandLine, string workingDirectory, CancellationToken cancellationToken = default)
+    {
+        using var process = Process.Start(CreateStartInfo(commandLine, workingDirectory))
+                            ?? throw new InvalidOperationException($"Could not start {Executable}.");
+        process.StandardInput.Close();
+        var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var error = process.StandardError.ReadToEndAsync(cancellationToken);
+        await process.WaitForExitAsync(cancellationToken);
+        return new ShellResult(process.ExitCode, await output, await error);
+    }
+
+    private static bool CommandExists(string name)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        return path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Any(dir => File.Exists(Path.Combine(dir, name + ".exe")) || File.Exists(Path.Combine(dir, name)));
+    }
+}

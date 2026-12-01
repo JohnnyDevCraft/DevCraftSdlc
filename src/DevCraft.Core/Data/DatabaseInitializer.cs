@@ -1,0 +1,70 @@
+using DevCraft.Core.Configuration;
+using DevCraft.Core.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace DevCraft.Core.Data;
+
+/// <summary>
+/// Creates the schema and records its version (DB-11). Provider-specific migrations start with the first schema change
+/// after Version 2.0.
+/// </summary>
+public static class DatabaseInitializer
+{
+    public const int CurrentSchemaVersion = 2;
+
+    public static void Initialize(DevCraftDbContext context)
+    {
+        context.Database.EnsureCreated();
+        var info = context.SchemaInfo.SingleOrDefault();
+        if (info is null)
+        {
+            context.SchemaInfo.Add(new SchemaInfo { Id = 1, Version = CurrentSchemaVersion });
+            context.SaveChanges();
+            return;
+        }
+
+        if (info.Version > CurrentSchemaVersion)
+        {
+            throw new InvalidOperationException(
+                $"The database schema version {info.Version} is newer than this DevCraft ({CurrentSchemaVersion}). Upgrade DevCraft.");
+        }
+
+        if (info.Version < CurrentSchemaVersion)
+        {
+            SchemaUpgrader.Upgrade(context, info.Version);
+            info.Version = CurrentSchemaVersion;
+            context.SaveChanges();
+        }
+    }
+
+    public static DbContextOptions<DevCraftDbContext> CreateOptions(AppConfig config, string dataFolder)
+    {
+        var builder = new DbContextOptionsBuilder<DevCraftDbContext>();
+        Configure(builder, config, dataFolder);
+        return builder.Options;
+    }
+
+    public static void Configure(DbContextOptionsBuilder builder, AppConfig config, string dataFolder)
+    {
+        var connection = config.Database.ConnectionString;
+        switch (config.Database.Provider)
+        {
+            case DbProvider.SqlServer:
+                builder.UseSqlServer(Required(connection, "SqlServer"), o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+                break;
+            case DbProvider.MySql:
+                builder.UseMySQL(Required(connection, "MySql"), o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+                break;
+            default:
+                builder.UseSqlite(
+                    string.IsNullOrWhiteSpace(connection) ? $"Data Source={Path.Combine(dataFolder, "devcraft.db")}" : connection,
+                    o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+                break;
+        }
+    }
+
+    private static string Required(string? connection, string provider) =>
+        string.IsNullOrWhiteSpace(connection)
+            ? throw new InvalidOperationException($"AppConfig.json Database.ConnectionString is required for {provider}.")
+            : connection;
+}

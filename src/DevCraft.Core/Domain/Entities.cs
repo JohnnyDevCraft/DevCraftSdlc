@@ -1,0 +1,376 @@
+namespace DevCraft.Core.Domain;
+
+public class WorkItem
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>DevCraft's own short number, shown as <c>WI-{Number}</c> (AU-25).</summary>
+    public int Number { get; set; }
+
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+
+    /// <summary>Reproduction steps (SA-9).</summary>
+    public string? RepoSteps { get; set; }
+
+    public string? AcceptanceCriteria { get; set; }
+    public string? Dossier { get; set; }
+    public WorkItemSystem System { get; set; } = WorkItemSystem.AdHoc;
+    public string? ExternalId { get; set; }
+    public string? ExternalUrl { get; set; }
+    public DateTime DateCreated { get; set; } = DateTime.UtcNow;
+    public WorkItemStatus Status { get; set; } = WorkItemStatus.Unapproved;
+    public DateTime? DateCompleted { get; set; }
+    public AutomationLevel AutomationLevel { get; set; } = AutomationLevel.None;
+
+    /// <summary>The last failure of a Work Init or import run, shown to the operator.</summary>
+    public string? LastError { get; set; }
+
+    /// <summary>
+    /// A Work Init plan waiting for an available Repo Group (JSON; RG-16). DevCraft assigns it on a later pass without
+    /// rerunning the agent, then clears it.
+    /// </summary>
+    public string? InitPlan { get; set; }
+
+    public List<WorkItemProject> Projects { get; set; } = [];
+    public List<Feature> Features { get; set; } = [];
+
+    public string DisplayNumber => $"WI-{Number}";
+
+    /// <summary>The ID used in pull request titles: the tracker's ID, or DevCraft's number.</summary>
+    public string TitleId => string.IsNullOrWhiteSpace(ExternalId) ? DisplayNumber : ExternalId!;
+}
+
+/// <summary>A Project a Work Item reads or writes (SA-13).</summary>
+public class WorkItemProject
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid WorkItemId { get; set; }
+    public WorkItem WorkItem { get; set; } = null!;
+    public Guid ProjectId { get; set; }
+    public Project Project { get; set; } = null!;
+    public bool Writes { get; set; }
+}
+
+public class Project
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public string Architecture { get; set; } = "";
+    public string? Discovery { get; set; }
+    public string? Theme { get; set; }
+    public string? Design { get; set; }
+    public string? Standards { get; set; }
+    public string? Model { get; set; }
+    public string? Governance { get; set; }
+    public string RemoteRepoUrl { get; set; } = "";
+
+    public List<Repo> Repos { get; set; } = [];
+    public List<ProjectStandard> LinkedStandards { get; set; } = [];
+    public List<ProjectArchitecture> LinkedArchitectures { get; set; } = [];
+    public List<ProjectGovernance> LinkedGovernance { get; set; } = [];
+}
+
+public class RepoGroup
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string Path { get; set; } = "";
+    public bool ForPrs { get; set; }
+
+    /// <summary>Order the operator gives the groups; "first" group means lowest order (OQ-34).</summary>
+    public int SortOrder { get; set; }
+
+    public List<Repo> Repos { get; set; } = [];
+}
+
+public class Repo
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ProjectId { get; set; }
+    public Project Project { get; set; } = null!;
+    public Guid? RepoGroupId { get; set; }
+    public RepoGroup? RepoGroup { get; set; }
+    public string FolderName { get; set; } = "";
+}
+
+public class Feature
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public DateTime StartDate { get; set; } = DateTime.UtcNow;
+    public DateTime? CompleteDate { get; set; }
+    public FeatureStatus Status { get; set; } = FeatureStatus.Discovery;
+    public string? Branch { get; set; }
+    public Guid? RepoId { get; set; }
+    public Repo? Repo { get; set; }
+    public Guid ProjectId { get; set; }
+    public Project Project { get; set; } = null!;
+    public Guid WorkItemId { get; set; }
+    public WorkItem WorkItem { get; set; } = null!;
+    public bool IsActive { get; set; }
+
+    /// <summary>The operator pressed Run; cleared when the agent starts (SA-15).</summary>
+    public bool RunRequested { get; set; }
+
+    public string? PullRequestUrl { get; set; }
+
+    /// <summary>When the Feature entered its current status; used for oldest-first ordering (OQ-38).</summary>
+    public DateTime StatusChangedAt { get; set; } = DateTime.UtcNow;
+
+    public List<FeatureDoc> Docs { get; set; } = [];
+    public List<FeatureLog> Logs { get; set; } = [];
+}
+
+public class FeatureDoc
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid FeatureId { get; set; }
+    public Feature Feature { get; set; } = null!;
+    public FileType Type { get; set; }
+    public string Contents { get; set; } = "";
+}
+
+public class FeatureLog
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid FeatureId { get; set; }
+    public Feature Feature { get; set; } = null!;
+    public LogType Type { get; set; }
+    public FeatureStatus Status { get; set; }
+    public string? Content { get; set; }
+    public DateTime? LogDate { get; set; } = DateTime.UtcNow;
+    public string? AgentProcessId { get; set; }
+    public Guid? AgentId { get; set; }
+    public Agent? Agent { get; set; }
+    public Guid? ReviewAgentId { get; set; }
+    public ReviewAgent? ReviewAgent { get; set; }
+}
+
+public class Person
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string FirstName { get; set; } = "";
+    public string LastName { get; set; } = "";
+    public string? EmailAddress { get; set; }
+    public string? CellPhone { get; set; }
+    public string? HomePhone { get; set; }
+    public string? Company { get; set; }
+    public string? Division { get; set; }
+    public string? Role { get; set; }
+    public string? Relationship { get; set; }
+    public bool Active { get; set; } = true;
+    public DateTime? InactiveDate { get; set; }
+}
+
+public class SALogEntry
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public DateTime LogDate { get; set; } = DateTime.UtcNow;
+    public string Contents { get; set; } = "";
+    public LogContext ContextType { get; set; } = LogContext.General;
+    public Guid? SummaryId { get; set; }
+    public LogSummary? Summary { get; set; }
+}
+
+public class LogSummary
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public DateTime DateCreated { get; set; } = DateTime.UtcNow;
+    public string Contents { get; set; } = "";
+    public SummaryType SummaryType { get; set; }
+    public Guid? SummaryId { get; set; }
+    public LogSummary? Summary { get; set; }
+}
+
+public abstract class LibraryItem
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string Content { get; set; } = "";
+}
+
+public class Skill : LibraryItem;
+
+public class Standard : LibraryItem;
+
+public class Architecture : LibraryItem;
+
+public class Governance : LibraryItem;
+
+public class ProjectTemplate : LibraryItem;
+
+public class ProjectStandard
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ProjectId { get; set; }
+    public Project Project { get; set; } = null!;
+    public Guid StandardId { get; set; }
+    public Standard Standard { get; set; } = null!;
+}
+
+public class ProjectArchitecture
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ProjectId { get; set; }
+    public Project Project { get; set; } = null!;
+    public Guid ArchitectureId { get; set; }
+    public Architecture Architecture { get; set; } = null!;
+}
+
+public class ProjectGovernance
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ProjectId { get; set; }
+    public Project Project { get; set; } = null!;
+    public Guid GovernanceId { get; set; }
+    public Governance Governance { get; set; } = null!;
+}
+
+public class AgentSystem
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string Executable { get; set; } = "";
+
+    /// <summary>Non-interactive, full-access argument template (SA-12).</summary>
+    public string Arguments { get; set; } = "";
+
+    public string ModelArg { get; set; } = "";
+    public string ThinkingLevelArg { get; set; } = "";
+    public string? Version { get; set; }
+    public bool Active { get; set; } = true;
+
+    public List<AgentSystemModel> Models { get; set; } = [];
+    public List<AgentThinkingLevel> ThinkingLevels { get; set; } = [];
+}
+
+public class AgentSystemModel
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string Value { get; set; } = "";
+    public bool Active { get; set; } = true;
+    public bool AddedByOperator { get; set; }
+    public Guid AgentSystemId { get; set; }
+    public AgentSystem AgentSystem { get; set; } = null!;
+}
+
+public class AgentThinkingLevel
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string Value { get; set; } = "";
+    public bool Active { get; set; } = true;
+    public bool AddedByOperator { get; set; }
+    public Guid AgentSystemId { get; set; }
+    public AgentSystem AgentSystem { get; set; } = null!;
+}
+
+public abstract class AgentBase
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public Guid SystemId { get; set; }
+    public AgentSystem System { get; set; } = null!;
+    public Guid ModelId { get; set; }
+    public AgentSystemModel Model { get; set; } = null!;
+    public Guid? ThinkingLevelId { get; set; }
+    public AgentThinkingLevel? ThinkingLevel { get; set; }
+    public string PersonaPrompt { get; set; } = "";
+    public Guid? ProjectId { get; set; }
+    public Project? Project { get; set; }
+}
+
+public class Agent : AgentBase
+{
+    public FeatureStatus Status { get; set; }
+    public bool Gated { get; set; }
+    public List<AgentSkill> Skills { get; set; } = [];
+    public List<AgentGovernance> GovernanceItems { get; set; } = [];
+}
+
+public class ReviewAgent : AgentBase
+{
+    public bool Active { get; set; } = true;
+    public List<ReviewAgentSkill> Skills { get; set; } = [];
+    public List<ReviewAgentGovernance> GovernanceItems { get; set; } = [];
+}
+
+public class AgentSkill
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid AgentId { get; set; }
+    public Agent Agent { get; set; } = null!;
+    public Guid SkillId { get; set; }
+    public Skill Skill { get; set; } = null!;
+}
+
+public class AgentGovernance
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid AgentId { get; set; }
+    public Agent Agent { get; set; } = null!;
+    public Guid GovernanceId { get; set; }
+    public Governance Governance { get; set; } = null!;
+}
+
+public class ReviewAgentSkill
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ReviewAgentId { get; set; }
+    public ReviewAgent ReviewAgent { get; set; } = null!;
+    public Guid SkillId { get; set; }
+    public Skill Skill { get; set; } = null!;
+}
+
+public class ReviewAgentGovernance
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ReviewAgentId { get; set; }
+    public ReviewAgent ReviewAgent { get; set; } = null!;
+    public Guid GovernanceId { get; set; }
+    public Governance Governance { get; set; } = null!;
+}
+
+/// <summary>One agent run of any kind (SA-14).</summary>
+public class AgentRun
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public AgentRunKind Kind { get; set; }
+    public Guid? FeatureId { get; set; }
+    public Feature? Feature { get; set; }
+    public Guid? WorkItemId { get; set; }
+    public WorkItem? WorkItem { get; set; }
+    public Guid? AgentId { get; set; }
+    public Agent? Agent { get; set; }
+    public Guid? ReviewAgentId { get; set; }
+    public ReviewAgent? ReviewAgent { get; set; }
+    public int? ProcessId { get; set; }
+    public DateTime StartedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? EndedAt { get; set; }
+    public AgentRunOutcome? Outcome { get; set; }
+
+    /// <summary>The Feature status the run worked on.</summary>
+    public FeatureStatus? Status { get; set; }
+
+    /// <summary>For a completed Implementation run: its pull request was created or updated.</summary>
+    public bool PullRequestDone { get; set; }
+
+    /// <summary>Set when the agent reported completion or a block through the API.</summary>
+    public bool Reported { get; set; }
+
+    public DateTime? ReportedAt { get; set; }
+
+    /// <summary>The working directory the run used.</summary>
+    public string? WorkingDirectory { get; set; }
+}
+
+public class SchemaInfo
+{
+    public int Id { get; set; }
+    public int Version { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

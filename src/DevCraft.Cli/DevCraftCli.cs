@@ -4,6 +4,12 @@ public static class DevCraftCli
 {
     public static void Run(string[] args)
     {
+        if (args.Length > 0 && args[0].Equals("service", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = V2Commands.Service(args.Skip(1).ToList(), Console.Out);
+            return;
+        }
+
         CliHeaderContextCache.Initialize(Environment.CurrentDirectory);
 
         StartupContext context = StartupContextResolver.Resolve();
@@ -21,6 +27,12 @@ public static class DevCraftCli
                 args.Skip(1).ToList(),
                 new SpectreConsoleInteraction(),
                 new FeatureAiSessionLauncher());
+            return;
+        }
+
+        if (args.Length > 0 && args[0].Equals("migrate", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = V2Commands.Migrate(context.ProfileDirectory, Console.Out);
             return;
         }
 

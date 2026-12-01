@@ -1,0 +1,94 @@
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { debounceTime, filter } from 'rxjs';
+import { ApiService, errorMessage } from '../../core/api.service';
+import { EventsService } from '../../core/events.service';
+import { WorkItemSummary } from '../../core/models';
+import { ImportFromUrlModalComponent } from './import-from-url-modal.component';
+
+@Component({
+  selector: 'dc-work-items',
+  imports: [RouterLink, DatePipe, ImportFromUrlModalComponent],
+  template: `
+    <header class="page-head">
+      <div>
+        <p class="label">Intake</p>
+        <h1>Work Items</h1>
+      </div>
+      <span class="spacer"></span>
+      <a class="btn primary small" routerLink="/work-items/new">New Work Item</a>
+      <button type="button" class="btn ghost small" (click)="importing.set(true)">Import from URL</button>
+      <button type="button" class="btn ghost small" (click)="load()">Refresh</button>
+    </header>
+    @if (error()) {
+      <p class="error-text panel pad" role="alert">{{ error() }}</p>
+    }
+    @if (importing()) {
+      <dc-import-from-url-modal (closed)="importing.set(false)" />
+    }
+    <section class="panel">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Number</th>
+              <th>Name</th>
+              <th>System</th>
+              <th>Status</th>
+              <th>Automation</th>
+              <th class="right">Features</th>
+              <th>Created</th>
+              <th>Last error</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (w of items(); track w.id) {
+              <tr>
+                <td class="nowrap"><a class="accent" [routerLink]="['/work-items', w.id]">{{ w.titleId }}</a></td>
+                <td><a [routerLink]="['/work-items', w.id]">{{ w.name }}</a></td>
+                <td>{{ w.system }}</td>
+                <td><span class="badge" [class.green]="w.status === 'Complete'" [class.warn]="w.status === 'Blocked'">{{ w.status }}</span></td>
+                <td>{{ w.automationLevel }}</td>
+                <td class="right">{{ w.featureCount }}</td>
+                <td class="nowrap muted small">{{ w.dateCreated | date: 'mediumDate' }}</td>
+                <td class="error-text small">{{ w.lastError }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="8" class="muted">No work items yet.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `,
+})
+export class WorkItemsComponent {
+  private readonly api = inject(ApiService);
+  protected readonly items = signal<WorkItemSummary[]>([]);
+  protected readonly error = signal<string | null>(null);
+  protected readonly importing = signal(false);
+
+  constructor() {
+    void this.load();
+    inject(EventsService)
+      .messages.pipe(
+        filter((e) => e.kind === 'workitem' || e.kind === 'feature' || e.kind === 'run'),
+        debounceTime(300),
+        takeUntilDestroyed(inject(DestroyRef)),
+      )
+      .subscribe(() => void this.load());
+  }
+
+  async load(): Promise<void> {
+    try {
+      this.items.set(await this.api.workItems());
+      this.error.set(null);
+    } catch (e) {
+      this.error.set(errorMessage(e));
+    }
+  }
+}
