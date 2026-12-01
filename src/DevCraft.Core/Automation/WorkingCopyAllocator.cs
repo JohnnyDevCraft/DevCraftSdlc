@@ -5,9 +5,10 @@ using DevCraft.Core.Workflow;
 namespace DevCraft.Core.Automation;
 
 /// <summary>
-/// Gives working copies to open Features that have none (for example migrated Features), per Work Item, using the
-/// availability rule of <see cref="RepoAvailability"/> (RG-6, RG-7, RG-8, RG-13, RG-14, RG-16). Features of a Work Item
-/// already placed in a group stay in that group.
+/// Gives working copies to open Features that have none and are about to run, per Work Item, using the availability
+/// rule of <see cref="RepoAvailability"/> (RG-6, RG-7, RG-8, RG-13, RG-14, RG-16). A Feature is about to run when the
+/// operator pressed Run or its Work Item is automated (Full or Gated). Idle Features, such as Features imported from
+/// Version 1, get no copy until then (AFC-10). Features of a Work Item already placed in a group stay in that group.
 /// </summary>
 public sealed class WorkingCopyAllocator(DevCraftDbContext db, IGitInspector git, string baseBranch = "")
 {
@@ -36,6 +37,7 @@ public sealed class WorkingCopyAllocator(DevCraftDbContext db, IGitInspector git
     {
         var waiting = db.Features
             .Where(f => f.RepoId == null && f.Status != FeatureStatus.Complete && f.Status != FeatureStatus.Canceled)
+            .Where(f => f.RunRequested || f.WorkItem.AutomationLevel != AutomationLevel.None)
             .Select(f => f.WorkItemId)
             .Distinct()
             .ToList();
@@ -50,7 +52,8 @@ public sealed class WorkingCopyAllocator(DevCraftDbContext db, IGitInspector git
     {
         var features = db.Features.Where(f => f.WorkItemId == workItemId).ToList()
             .Where(f => FeatureLifecycle.IsOpen(f.Status)).ToList();
-        var unassigned = features.Where(f => f.RepoId == null).ToList();
+        var automated = db.WorkItems.Where(w => w.Id == workItemId).Select(w => w.AutomationLevel).Single() != AutomationLevel.None;
+        var unassigned = features.Where(f => f.RepoId == null && (automated || f.RunRequested)).ToList();
         var written = unassigned.Select(f => f.ProjectId).Distinct().ToList();
         var read = db.WorkItemProjects.Where(p => p.WorkItemId == workItemId && !p.Writes).Select(p => p.ProjectId).ToList()
             .Except(written).ToList();

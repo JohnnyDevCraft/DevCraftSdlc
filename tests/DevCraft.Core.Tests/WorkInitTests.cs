@@ -49,7 +49,10 @@ public class WorkInitTests
         {
             var workflow = new WorkItemWorkflow(Db, Clock);
             var item = workflow.Create(new WorkItem { Name = "Login", System = system, ExternalId = "PROJ-1", AutomationLevel = automation });
-            workflow.MarkReady(item.Id);
+            var links = new WorkItemProjectWorkflow(Db, Clock);
+            links.Add(item.Id, Api.Id, writes: true);
+            links.Add(item.Id, Web.Id, writes: false);
+            Assert.True(workflow.MarkReady(item.Id).Ok);
             Engine().TickAsync().GetAwaiter().GetResult();
             return (item, Db.AgentRuns.Single(r => r.Kind == AgentRunKind.WorkInit));
         }
@@ -181,5 +184,191 @@ public class WorkInitTests
 
         Assert.Contains("ad hoc", prompt, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Use jira issue view.", prompt);
+    }
+
+    private static WorkflowResult Report(World w, AgentRun run, WorkInitResult plan) => new AgentRunReporter(w.Db, w.Clock).CompleteWorkInit(run.Id, plan);
+
+    [Fact]
+    public void WorkInitPrompt_ListsWorkItemProjectsAndRules()
+    {
+        using var w = new World();
+        w.StartedInit();
+
+        var prompt = File.ReadAllText(w.Launcher.Launches.Single().PromptFile);
+
+        Assert.Contains("## This Work Item's Projects", prompt);
+        Assert.Contains($"`{w.Api.Id}` Api - Writes", prompt);
+        Assert.Contains($"`{w.Web.Id}` Web - Reference Only", prompt);
+        Assert.Contains("Never remove a Project from this list", prompt);
+        Assert.Contains("exactly one Feature for each Writes Project", prompt);
+    }
+
+    [Fact]
+    public void CompleteWorkInit_RejectsDroppedLink()
+    {
+        using var w = new World();
+        var (_, run) = w.StartedInit();
+
+        var result = Report(w, run, w.Plan() with { Projects = [new WorkInitProject(w.Api.Id, true)] });
+
+        Assert.False(result.Ok);
+        Assert.Contains("Web", result.Error);
+    }
+
+    [Fact]
+    public void CompleteWorkInit_RejectsReferenceOnlyToWrites()
+    {
+        using var w = new World();
+        var (_, run) = w.StartedInit();
+        var plan = w.Plan() with
+        {
+            Projects = [new WorkInitProject(w.Api.Id, true), new WorkInitProject(w.Web.Id, true)],
+            Features = [new WorkInitFeature(w.Api.Id, "Login API", null, null), new WorkInitFeature(w.Web.Id, "Login page", null, null)],
+        };
+
+        var result = Report(w, run, plan);
+
+        Assert.False(result.Ok);
+        Assert.Contains("Reference Only", result.Error);
+    }
+
+    [Fact]
+    public void CompleteWorkInit_RejectsFeatureOnReferenceOnlyProject()
+    {
+        using var w = new World();
+        var (_, run) = w.StartedInit();
+        var plan = w.Plan() with { Features = [new WorkInitFeature(w.Api.Id, "Login API", null, null), new WorkInitFeature(w.Web.Id, "Page", null, null)] };
+
+        Assert.False(Report(w, run, plan).Ok);
+    }
+
+    [Fact]
+    public void CompleteWorkInit_RejectsWritesLinkWithoutExactlyOneFeature()
+    {
+        using var w = new World();
+        var (_, run) = w.StartedInit();
+
+        Assert.False(Report(w, run, w.Plan() with { Features = [] }).Ok);
+        Assert.False(Report(w, run, w.Plan() with
+        {
+            Features = [new WorkInitFeature(w.Api.Id, "One", null, null), new WorkInitFeature(w.Api.Id, "Two", null, null)],
+        }).Ok);
+    }
+
+    [Fact]
+    public void CompleteWorkInit_RejectsAllReferenceOnlyPlan()
+    {
+        using var w = new World();
+        var (item, run) = w.StartedInit();
+        var plan = w.Plan() with { Projects = [new WorkInitProject(w.Api.Id, false), new WorkInitProject(w.Web.Id, false)], Features = [] };
+
+        var result = Report(w, run, plan);
+
+        Assert.False(result.Ok);
+        Assert.Equal("At least one Project must stay Writes.", result.Error);
+        Assert.True(w.Db.WorkItemProjects.Single(p => p.WorkItemId == item.Id && p.ProjectId == w.Api.Id).Writes);
+    }
+
+    [Fact]
+    public void CompleteWorkInit_AddsAgentProjectsImmediately()
+    {
+        using var w = new World();
+        var (item, run) = w.StartedInit();
+        var docs = new Project { Name = "Docs", RemoteRepoUrl = "https://example.test/docs" };
+        w.Db.Projects.Add(docs);
+        w.Db.SaveChanges();
+        var plan = w.Plan() with
+        {
+            Projects = [new WorkInitProject(w.Api.Id, true), new WorkInitProject(w.Web.Id, false), new WorkInitProject(docs.Id, true)],
+            Features = [new WorkInitFeature(w.Api.Id, "Login API", null, null), new WorkInitFeature(docs.Id, "Login docs", null, null)],
+        };
+
+        Assert.True(Report(w, run, plan).Ok);
+
+        var added = w.Db.WorkItemProjects.Single(p => p.WorkItemId == item.Id && p.ProjectId == docs.Id);
+        Assert.True(added.Writes);
+        Assert.Equal(ProjectLinkSource.Agent, added.AddedBy);
+        Assert.Equal(ProjectLinkSource.Operator, w.Db.WorkItemProjects.Single(p => p.WorkItemId == item.Id && p.ProjectId == w.Api.Id).AddedBy);
+        Assert.Empty(w.Db.Features);
+        Assert.Equal(2, WorkInitPlan.FromJson(w.Db.WorkItems.Single(x => x.Id == item.Id).InitPlan)!.Features.Count);
+    }
+
+    [Fact]
+    public void CompleteWorkInit_MarksDowngradeChangedByAgent()
+    {
+        using var w = new World();
+        var (item, run) = w.StartedInit();
+        new WorkItemProjectWorkflow(w.Db, w.Clock);
+        var link = w.Db.WorkItemProjects.Single(p => p.WorkItemId == item.Id && p.ProjectId == w.Web.Id);
+        link.Writes = true;
+        w.Db.SaveChanges();
+
+        Assert.True(Report(w, run, w.Plan()).Ok);
+
+        link = w.Db.WorkItemProjects.Single(p => p.WorkItemId == item.Id && p.ProjectId == w.Web.Id);
+        Assert.False(link.Writes);
+        Assert.True(link.ChangedByAgent);
+    }
+
+    [Fact]
+    public async Task AssignInitPlans_UsesWorkItemProjects()
+    {
+        using var w = new World();
+        var (item, run) = w.StartedInit();
+        Report(w, run, w.Plan());
+        w.Launcher.ExitAll();
+        var webPath = Path.Combine(w.Group.Path, "web");
+        w.Git.Dirty.Add(webPath);
+
+        var report = await w.Engine().TickAsync();
+
+        Assert.Empty(w.Db.Features);
+        Assert.Contains(item.Id, report.WaitingForRepoGroup);
+        Assert.Equal(2, w.Db.WorkItemProjects.Count(p => p.WorkItemId == item.Id));
+    }
+
+    [Fact]
+    public async Task EditWhileWaiting_ClearsPlanSoInitReruns()
+    {
+        using var w = new World();
+        var (item, run) = w.StartedInit();
+        Report(w, run, w.Plan());
+        w.Launcher.ExitAll();
+        w.Git.Dirty.Add(Path.Combine(w.Group.Path, "web"));
+        await w.Engine().TickAsync();
+        Assert.NotNull(w.Db.WorkItems.Single(x => x.Id == item.Id).InitPlan);
+
+        var result = new WorkItemProjectWorkflow(w.Db, w.Clock).Remove(item.Id, w.Web.Id);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Null(w.Db.WorkItems.Single(x => x.Id == item.Id).InitPlan);
+        await w.Engine().TickAsync();
+        Assert.Equal(2, w.Db.AgentRuns.Count(r => r.Kind == AgentRunKind.WorkInit));
+    }
+
+    [Fact]
+    public void EditDuringOpenInitRun_IsRefused()
+    {
+        using var w = new World();
+        var (item, _) = w.StartedInit();
+
+        var result = new WorkItemProjectWorkflow(w.Db, w.Clock).SetWrites(item.Id, w.Web.Id, true);
+
+        Assert.False(result.Ok);
+        Assert.Equal("WorkItem Init is running; wait for it to finish.", result.Error);
+    }
+
+    [Fact]
+    public void RerunInit_OnlyWhileWaiting()
+    {
+        using var w = new World();
+        var (item, run) = w.StartedInit();
+        var workflow = new WorkItemWorkflow(w.Db, w.Clock);
+        Assert.False(workflow.RerunInit(item.Id).Ok);
+
+        Report(w, run, w.Plan());
+
+        Assert.True(workflow.RerunInit(item.Id).Ok);
+        Assert.Null(w.Db.WorkItems.Single(x => x.Id == item.Id).InitPlan);
     }
 }

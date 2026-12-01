@@ -3,7 +3,15 @@ import { ApiError, ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { FeatureCard } from '../../core/models';
 
-export type FeatureAction = 'run' | 'unblock' | 'complete' | 'return' | 'cancel';
+export type FeatureAction = 'run' | 'unblock' | 'complete' | 'return' | 'cancel' | 'release';
+
+/** What Release working copy needs to know about a Feature (AFC-10b, AFC-10c). */
+export interface ReleasableFeature {
+  id: string;
+  name: string;
+  branch: string | null;
+  workingCopy: string | null;
+}
 
 /** Which operator actions a card offers (UI-9 to UI-17). */
 export function availableActions(card: FeatureCard): FeatureAction[] {
@@ -13,6 +21,7 @@ export function availableActions(card: FeatureCard): FeatureAction[] {
   if (card.status === 'Blocked') actions.push('unblock');
   if (card.status === 'Approval') actions.push('complete', 'return');
   if (open) actions.push('cancel');
+  if (card.workingCopy && !card.isActive) actions.push('release');
   return actions;
 }
 
@@ -52,6 +61,8 @@ export class FeatureActionsService {
         }
         case 'complete':
           return await this.complete(card);
+        case 'release':
+          return await this.release(card);
         case 'cancel': {
           const ok = await this.dialogs.confirm(`Cancel "${card.name}"? Any running agent is stopped.`, {
             title: 'Cancel Feature',
@@ -66,6 +77,41 @@ export class FeatureActionsService {
     } catch (e) {
       this.dialogs.error(errorMessage(e));
       return false;
+    }
+  }
+
+  /**
+   * Release working copy. When work could be stranded the service refuses with the reason, and for a Feature on its
+   * own branch the operator can choose Make safe and release instead (ANALYSIS-003, ANALYSIS-006).
+   */
+  async release(feature: ReleasableFeature): Promise<boolean> {
+    const ok = await this.dialogs.confirm(
+      `Release the working copy ${feature.workingCopy ?? ''} from "${feature.name}"? No git command runs; the Feature gets a copy again when work resumes.`,
+      { title: 'Release working copy', confirmLabel: 'Release' },
+    );
+    if (!ok) return false;
+    try {
+      await this.api.releaseCopy(feature.id);
+      return true;
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 409 && e.error && feature.branch)) {
+        this.dialogs.error(errorMessage(e));
+        return false;
+      }
+      const safe = await this.dialogs.confirm(
+        `${e.error}\n\nMake safe and release runs in the copy:\n` +
+          `git add -A\ngit commit -m "<Work Item> ${feature.name}: work in progress, released by DevCraft"\n` +
+          `git push -u origin ${feature.branch}\ngit switch <base branch>\n\nThen the copy is released.`,
+        { title: 'Make safe and release', confirmLabel: 'Make safe and release', danger: true },
+      );
+      if (!safe) return false;
+      try {
+        await this.api.makeSafeRelease(feature.id);
+        return true;
+      } catch (inner) {
+        this.dialogs.error(errorMessage(inner));
+        return false;
+      }
     }
   }
 

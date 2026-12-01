@@ -68,7 +68,8 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         IEnumerable<Project> projects,
         string workingDirectory,
         string? dossierSkill = null,
-        IReadOnlyDictionary<Guid, int>? workingCopies = null)
+        IReadOnlyDictionary<Guid, int>? workingCopies = null,
+        IReadOnlyList<WorkItemProject>? links = null)
     {
         var text = Header(run, workingDirectory);
         text.AppendLine("You are the DevCraft **WorkItem Init** agent.").AppendLine();
@@ -86,6 +87,22 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
             text.AppendLine($"- `{project.Id}` {project.Name} ({project.RemoteRepoUrl}); working copies in Repo Groups: {copies}{description}");
         }
 
+        text.AppendLine().AppendLine("## This Work Item's Projects").AppendLine();
+        foreach (var link in (links ?? []).OrderBy(l => l.Project.Name))
+        {
+            var kind = link.Writes ? "Writes" : "Reference Only";
+            var by = link.AddedBy == ProjectLinkSource.Agent ? " (added by agent)" : "";
+            text.AppendLine($"- `{link.ProjectId}` {link.Project.Name} - {kind}{by}");
+        }
+
+        text.AppendLine();
+        text.AppendLine("Rules for this list:");
+        text.AppendLine("- Never remove a Project from this list. Report every listed Project again in `projects`.");
+        text.AppendLine("- You may add Projects the work needs, as Writes or Reference Only.");
+        text.AppendLine("- You may switch a Writes Project to Reference Only when the work will not change it. Never switch Reference Only to Writes.");
+        text.AppendLine("- Reference Only Projects are read and reviewed, never changed, and get no Feature.");
+        text.AppendLine("- Plan exactly one Feature for each Writes Project. At least one Project must stay Writes.");
+
         text.AppendLine().AppendLine("## Your steps").AppendLine();
         if (workItem.System is not (WorkItemSystem.AdHoc or WorkItemSystem.CustomUrl))
         {
@@ -101,11 +118,11 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         }
 
         text.AppendLine("2. Write the Work Item's description, reproduction steps (for bugs) and acceptance criteria from the dossier and details.");
-        text.AppendLine("3. Decide which Projects this Work Item changes (one Feature per changed Project, each with a name, a one-paragraph description and an initial spec in Markdown) and which Projects it only needs to read. Only choose Projects that have working copies.");
+        text.AppendLine("3. Starting from this Work Item's Projects, decide which Projects it changes (Writes: one Feature each, with a name, a one-paragraph description and an initial spec in Markdown) and which it only reads and reviews (Reference Only). Follow the rules above. Only add Projects that have working copies.");
         text.AppendLine("4. Report with one call. DevCraft then picks a Repo Group where every repository you named is on its base branch with a clean working tree, creates the Features on those working copies, links them to their Projects and copies the dossier to each. When no group is available yet, DevCraft keeps your plan and assigns it later; you do not need to check git yourself.").AppendLine();
         text.AppendLine($"`POST /api/runs/{run.Id}/work-init` with JSON:");
         text.AppendLine("`{ \"dossier\": \"...\", \"description\": \"...\", \"reproSteps\": \"...\", \"acceptanceCriteria\": \"...\", \"projects\": [ { \"projectId\": \"...\", \"writes\": false } ], \"features\": [ { \"projectId\": \"...\", \"name\": \"...\", \"description\": \"...\", \"spec\": \"...\" } ] }`");
-        text.AppendLine("(omit `dossier` for ad hoc and custom URL items; `projects` lists the Projects only read).").AppendLine();
+        text.AppendLine("(omit `dossier` for ad hoc and custom URL items; `projects` lists every Project in the final list with its `writes` value).").AppendLine();
         text.AppendLine($"If the Work Item cannot be understood or the tracker cannot be read, call `POST /api/runs/{run.Id}/fail` with `{{ \"reason\": \"...\" }}` instead. You must make exactly one of these calls.").AppendLine();
         Endpoints(text, run);
         return text.ToString();

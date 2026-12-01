@@ -158,6 +158,10 @@ const API_KEY_PATTERN = /^[A-Za-z0-9]{32}$/;
             <p class="warn-text small" role="note">
               When this is on, anyone who can add a card to the intake list can start agents with full access to this computer.
             </p>
+            <p class="muted small" role="note" data-label-note>
+              Each card needs a label named after a DevCraft Project; every matching label links that Project. A card with no
+              matching label stays in the intake list and gets one comment from DevCraft.
+            </p>
           }
         }
 

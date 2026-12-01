@@ -64,6 +64,16 @@ public sealed class GitInspector : IGitInspector
         return true;
     }
 
+    public GitResult AddAll(string path) => Result(Run(path, "add", "-A"));
+
+    public bool HasStagedChanges(string path) => Run(path, "diff", "--cached", "--quiet").ExitCode != 0;
+
+    public GitResult Commit(string path, string message) => Result(Run(path, "commit", "-m", message));
+
+    public GitResult PushWithUpstream(string path, string branch) => Result(Run(path, "push", "-u", "origin", branch));
+
+    private static GitResult Result((int ExitCode, string Output) run) => new(run.ExitCode == 0, run.Output);
+
     private static (int ExitCode, string Output) Run(string workingDirectory, params string[] arguments)
     {
         var info = new ProcessStartInfo("git")

@@ -6,6 +6,9 @@ namespace DevCraft.Core.Workflow;
 /// <summary>Work Item status rules (WI-3, WI-5, CL-028, CL-032, AU-25).</summary>
 public sealed class WorkItemWorkflow(DevCraftDbContext db, IClock clock)
 {
+    /// <summary>Ready needs at least one linked Project, however it is marked (CL-002).</summary>
+    public const string NoProjects = "Link at least one Project before marking this Work Item Ready.";
+
     public WorkItem Create(WorkItem item)
     {
         item.Number = (db.WorkItems.Select(w => (int?)w.Number).Max() ?? 0) + 1;
@@ -24,7 +27,27 @@ public sealed class WorkItemWorkflow(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail("Only an Unapproved Work Item can be marked Ready.");
         }
 
+        if (!db.WorkItemProjects.Any(p => p.WorkItemId == id))
+        {
+            return WorkflowResult.Fail(NoProjects);
+        }
+
         item.Status = WorkItemStatus.Ready;
+        db.SaveChanges();
+        return WorkflowResult.Success;
+    }
+
+    /// <summary>Discards a plan waiting for a Repo Group so WorkItem Init runs again on the next pass (CL-007).</summary>
+    public WorkflowResult RerunInit(Guid id)
+    {
+        var item = db.WorkItems.FirstOrDefault(w => w.Id == id);
+        if (item is null || item.Status != WorkItemStatus.Ready || item.InitPlan is null)
+        {
+            return WorkflowResult.Fail("Init can be rerun only while the Work Item waits for a Repo Group.");
+        }
+
+        item.InitPlan = null;
+        item.LastError = null;
         db.SaveChanges();
         return WorkflowResult.Success;
     }

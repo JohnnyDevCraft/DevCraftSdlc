@@ -332,21 +332,15 @@ public sealed class AutomationEngine(
                 continue;
             }
 
-            var written = plan.Features.Select(f => f.ProjectId).Distinct().ToList();
-            var read = plan.Projects.Where(p => !p.Writes).Select(p => p.ProjectId).Except(written).ToList();
+            // The Project list decides which repositories the Work Item needs (AFC-8b).
+            var links = db.WorkItemProjects.Where(p => p.WorkItemId == item.Id).ToList();
+            var written = links.Where(l => l.Writes).Select(l => l.ProjectId).ToList();
+            var read = links.Where(l => !l.Writes).Select(l => l.ProjectId).ToList();
             var choice = availability.FindGroup(written, read, report, item.Id);
             if (choice is null)
             {
                 report.WaitingForRepoGroup.Add(item.Id);
                 continue;
-            }
-
-            foreach (var project in plan.Projects)
-            {
-                if (!db.WorkItemProjects.Any(p => p.WorkItemId == item.Id && p.ProjectId == project.ProjectId))
-                {
-                    db.WorkItemProjects.Add(new WorkItemProject { WorkItemId = item.Id, ProjectId = project.ProjectId, Writes = project.Writes });
-                }
             }
 
             foreach (var planned in plan.Features)
@@ -451,7 +445,8 @@ public sealed class AutomationEngine(
                 var skill = skillName is null ? null : db.Skills.FirstOrDefault(s => s.Name == skillName)?.Content;
                 var projects = db.Projects.OrderBy(p => p.Name).ToList();
                 var copies = db.Repos.Where(r => r.RepoGroupId != null).GroupBy(r => r.ProjectId).ToDictionary(g => g.Key, g => g.Count());
-                var prompt = prompts.BuildWorkInit(item, run, projects, workingDirectory, skill, copies);
+                var links = db.WorkItemProjects.Include(p => p.Project).Where(p => p.WorkItemId == item.Id).ToList();
+                var prompt = prompts.BuildWorkInit(item, run, projects, workingDirectory, skill, copies, links);
                 return Launch(run, system!, choice!.Model, choice.ThinkingLevel, workingDirectory, prompt, null, null);
             }));
         }

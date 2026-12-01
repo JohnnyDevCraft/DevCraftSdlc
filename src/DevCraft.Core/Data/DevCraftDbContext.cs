@@ -35,6 +35,7 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
     public DbSet<ReviewAgentGovernance> ReviewAgentGovernance => Set<ReviewAgentGovernance>();
     public DbSet<AgentRun> AgentRuns => Set<AgentRun>();
     public DbSet<TrelloWatcher> TrelloWatchers => Set<TrelloWatcher>();
+    public DbSet<TrelloCardFailure> TrelloCardFailures => Set<TrelloCardFailure>();
     public DbSet<SchemaInfo> SchemaInfo => Set<SchemaInfo>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -49,6 +50,7 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
         configurationBuilder.Properties<AutomationLevel>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<AgentRunKind>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<AgentRunOutcome>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ProjectLinkSource>().HaveConversion<string>().HaveMaxLength(32);
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -63,8 +65,16 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
             entity.HasMany(w => w.Features).WithOne(f => f.WorkItem).HasForeignKey(f => f.WorkItemId).OnDelete(DeleteBehavior.Restrict);
         });
 
-        modelBuilder.Entity<WorkItemProject>()
-            .HasOne(p => p.Project).WithMany().HasForeignKey(p => p.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<WorkItemProject>(entity =>
+        {
+            entity.HasOne(p => p.Project).WithMany().HasForeignKey(p => p.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TrelloCardFailure>(entity =>
+        {
+            entity.Property(f => f.CardId).HasMaxLength(64);
+            entity.HasIndex(f => new { f.WatcherId, f.CardId }).IsUnique();
+        });
 
         modelBuilder.Entity<Project>(entity =>
         {

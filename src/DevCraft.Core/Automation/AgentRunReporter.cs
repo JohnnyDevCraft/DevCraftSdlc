@@ -17,10 +17,19 @@ public sealed record WorkInitResult(
     IReadOnlyList<WorkInitProject> Projects,
     IReadOnlyList<WorkInitFeature> Features);
 
-/// <summary>A Work Init plan kept on the Work Item until a Repo Group is available (RG-16).</summary>
-public sealed record WorkInitPlan(IReadOnlyList<WorkInitProject> Projects, IReadOnlyList<WorkInitFeature> Features)
+/// <summary>
+/// A Work Init plan kept on the Work Item until a Repo Group is available (RG-16). It holds only the planned Features:
+/// the Projects live in the Work Item's Project list (AFC-8b). <see cref="Projects"/> is set only on plans stored
+/// before schema version 5, which the upgrade moves into the list (AFC-8c).
+/// </summary>
+public sealed record WorkInitPlan(IReadOnlyList<WorkInitProject>? Projects, IReadOnlyList<WorkInitFeature> Features)
 {
-    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public static WorkInitPlan Of(IReadOnlyList<WorkInitFeature> features) => new(null, features);
 
     public string ToJson() => System.Text.Json.JsonSerializer.Serialize(this, Json);
 
@@ -168,13 +177,8 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
 
         var workItem = db.WorkItems.Single(w => w.Id == run.WorkItemId);
-        var known = db.Projects.Select(p => p.Id).ToHashSet();
-        if (result.Features.Count == 0)
-        {
-            return WorkflowResult.Fail("At least one Feature is required.");
-        }
-
-        if (result.Projects.Any(p => !known.Contains(p.ProjectId)) || result.Features.Any(f => !known.Contains(f.ProjectId)))
+        var known = db.Projects.ToDictionary(p => p.Id, p => p.Name);
+        if (result.Projects.Any(p => !known.ContainsKey(p.ProjectId)) || result.Features.Any(f => !known.ContainsKey(f.ProjectId)))
         {
             return WorkflowResult.Fail("Unknown project ID.");
         }
@@ -182,6 +186,14 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         if (result.Features.Any(f => string.IsNullOrWhiteSpace(f.Name)))
         {
             return WorkflowResult.Fail("Every Feature needs a name.");
+        }
+
+        var links = db.WorkItemProjects.Where(p => p.WorkItemId == workItem.Id).ToList();
+        var planned = PlannedList(result);
+        var invalid = CheckPlan(links, planned, result.Features, known);
+        if (invalid is not null)
+        {
+            return WorkflowResult.Fail(invalid);
         }
 
         if (workItem.System is not (WorkItemSystem.AdHoc or WorkItemSystem.CustomUrl) && !string.IsNullOrWhiteSpace(result.Dossier))
@@ -192,15 +204,85 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         workItem.Description = Prefer(result.Description, workItem.Description);
         workItem.RepoSteps = Prefer(result.ReproSteps, workItem.RepoSteps);
         workItem.AcceptanceCriteria = Prefer(result.AcceptanceCriteria, workItem.AcceptanceCriteria);
-        var written = result.Features.Select(f => f.ProjectId).ToHashSet();
-        var projects = result.Projects.Where(p => !written.Contains(p.ProjectId)).Select(p => p with { Writes = false })
-            .Concat(written.Select(id => new WorkInitProject(id, true)))
-            .DistinctBy(p => p.ProjectId)
-            .ToList();
-        workItem.InitPlan = new WorkInitPlan(projects, result.Features).ToJson();
+        ApplyPlannedList(workItem.Id, links, planned);
+        workItem.InitPlan = WorkInitPlan.Of(result.Features).ToJson();
         workItem.LastError = null;
         MarkReported(run, AgentRunOutcome.Completed);
         return WorkflowResult.Success;
+    }
+
+    /// <summary>
+    /// The agent's final list: every Project it reported, with Projects that only appear on a Feature counted as Writes.
+    /// </summary>
+    private static Dictionary<Guid, bool> PlannedList(WorkInitResult result)
+    {
+        var planned = new Dictionary<Guid, bool>();
+        foreach (var project in result.Projects)
+        {
+            planned[project.ProjectId] = project.Writes;
+        }
+
+        foreach (var feature in result.Features)
+        {
+            planned.TryAdd(feature.ProjectId, true);
+        }
+
+        return planned;
+    }
+
+    /// <summary>The plan rules (CL-001, CL-003, CL-004, AFC-8a); returns the first broken rule.</summary>
+    private static string? CheckPlan(
+        List<WorkItemProject> links,
+        Dictionary<Guid, bool> planned,
+        IReadOnlyList<WorkInitFeature> features,
+        Dictionary<Guid, string> names)
+    {
+        var dropped = links.Where(l => !planned.ContainsKey(l.ProjectId)).Select(l => names[l.ProjectId]).ToList();
+        if (dropped.Count > 0)
+        {
+            return "Keep every Project in the Work Item's list. Missing: " + string.Join(", ", dropped) + ".";
+        }
+
+        var raised = links.Where(l => !l.Writes && planned[l.ProjectId]).Select(l => names[l.ProjectId]).ToList();
+        if (raised.Count > 0)
+        {
+            return string.Join(", ", raised) + " is Reference Only; only the operator can make it Writes.";
+        }
+
+        var onReference = features.Where(f => !planned[f.ProjectId]).Select(f => names[f.ProjectId]).Distinct().ToList();
+        if (onReference.Count > 0)
+        {
+            return "No Feature may target a Reference Only Project: " + string.Join(", ", onReference) + ".";
+        }
+
+        var written = planned.Where(p => p.Value).Select(p => p.Key).ToList();
+        if (written.Count == 0)
+        {
+            return "At least one Project must stay Writes.";
+        }
+
+        var wrong = written.Where(id => features.Count(f => f.ProjectId == id) != 1).Select(id => names[id]).ToList();
+        return wrong.Count > 0
+            ? "Plan exactly one Feature for each Writes Project. Check: " + string.Join(", ", wrong) + "."
+            : null;
+    }
+
+    /// <summary>Writes the agent's additions and downgrades to the Project list straight away (AFC-8a).</summary>
+    private void ApplyPlannedList(Guid workItemId, List<WorkItemProject> links, Dictionary<Guid, bool> planned)
+    {
+        foreach (var (projectId, writes) in planned)
+        {
+            var link = links.FirstOrDefault(l => l.ProjectId == projectId);
+            if (link is null)
+            {
+                db.WorkItemProjects.Add(new WorkItemProject { WorkItemId = workItemId, ProjectId = projectId, Writes = writes, AddedBy = ProjectLinkSource.Agent });
+            }
+            else if (link.Writes && !writes)
+            {
+                link.Writes = false;
+                link.ChangedByAgent = true;
+            }
+        }
     }
 
     public WorkflowResult CompleteImport(Guid runId, ImportResult result)

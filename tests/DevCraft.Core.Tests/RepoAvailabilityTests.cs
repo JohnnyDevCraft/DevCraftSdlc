@@ -205,4 +205,83 @@ public class RepoAvailabilityTests
 
         Assert.Empty(w.Git.Checkouts);
     }
+
+    private static readonly Guid Waiting = Guid.NewGuid();
+
+    private static List<CopyBlock> Reasons(TickReport report) => report.WaitReasons[Waiting];
+
+    [Fact]
+    public void FindGroup_RecordsOccupiedWithHolder()
+    {
+        using var w = new World();
+        foreach (var group in new[] { w.GroupA, w.GroupB })
+        {
+            var item = new WorkItem { Name = "Holder", Number = group == w.GroupA ? 2 : 3, Status = WorkItemStatus.InProgress };
+            w.Db.Features.Add(new Feature { Name = "CLI Logo", Project = w.Api, WorkItem = item, Repo = w.RepoOf(group, w.Api), Status = FeatureStatus.Implementation });
+        }
+
+        w.Db.SaveChanges();
+        var report = new TickReport();
+
+        Assert.Null(w.Availability().FindGroup([w.Api.Id], [], report, Waiting));
+
+        var reason = Reasons(report).First(r => r.GroupName == "A");
+        Assert.Equal(CopyBlockReason.Occupied, reason.Reason);
+        Assert.Equal($"Api in A ({Path.Combine("/a", "api")}) is held by WI-2 CLI Logo (Implementation).", reason.Message);
+    }
+
+    [Fact]
+    public void FindGroup_RecordsDirty()
+    {
+        using var w = new World();
+        w.Git.Dirty.Add(Path.Combine("/a", "api"));
+        w.Git.Dirty.Add(Path.Combine("/b", "api"));
+        var report = new TickReport();
+
+        Assert.Null(w.Availability().FindGroup([w.Api.Id], [], report, Waiting));
+
+        Assert.All(Reasons(report), r => Assert.Equal(CopyBlockReason.Dirty, r.Reason));
+        Assert.Contains(Reasons(report), r => r.Message == $"Api in A ({Path.Combine("/a", "api")}) has uncommitted changes.");
+    }
+
+    [Fact]
+    public void FindGroup_RecordsOffBaseBranch()
+    {
+        using var w = new World();
+        w.Git.Branches[Path.Combine("/a", "web")] = "feature/x";
+        w.Git.Branches[Path.Combine("/b", "web")] = "feature/y";
+        var report = new TickReport();
+
+        Assert.Null(w.Availability().FindGroup([w.Api.Id], [w.Web.Id], report, Waiting));
+
+        var reason = Reasons(report).Single(r => r.GroupName == "A");
+        Assert.Equal(CopyBlockReason.OffBaseBranch, reason.Reason);
+        Assert.Equal($"Web in A ({Path.Combine("/a", "web")}) is on feature/x, not main.", reason.Message);
+    }
+
+    [Fact]
+    public void FindGroup_RecordsNoCopyInGroup()
+    {
+        using var w = new World();
+        var lonely = new Project { Name = "Lonely", RemoteRepoUrl = "https://example.test/lonely" };
+        w.Db.Projects.Add(lonely);
+        w.Db.SaveChanges();
+        var report = new TickReport();
+
+        Assert.Null(w.Availability().FindGroup([lonely.Id], [], report, Waiting));
+
+        Assert.All(Reasons(report), r => Assert.Equal(CopyBlockReason.NoCopyInGroup, r.Reason));
+        Assert.Contains(Reasons(report), r => r.Message == "Repo Group A has no copy of Lonely.");
+    }
+
+    [Fact]
+    public void FindGroup_Found_RecordsNoReasons()
+    {
+        using var w = new World();
+        var report = new TickReport();
+
+        Assert.NotNull(w.Availability().FindGroup([w.Api.Id], [], report, Waiting));
+
+        Assert.False(report.WaitReasons.ContainsKey(Waiting));
+    }
 }

@@ -348,7 +348,11 @@ public class AutomationEngineTests
         using var h = new Harness();
         h.Options.BuiltInAgents = new BuiltInAgentChoice("Claude Code", "opus", null);
         var item = new WorkItemWorkflow(h.Context, h.Clock).Create(new WorkItem { Name = "New", AutomationLevel = AutomationLevel.Full });
-        new WorkItemWorkflow(h.Context, h.Clock).MarkReady(item.Id);
+        var project = new Project { Name = "Api", RemoteRepoUrl = "https://example.test/api" };
+        h.Context.Projects.Add(project);
+        h.Context.SaveChanges();
+        new WorkItemProjectWorkflow(h.Context, h.Clock).Add(item.Id, project.Id, writes: true);
+        Assert.True(new WorkItemWorkflow(h.Context, h.Clock).MarkReady(item.Id).Ok);
 
         await h.Engine().TickAsync();
         await h.Engine().TickAsync();
@@ -444,6 +448,29 @@ public class AutomationEngineTests
     }
 
     [Fact]
+    public async Task Tick_AssignsInitPlanOnceIdleFeatureReleasesTheOnlyCopy()
+    {
+        using var h = new Harness();
+        var idle = h.AddFeature(FeatureStatus.Implementation, AutomationLevel.None);
+        var project = h.Context.Projects.Single();
+        var waiting = new WorkItem { Name = "Waiting", Number = 50, Status = WorkItemStatus.Ready, AutomationLevel = AutomationLevel.Full };
+        waiting.InitPlan = new WorkInitPlan([new WorkInitProject(project.Id, true)], [new WorkInitFeature(project.Id, "New work", "d", "# spec")]).ToJson();
+        h.Context.WorkItems.Add(waiting);
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+        Assert.Empty(h.Context.Features.Where(f => f.WorkItemId == waiting.Id));
+
+        SchemaUpgrader.Upgrade(h.Context, 4);
+        await h.Engine().TickAsync();
+
+        Assert.Null(h.Context.Features.Single(f => f.Id == idle.Id).RepoId);
+        var created = Assert.Single(h.Context.Features.Where(f => f.WorkItemId == waiting.Id));
+        Assert.NotNull(created.RepoId);
+        Assert.Equal(WorkItemStatus.InProgress, h.Context.WorkItems.Single(w => w.Id == waiting.Id).Status);
+    }
+
+    [Fact]
     public async Task Tick_ReturnedFeatureWithPr_EditsExistingPr()
     {
         using var h = new Harness();
@@ -529,7 +556,7 @@ public class WorkingCopyAllocatorTests
             var repo = new Repo { Project = project, RepoGroup = group, FolderName = "p" };
             db.Repos.Add(repo);
             db.Features.Single(f => f.Id == first.Id).Repo = repo;
-            var workItem2 = new WorkItem { Name = "Second", Number = 99 };
+            var workItem2 = new WorkItem { Name = "Second", Number = 99, AutomationLevel = AutomationLevel.Full };
             var second = new Feature { Name = "S", Project = project, WorkItem = workItem2 };
             workItem2.Projects.Add(new WorkItemProject { Project = project, Writes = true });
             db.Features.Add(second);
@@ -564,6 +591,66 @@ public class WorkingCopyAllocatorTests
 
             Assert.Equal(groupB.Id, db.Repos.Single(r => r.Id == db.Features.Single().RepoId).RepoGroupId);
             Assert.Contains(Path.Combine("/a", "p"), report.DirtyCopies);
+        }
+    }
+}
+
+public class IdleFeatureCopyTests
+{
+    private static (TestDirectory Dir, DevCraftDbContext Db, Feature Feature, RepoGroup Group) Create(AutomationLevel automation)
+    {
+        var dir = new TestDirectory();
+        var db = dir.CreateContext();
+        var group = new RepoGroup { Name = "A", Path = "/a", SortOrder = 1 };
+        var (project, _, feature) = Seed.Feature(db, FeatureStatus.Implementation, automation);
+        db.Repos.Add(new Repo { Project = project, RepoGroup = group, FolderName = "p" });
+        db.SaveChanges();
+        return (dir, db, feature, group);
+    }
+
+    [Fact]
+    public void Allocate_SkipsFeatureOnManualWorkItemWithoutRunRequested()
+    {
+        var (dir, db, feature, _) = Create(AutomationLevel.None);
+        using (dir)
+        using (db)
+        {
+            var report = new TickReport();
+            new WorkingCopyAllocator(db, new FakeGitInspector()).Allocate(report);
+
+            Assert.Null(db.Features.Single(f => f.Id == feature.Id).RepoId);
+            Assert.DoesNotContain(feature.Id, report.WaitingForCopy);
+        }
+    }
+
+    [Fact]
+    public void Allocate_AssignsFeatureWhenRunRequested()
+    {
+        var (dir, db, feature, _) = Create(AutomationLevel.None);
+        using (dir)
+        using (db)
+        {
+            db.Features.Single(f => f.Id == feature.Id).RunRequested = true;
+            db.SaveChanges();
+
+            new WorkingCopyAllocator(db, new FakeGitInspector()).Allocate(new TickReport());
+
+            Assert.NotNull(db.Features.Single(f => f.Id == feature.Id).RepoId);
+        }
+    }
+
+    [Theory]
+    [InlineData(AutomationLevel.Full)]
+    [InlineData(AutomationLevel.Gated)]
+    public void Allocate_AssignsFeatureOnAutomatedWorkItem(AutomationLevel automation)
+    {
+        var (dir, db, feature, _) = Create(automation);
+        using (dir)
+        using (db)
+        {
+            new WorkingCopyAllocator(db, new FakeGitInspector()).Allocate(new TickReport());
+
+            Assert.NotNull(db.Features.Single(f => f.Id == feature.Id).RepoId);
         }
     }
 }

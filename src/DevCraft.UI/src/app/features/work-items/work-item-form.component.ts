@@ -1,9 +1,10 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { ApiService, errorMessage } from '../../core/api.service';
+import { ApiError, ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
-import { AUTOMATION_LEVELS, WORK_ITEM_SYSTEMS, WorkItemRequest } from '../../core/models';
+import { AUTOMATION_LEVELS, Project, WORK_ITEM_SYSTEMS, WorkItemProjectLink, WorkItemRequest } from '../../core/models';
 import { FieldDef, FieldFormComponent, enumOptions } from '../../shared/field-form.component';
+import { ProjectLinksEditorComponent, ProjectOption } from '../../shared/project-links-editor.component';
 
 const FIELDS: FieldDef[] = [
   { key: 'name', label: 'Name', type: 'text', required: true, wide: true },
@@ -18,7 +19,7 @@ const FIELDS: FieldDef[] = [
 
 @Component({
   selector: 'dc-work-item-form',
-  imports: [FieldFormComponent, RouterLink],
+  imports: [FieldFormComponent, RouterLink, ProjectLinksEditorComponent],
   template: `
     <header class="page-head">
       <div>
@@ -29,6 +30,16 @@ const FIELDS: FieldDef[] = [
     @if (model(); as m) {
       <form class="panel pad" (submit)="$event.preventDefault(); save()">
         <dc-field-form [fields]="fields" [model]="m" />
+        <section class="form-projects" data-form-projects>
+          <h2 class="label">Projects</h2>
+          <dc-project-links-editor
+            [links]="links()"
+            [projects]="projectOptions()"
+            (add)="addLink($event.projectId, $event.writes)"
+            (setWrites)="setWrites($event.projectId, $event.writes)"
+            (remove)="removeLink($event)"
+          />
+        </section>
         <div class="actions">
           <a class="btn ghost" [routerLink]="id() ? ['/work-items', id()] : ['/work-items']">Cancel</a>
           <button type="submit" class="btn primary" [disabled]="busy()">Save</button>
@@ -47,6 +58,8 @@ export class WorkItemFormComponent {
   protected readonly fields = FIELDS;
   protected readonly model = signal<Record<string, unknown> | null>(null);
   protected readonly busy = signal(false);
+  protected readonly links = signal<WorkItemProjectLink[]>([]);
+  protected readonly projectOptions = signal<ProjectOption[]>([]);
 
   constructor() {
     effect(() => {
@@ -56,12 +69,16 @@ export class WorkItemFormComponent {
   }
 
   private async load(id: string | undefined): Promise<void> {
+    const projects = await this.api.list<Project>('/api/projects').catch(() => [] as Project[]);
+    this.projectOptions.set((projects ?? []).map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)));
     if (!id) {
+      this.links.set([]);
       this.model.set({ name: '', system: 'AdHoc', automationLevel: 'None', description: '', repoSteps: '', acceptanceCriteria: '', externalId: '', externalUrl: '' });
       return;
     }
     try {
       const w = await this.api.workItem(id);
+      this.links.set(w.projects);
       this.model.set({
         name: w.name,
         system: w.system,
@@ -85,14 +102,36 @@ export class WorkItemFormComponent {
       return;
     }
     this.busy.set(true);
+    const body: WorkItemRequest = { ...m, projects: this.links().map((l) => ({ projectId: l.projectId, writes: l.writes })) };
     try {
       const id = this.id();
-      const saved = id ? await this.api.updateWorkItem(id, m) : await this.api.createWorkItem(m);
+      let saved;
+      try {
+        saved = id ? await this.api.updateWorkItem(id, body) : await this.api.createWorkItem(body);
+      } catch (e) {
+        if (!(id && e instanceof ApiError && e.status === 409 && e.warning)) throw e;
+        const ok = await this.dialogs.confirm(e.warning, { title: 'Change the Project list', confirmLabel: 'Save anyway', danger: true });
+        if (!ok) return;
+        saved = await this.api.updateWorkItem(id, { ...body, confirmProjects: true });
+      }
       await this.router.navigate(['/work-items', saved.id ?? id]);
     } catch (e) {
       this.dialogs.error(errorMessage(e));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected addLink(projectId: string, writes: boolean): void {
+    const name = this.projectOptions().find((p) => p.id === projectId)?.name ?? projectId;
+    this.links.update((l) => [...l, { projectId, name, writes, addedBy: 'Operator' }]);
+  }
+
+  protected setWrites(projectId: string, writes: boolean): void {
+    this.links.update((l) => l.map((x) => (x.projectId === projectId ? { ...x, writes, changedByAgent: false } : x)));
+  }
+
+  protected removeLink(projectId: string): void {
+    this.links.update((l) => l.filter((x) => x.projectId !== projectId));
   }
 }

@@ -181,6 +181,10 @@ public class WorkItemWorkflowTests
         using var context = directory.CreateContext();
         var workflow = new WorkItemWorkflow(context, new FakeClock());
         var item = workflow.Create(new WorkItem { Name = "A" });
+        var project = new Project { Name = "Api", RemoteRepoUrl = "https://example.test/api" };
+        context.Projects.Add(project);
+        context.SaveChanges();
+        new WorkItemProjectWorkflow(context, new FakeClock()).Add(item.Id, project.Id, writes: true);
 
         Assert.True(workflow.MarkReady(item.Id).Ok);
         Assert.Equal(WorkItemStatus.Ready, context.WorkItems.Single().Status);

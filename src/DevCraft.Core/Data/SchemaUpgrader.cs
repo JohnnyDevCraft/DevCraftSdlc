@@ -30,8 +30,23 @@ public static class SchemaUpgrader
             {
                 CreateTable(context, table);
             }
+
+            DataStepsFrom(version)(context);
         }
     }
+
+    /// <summary>Data fixes that run once, after the columns and tables of the same version exist.</summary>
+    private static Action<DevCraftDbContext> DataStepsFrom(int version) => version switch
+    {
+        // Version 5 (2.0.0-beta.5): idle Features stop holding working copies (AFC-10a), and waiting plans move their
+        // Projects into the Work Item's Project list (AFC-8c).
+        4 => context =>
+        {
+            UpgradeData.ReleaseIdleCopies(context);
+            UpgradeData.MovePlanProjects(context);
+        },
+        _ => _ => { },
+    };
 
     private static IEnumerable<(string Table, string Column, string Sql)> StepsFrom(int version, string provider) => version switch
     {
@@ -45,6 +60,12 @@ public static class SchemaUpgrader
         ],
         // Version 4 (2.0.0-beta.4): attachments imported from Version 1 feature folders (DB-16).
         3 => [("FeatureDocs", "FileName", AddColumn(provider, "FeatureDocs", "FileName"))],
+        // Version 5 (2.0.0-beta.5): who added each Project link, and agent downgrades (CL-001, CL-004).
+        4 =>
+        [
+            ("WorkItemProjects", "AddedBy", AddShortTextColumnNotNull(provider, "WorkItemProjects", "AddedBy", "Operator")),
+            ("WorkItemProjects", "ChangedByAgent", AddBoolColumn(provider, "WorkItemProjects", "ChangedByAgent")),
+        ],
         _ => [],
     };
 
@@ -52,6 +73,8 @@ public static class SchemaUpgrader
     {
         // Version 3 (2.0.0-beta.3): Trello watchers move from AppConfig.json to the database (DB-13).
         2 => ["TrelloWatchers"],
+        // Version 5 (2.0.0-beta.5): Trello cards that failed to import (CL-008).
+        4 => ["TrelloCardFailures"],
         _ => [],
     };
 
@@ -109,6 +132,21 @@ public static class SchemaUpgrader
         }
 
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NOT NULL DEFAULT ''";
+    }
+
+    private static string AddShortTextColumnNotNull(string provider, string table, string column, string defaultValue)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] nvarchar(32) NOT NULL DEFAULT N'{defaultValue}'";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` varchar(32) NOT NULL DEFAULT '{defaultValue}'";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NOT NULL DEFAULT '{defaultValue}'";
     }
 
     private static string AddBoolColumn(string provider, string table, string column)
