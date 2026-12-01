@@ -32,6 +32,32 @@ jobs:
       - name: Test
         run: dotnet test --configuration Release
 
+  desktop-app:
+    name: Desktop app (DevCraft.UI)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/DevCraft.UI
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: src/DevCraft.UI/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
   installer-windows:
     name: Installer tests on Windows
     runs-on: windows-latest

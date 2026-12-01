@@ -281,6 +281,12 @@ install_from_directory() {
 
     copy_profile "$package_dir/profile"
     install_binary "$binary" "$INSTALL_DIR/devcraft"
+
+    # Version 2 service binary. AppConfig.json and soul.md in the install folder are never overwritten; the service
+    # adds new settings to AppConfig.json with their defaults when it starts.
+    if [ -f "$package_dir/devcraft-service" ]; then
+        install_binary "$package_dir/devcraft-service" "$INSTALL_DIR/devcraft-service"
+    fi
 }
 
 install_from_release() {

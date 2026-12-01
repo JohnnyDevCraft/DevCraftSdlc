@@ -1,0 +1,169 @@
+using DevCraft.Core.ServiceControl;
+
+namespace DevCraft.Core.Tests;
+
+internal sealed class FakeCommandRunner : ICommandRunner
+{
+    private readonly Dictionary<string, Queue<CommandResult>> _scripts = new(StringComparer.Ordinal);
+
+    public List<string> Calls { get; } = [];
+    public List<string> Detached { get; } = [];
+    public HashSet<int> Alive { get; } = [];
+    public List<int> Killed { get; } = [];
+
+    public void On(string commandLine, int exitCode, string output = "")
+    {
+        if (!_scripts.TryGetValue(commandLine, out var queue))
+        {
+            _scripts[commandLine] = queue = new Queue<CommandResult>();
+        }
+
+        queue.Enqueue(new CommandResult(exitCode, output));
+    }
+
+    public CommandResult Run(string fileName, params string[] arguments)
+    {
+        var line = string.Join(' ', new[] { fileName }.Concat(arguments));
+        Calls.Add(line);
+        return _scripts.TryGetValue(line, out var queue) && queue.Count > 0 ? queue.Dequeue() : new CommandResult(0, "");
+    }
+
+    public int StartDetached(string fileName, string workingDirectory)
+    {
+        Detached.Add(fileName);
+        Alive.Add(4242);
+        return 4242;
+    }
+
+    public bool IsAlive(int processId) => Alive.Contains(processId);
+
+    public void Kill(int processId)
+    {
+        Killed.Add(processId);
+        Alive.Remove(processId);
+    }
+}
+
+public class LaunchdServiceManagerTests
+{
+    [Fact]
+    public void Install_WritesPlistAndBootstraps()
+    {
+        using var directory = new TestDirectory();
+        var runner = new FakeCommandRunner();
+        runner.On("id -u", 0, "501\n");
+        var paths = new ServicePaths("/home/u/.DevCraft/devcraft-service", directory.Path, directory.File("data"));
+        var manager = new LaunchdServiceManager(runner, paths);
+
+        var result = manager.Install();
+
+        Assert.True(result.Ok, result.Error);
+        var plist = File.ReadAllText(manager.PlistPath);
+        Assert.Contains("<string>com.devcraft.service</string>", plist);
+        Assert.Contains("<string>/home/u/.DevCraft/devcraft-service</string>", plist);
+        Assert.Contains("<key>RunAtLoad</key>", plist);
+        Assert.Contains($"launchctl bootstrap gui/501 {manager.PlistPath}", runner.Calls);
+    }
+
+    [Fact]
+    public void Status_NotInstalled_WhenPlistMissing()
+    {
+        using var directory = new TestDirectory();
+        var manager = new LaunchdServiceManager(new FakeCommandRunner(), new ServicePaths("/x", directory.Path, directory.Path));
+
+        Assert.Equal(ServiceState.NotInstalled, manager.Status().State);
+    }
+
+    [Fact]
+    public void Status_Running_WhenLaunchctlReportsRunning()
+    {
+        using var directory = new TestDirectory();
+        var runner = new FakeCommandRunner();
+        runner.On("id -u", 0, "501");
+        runner.On("launchctl print gui/501/com.devcraft.service", 0, "state = running\npid = 77");
+        var manager = new LaunchdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path));
+        Directory.CreateDirectory(Path.GetDirectoryName(manager.PlistPath)!);
+        File.WriteAllText(manager.PlistPath, "<plist/>");
+
+        Assert.Equal(ServiceState.Running, manager.Status().State);
+    }
+
+    [Fact]
+    public void Install_BootstrapFails_ReportsReason()
+    {
+        using var directory = new TestDirectory();
+        var runner = new FakeCommandRunner();
+        runner.On("id -u", 0, "501");
+        var manager = new LaunchdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path));
+        runner.On($"launchctl bootstrap gui/501 {manager.PlistPath}", 5, "Bootstrap failed: 5: Input/output error");
+
+        var result = manager.Install();
+
+        Assert.False(result.Ok);
+        Assert.Contains("Input/output error", result.Error);
+    }
+}
+
+public class SystemdServiceManagerTests
+{
+    [Fact]
+    public void Install_WritesUnitAndEnables()
+    {
+        using var directory = new TestDirectory();
+        var runner = new FakeCommandRunner();
+        var manager = new SystemdServiceManager(runner, new ServicePaths("/opt/devcraft-service", directory.Path, directory.Path));
+
+        var result = manager.Install();
+
+        Assert.True(result.Ok);
+        var unit = File.ReadAllText(manager.UnitPath);
+        Assert.Contains("ExecStart=\"/opt/devcraft-service\"", unit);
+        Assert.Contains("WantedBy=default.target", unit);
+        Assert.Equal(["systemctl --user daemon-reload", "systemctl --user enable --now devcraft.service"], runner.Calls);
+    }
+
+    [Fact]
+    public void Status_ReadsIsActive()
+    {
+        using var directory = new TestDirectory();
+        var runner = new FakeCommandRunner();
+        runner.On("systemctl --user is-active devcraft.service", 3, "inactive");
+        var manager = new SystemdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path));
+        Directory.CreateDirectory(Path.GetDirectoryName(manager.UnitPath)!);
+        File.WriteAllText(manager.UnitPath, "[Unit]");
+
+        Assert.Equal(ServiceState.Stopped, manager.Status().State);
+    }
+}
+
+public class WindowsServiceManagerTests
+{
+    [Fact]
+    public void Install_WritesRunValueAndStarts()
+    {
+        using var directory = new TestDirectory();
+        var runner = new FakeCommandRunner();
+        var manager = new WindowsServiceManager(runner, new ServicePaths(@"C:\Users\u\.DevCraft\devcraft-service.exe", directory.Path, directory.Path));
+
+        var result = manager.Install();
+
+        Assert.True(result.Ok);
+        Assert.Contains(@"reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v DevCraftService /t REG_SZ /d ""C:\Users\u\.DevCraft\devcraft-service.exe"" /f", runner.Calls);
+        Assert.Single(runner.Detached);
+        Assert.Equal("4242", File.ReadAllText(Path.Combine(directory.Path, "service.pid")).Trim());
+    }
+
+    [Fact]
+    public void Stop_KillsRecordedProcess()
+    {
+        using var directory = new TestDirectory();
+        var runner = new FakeCommandRunner();
+        var manager = new WindowsServiceManager(runner, new ServicePaths("svc.exe", directory.Path, directory.Path));
+        manager.Start();
+
+        var result = manager.Stop();
+
+        Assert.True(result.Ok);
+        Assert.Equal([4242], runner.Killed);
+    }
+}

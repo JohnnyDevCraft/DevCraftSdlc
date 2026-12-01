@@ -1,0 +1,154 @@
+using DevCraft.Core.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace DevCraft.Core.Data;
+
+public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : DbContext(options)
+{
+    public DbSet<WorkItem> WorkItems => Set<WorkItem>();
+    public DbSet<WorkItemProject> WorkItemProjects => Set<WorkItemProject>();
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<RepoGroup> RepoGroups => Set<RepoGroup>();
+    public DbSet<Repo> Repos => Set<Repo>();
+    public DbSet<Feature> Features => Set<Feature>();
+    public DbSet<FeatureDoc> FeatureDocs => Set<FeatureDoc>();
+    public DbSet<FeatureLog> FeatureLogs => Set<FeatureLog>();
+    public DbSet<Person> People => Set<Person>();
+    public DbSet<SALogEntry> SALogEntries => Set<SALogEntry>();
+    public DbSet<LogSummary> LogSummaries => Set<LogSummary>();
+    public DbSet<Skill> Skills => Set<Skill>();
+    public DbSet<Standard> Standards => Set<Standard>();
+    public DbSet<Architecture> Architectures => Set<Architecture>();
+    public DbSet<Governance> Governance => Set<Governance>();
+    public DbSet<ProjectTemplate> ProjectTemplates => Set<ProjectTemplate>();
+    public DbSet<ProjectStandard> ProjectStandards => Set<ProjectStandard>();
+    public DbSet<ProjectArchitecture> ProjectArchitectures => Set<ProjectArchitecture>();
+    public DbSet<ProjectGovernance> ProjectGovernance => Set<ProjectGovernance>();
+    public DbSet<AgentSystem> AgentSystems => Set<AgentSystem>();
+    public DbSet<AgentSystemModel> AgentSystemModels => Set<AgentSystemModel>();
+    public DbSet<AgentThinkingLevel> AgentThinkingLevels => Set<AgentThinkingLevel>();
+    public DbSet<Agent> Agents => Set<Agent>();
+    public DbSet<ReviewAgent> ReviewAgents => Set<ReviewAgent>();
+    public DbSet<AgentSkill> AgentSkills => Set<AgentSkill>();
+    public DbSet<AgentGovernance> AgentGovernance => Set<AgentGovernance>();
+    public DbSet<ReviewAgentSkill> ReviewAgentSkills => Set<ReviewAgentSkill>();
+    public DbSet<ReviewAgentGovernance> ReviewAgentGovernance => Set<ReviewAgentGovernance>();
+    public DbSet<AgentRun> AgentRuns => Set<AgentRun>();
+    public DbSet<SchemaInfo> SchemaInfo => Set<SchemaInfo>();
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        configurationBuilder.Properties<WorkItemSystem>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<WorkItemStatus>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<FileType>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<FeatureStatus>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<LogType>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<LogContext>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<SummaryType>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<AutomationLevel>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<AgentRunKind>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<AgentRunOutcome>().HaveConversion<string>().HaveMaxLength(32);
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<WorkItem>(entity =>
+        {
+            entity.HasIndex(w => w.Number).IsUnique();
+            entity.Property(w => w.Name).HasMaxLength(400);
+            entity.Ignore(w => w.DisplayNumber);
+            entity.Ignore(w => w.TitleId);
+            entity.HasMany(w => w.Projects).WithOne(p => p.WorkItem).HasForeignKey(p => p.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(w => w.Features).WithOne(f => f.WorkItem).HasForeignKey(f => f.WorkItemId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<WorkItemProject>()
+            .HasOne(p => p.Project).WithMany().HasForeignKey(p => p.ProjectId).OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Project>(entity =>
+        {
+            entity.Property(p => p.Name).HasMaxLength(400);
+            entity.HasMany(p => p.Repos).WithOne(r => r.Project).HasForeignKey(r => r.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RepoGroup>()
+            .HasMany(g => g.Repos).WithOne(r => r.RepoGroup).HasForeignKey(r => r.RepoGroupId).OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<Feature>(entity =>
+        {
+            entity.Property(f => f.Name).HasMaxLength(400);
+            entity.HasOne(f => f.Repo).WithMany().HasForeignKey(f => f.RepoId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(f => f.Project).WithMany().HasForeignKey(f => f.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(f => f.Docs).WithOne(d => d.Feature).HasForeignKey(d => d.FeatureId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(f => f.Logs).WithOne(l => l.Feature).HasForeignKey(l => l.FeatureId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(f => f.Status);
+        });
+
+        modelBuilder.Entity<FeatureLog>(entity =>
+        {
+            entity.HasOne(l => l.Agent).WithMany().HasForeignKey(l => l.AgentId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(l => l.ReviewAgent).WithMany().HasForeignKey(l => l.ReviewAgentId).OnDelete(DeleteBehavior.SetNull);
+            entity.Property(l => l.AgentProcessId).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<SALogEntry>()
+            .HasOne(e => e.Summary).WithMany().HasForeignKey(e => e.SummaryId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<LogSummary>()
+            .HasOne(s => s.Summary).WithMany().HasForeignKey(s => s.SummaryId).OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Skill>().ToTable("Skills");
+        modelBuilder.Entity<Standard>().ToTable("Standards");
+        modelBuilder.Entity<Architecture>().ToTable("Architectures");
+        modelBuilder.Entity<Governance>().ToTable("Governance");
+        modelBuilder.Entity<ProjectTemplate>().ToTable("ProjectTemplates");
+
+        modelBuilder.Entity<ProjectStandard>()
+            .HasOne(l => l.Project).WithMany(p => p.LinkedStandards).HasForeignKey(l => l.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ProjectArchitecture>()
+            .HasOne(l => l.Project).WithMany(p => p.LinkedArchitectures).HasForeignKey(l => l.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ProjectGovernance>()
+            .HasOne(l => l.Project).WithMany(p => p.LinkedGovernance).HasForeignKey(l => l.ProjectId).OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<AgentSystem>(entity =>
+        {
+            entity.HasMany(s => s.Models).WithOne(m => m.AgentSystem).HasForeignKey(m => m.AgentSystemId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(s => s.ThinkingLevels).WithOne(t => t.AgentSystem).HasForeignKey(t => t.AgentSystemId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        ConfigureAgent<Agent>(modelBuilder, "Agents");
+        ConfigureAgent<ReviewAgent>(modelBuilder, "ReviewAgents");
+
+        modelBuilder.Entity<Agent>()
+            .HasMany(a => a.Skills).WithOne(s => s.Agent).HasForeignKey(s => s.AgentId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<Agent>()
+            .HasMany(a => a.GovernanceItems).WithOne(g => g.Agent).HasForeignKey(g => g.AgentId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ReviewAgent>()
+            .HasMany(a => a.Skills).WithOne(s => s.ReviewAgent).HasForeignKey(s => s.ReviewAgentId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ReviewAgent>()
+            .HasMany(a => a.GovernanceItems).WithOne(g => g.ReviewAgent).HasForeignKey(g => g.ReviewAgentId).OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<AgentRun>(entity =>
+        {
+            entity.HasOne(r => r.Feature).WithMany().HasForeignKey(r => r.FeatureId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(r => r.WorkItem).WithMany().HasForeignKey(r => r.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(r => r.Agent).WithMany().HasForeignKey(r => r.AgentId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(r => r.ReviewAgent).WithMany().HasForeignKey(r => r.ReviewAgentId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(r => r.EndedAt);
+        });
+
+        modelBuilder.Entity<SchemaInfo>().Property(s => s.Id).ValueGeneratedNever();
+    }
+
+    private static void ConfigureAgent<T>(ModelBuilder modelBuilder, string table)
+        where T : AgentBase
+    {
+        modelBuilder.Entity<T>(entity =>
+        {
+            entity.ToTable(table);
+            entity.HasOne(a => a.System).WithMany().HasForeignKey(a => a.SystemId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(a => a.Model).WithMany().HasForeignKey(a => a.ModelId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(a => a.ThinkingLevel).WithMany().HasForeignKey(a => a.ThinkingLevelId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(a => a.Project).WithMany().HasForeignKey(a => a.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+}

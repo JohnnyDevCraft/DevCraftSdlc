@@ -64,6 +64,15 @@ jobs:
           -p:PublishSingleFile=true
           --output artifacts/publish/${{ matrix.rid }}
 
+      - name: Publish service
+        run: >
+          dotnet publish src/DevCraft.Service/DevCraft.Service.csproj
+          --configuration Release
+          --runtime ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=true
+          --output artifacts/publish-service/${{ matrix.rid }}
+
       - name: Stage package
         shell: bash
         run: |
@@ -74,10 +83,13 @@ jobs:
 
           if [[ "${{ matrix.rid }}" == win-* ]]; then
             cp "artifacts/publish/${{ matrix.rid }}/DevCraft.Cli.exe" "$package/devcraft.exe"
+            cp "artifacts/publish-service/${{ matrix.rid }}/DevCraft.Service.exe" "$package/devcraft-service.exe"
             cp install.ps1 "$package/install.ps1"
           else
             cp "artifacts/publish/${{ matrix.rid }}/DevCraft.Cli" "$package/devcraft"
             chmod +x "$package/devcraft"
+            cp "artifacts/publish-service/${{ matrix.rid }}/DevCraft.Service" "$package/devcraft-service"
+            chmod +x "$package/devcraft-service"
             cp install.sh "$package/install.sh"
             chmod +x "$package/install.sh"
           fi

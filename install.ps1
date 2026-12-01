@@ -149,6 +149,12 @@ function Install-FromDirectory($PackageDir) {
 
     Copy-Profile (Join-Path $PackageDir "profile")
     Install-Binary $binary (Join-Path $InstallDir "devcraft.exe")
+
+    # Version 2 service binary. AppConfig.json and soul.md in the install folder are never overwritten.
+    $serviceBinary = Join-Path $PackageDir "devcraft-service.exe"
+    if (Test-Path $serviceBinary) {
+        Install-Binary $serviceBinary (Join-Path $InstallDir "devcraft-service.exe")
+    }
 }
 
 function Get-NormalizedVersionTag($Version) {

@@ -1,0 +1,51 @@
+using System.Diagnostics;
+
+namespace DevCraft.Core.Automation;
+
+/// <summary>Reads working copy state with <c>git</c> (RG-14) and clones missing copies (OQ-34).</summary>
+public sealed class GitInspector : IGitInspector
+{
+    public bool Exists(string path) => Directory.Exists(Path.Combine(path, ".git")) || File.Exists(Path.Combine(path, ".git"));
+
+    public bool IsDirty(string path)
+    {
+        var (exitCode, output) = Run(path, "status", "--porcelain");
+        return exitCode != 0 || !string.IsNullOrWhiteSpace(output);
+    }
+
+    public void Clone(string remote, string path)
+    {
+        if (string.IsNullOrWhiteSpace(remote))
+        {
+            throw new InvalidOperationException($"No remote repository URL to clone into {path}.");
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        var (exitCode, output) = Run(Path.GetDirectoryName(Path.GetFullPath(path))!, "clone", remote, path);
+        if (exitCode != 0)
+        {
+            throw new InvalidOperationException($"git clone {remote} failed: {output}");
+        }
+    }
+
+    private static (int ExitCode, string Output) Run(string workingDirectory, params string[] arguments)
+    {
+        var info = new ProcessStartInfo("git")
+        {
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start git.");
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        return (process.ExitCode, output.Result + error.Result);
+    }
+}

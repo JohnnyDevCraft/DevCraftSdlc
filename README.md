@@ -66,6 +66,41 @@ devcraft merge ./configure.json
 
 The merge command reads `Skills`, `Standards`, `Architectures`, and `ProjectTypes` from the supplied JSON file and merges them into `~/.DevCraft/configure.json`. Existing entries with the same slug are replaced, and new slugs are appended.
 
+## Version 2: service, automation and desktop app
+
+Version 2 adds a background service (`devcraft-service`) that owns a relational database (SQLite by default; SQL
+Server or MySQL by setting), the Local DevCraft API on `127.0.0.1`, and a one-minute automation loop that runs agents
+for Work Items and their Features. The desktop app in `src/DevCraft.UI` and the CLI are clients of the service.
+
+Run the service as a per-user service (launchd on macOS, a systemd user unit on Linux, the sign-in Run key on
+Windows; no administrator rights):
+
+```sh
+devcraft service install     # also starts it
+devcraft service status      # not installed | stopped | running   (add --json for scripts)
+devcraft service stop
+devcraft service start
+devcraft service uninstall
+```
+
+Copy Version 1 data (catalog, projects, working copies, features and their documents, situational awareness, git
+branch settings) into the Version 2 database. Version 1 files are backed up and never changed, and the command can be
+run again safely:
+
+```sh
+devcraft migrate
+```
+
+Settings live in `AppConfig.json` beside the binaries (`~/.DevCraft`): data folder, database provider and connection
+string, API port (default 5517), agent limit (default 2), agent timeout (default 60 minutes), built-in agent system and
+model, branch template and base branch, and the shell used to start agents. Upgrades keep your values and add new
+settings with their defaults. `soul.md` beside it is given to every agent run. The API requires the bearer token stored
+in `<data folder>/api-token`.
+
+Agents run unattended with full access in your own login shell (so they have your `PATH`, `gh`, and tracker tools).
+Agent systems, models and thinking levels are found by scanning for `claude` and `codex` (Agents screen, Reinitialize
+agents).
+
 ## Release
 
 DevCraft releases are published from Git tags.

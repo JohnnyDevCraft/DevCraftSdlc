@@ -1,0 +1,188 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Channels;
+using DevCraft.Core;
+using DevCraft.Core.Automation;
+using DevCraft.Core.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace DevCraft.Service;
+
+/// <summary>Requires the bearer token on every <c>/api</c> call except health (RT-11).</summary>
+public sealed class TokenAuthMiddleware(RequestDelegate next, ServiceEnvironment environment)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        var path = context.Request.Path;
+        var protectedPath = (path.StartsWithSegments("/api") && !path.StartsWithSegments("/api/health"))
+                            || path.StartsWithSegments("/files");
+        if (!protectedPath || HttpMethods.IsOptions(context.Request.Method) || Authorized(context))
+        {
+            await next(context);
+            return;
+        }
+
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        await context.Response.WriteAsJsonAsync(new { error = "A bearer token is required." });
+    }
+
+    private bool Authorized(HttpContext context)
+    {
+        string? supplied = null;
+        var header = context.Request.Headers.Authorization.ToString();
+        if (header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            supplied = header["Bearer ".Length..].Trim();
+        }
+        else if (context.Request.Query.TryGetValue("access_token", out var query))
+        {
+            supplied = query.ToString();
+        }
+
+        return supplied is not null
+               && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(supplied), Encoding.UTF8.GetBytes(environment.Token));
+    }
+}
+
+/// <summary>Broadcasts change notifications to Server-Sent Events subscribers (UI-10).</summary>
+public sealed class EventHub
+{
+    private readonly List<Channel<string>> _subscribers = [];
+    private readonly Lock _gate = new();
+
+    public void Publish(string kind, object? id = null)
+    {
+        var message = System.Text.Json.JsonSerializer.Serialize(new { kind, id, at = DateTime.UtcNow });
+        lock (_gate)
+        {
+            foreach (var subscriber in _subscribers)
+            {
+                subscriber.Writer.TryWrite(message);
+            }
+        }
+    }
+
+    public async Task StreamAsync(HttpContext context, CancellationToken cancellationToken)
+    {
+        var channel = Channel.CreateBounded<string>(new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropOldest });
+        lock (_gate)
+        {
+            _subscribers.Add(channel);
+        }
+
+        try
+        {
+            context.Response.Headers.ContentType = "text/event-stream";
+            context.Response.Headers.CacheControl = "no-cache";
+            await context.Response.WriteAsync(": connected\n\n", cancellationToken);
+            await context.Response.Body.FlushAsync(cancellationToken);
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var read = channel.Reader.ReadAsync(cancellationToken).AsTask();
+                var completed = await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(25), cancellationToken));
+                var line = completed == read ? $"data: {await read}\n\n" : ": keep-alive\n\n";
+                await context.Response.WriteAsync(line, cancellationToken);
+                await context.Response.Body.FlushAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _subscribers.Remove(channel);
+            }
+        }
+    }
+}
+
+/// <summary>Runs one automation pass at a time and keeps the last report for the board.</summary>
+public sealed class TickCoordinator(
+    IDbContextFactory<DevCraftDbContext> dbFactory,
+    AutomationOptions options,
+    IAgentLauncher launcher,
+    IGitInspector git,
+    PullRequestService pullRequests,
+    EventHub events,
+    ILogger<TickCoordinator> logger)
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Channel<bool> _requests = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+
+    public TickReport? LastReport { get; private set; }
+
+    public ChannelReader<bool> Requests => _requests.Reader;
+
+    /// <summary>Asks the loop to run soon (after an operator action or an agent exit).</summary>
+    public void Trigger() => _requests.Writer.TryWrite(true);
+
+    public async Task<TickReport?> TickAsync(bool startup, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options));
+            LastReport = await engine.TickAsync(startup, cancellationToken);
+            events.Publish("tick");
+            return LastReport;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "Automation pass failed.");
+            return null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Runs work that needs the engine (import, cancel) under the same lock as the loop.</summary>
+    public async Task<T> WithEngineAsync<T>(Func<AutomationEngine, DevCraftDbContext, T> action, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options));
+            return action(engine, db);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+}
+
+/// <summary>The one-minute automation loop (AU-1), also woken by <see cref="TickCoordinator.Trigger"/>.</summary>
+public sealed class LoopService(TickCoordinator coordinator, ServiceEnvironment environment) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (Environment.GetEnvironmentVariable("DEVCRAFT_DISABLE_LOOP") == "1")
+        {
+            return;
+        }
+
+        var startup = true;
+        var interval = TimeSpan.FromSeconds(Math.Max(5, environment.Config.Automation.LoopIntervalSeconds));
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await coordinator.TickAsync(startup, stoppingToken);
+            startup = false;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            timeout.CancelAfter(interval);
+            try
+            {
+                await coordinator.Requests.ReadAsync(timeout.Token);
+                await Task.Delay(TimeSpan.FromMilliseconds(500), stoppingToken);
+            }
+            catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+            {
+            }
+        }
+    }
+}

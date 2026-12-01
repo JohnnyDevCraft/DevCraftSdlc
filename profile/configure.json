@@ -65,6 +65,30 @@
       "Name": "Update Library Catalog",
       "Description": "Refresh a DevCraft documentation-library repository's `catalog.json` so it reflects the current skills, standards, architectures, and project types that can later be installed and merged into a profile-level DevCraft catalog.",
       "Path": "skills/Update-Library-Catalog.md"
+    },
+    {
+      "Slug": "ado-workitem-dossier",
+      "Name": "Ado WorkItem Dossier",
+      "Description": "Read an Azure DevOps work item without changing it and return its fields and a dossier for DevCraft.",
+      "Path": "skills/Ado-WorkItem-Dossier.md"
+    },
+    {
+      "Slug": "jira-workitem-dossier",
+      "Name": "Jira WorkItem Dossier",
+      "Description": "Read a Jira issue without changing it and return its fields and a dossier for DevCraft.",
+      "Path": "skills/Jira-WorkItem-Dossier.md"
+    },
+    {
+      "Slug": "trello-workitem-dossier",
+      "Name": "Trello WorkItem Dossier",
+      "Description": "Read a Trello card without changing it and return its fields and a dossier for DevCraft.",
+      "Path": "skills/Trello-WorkItem-Dossier.md"
+    },
+    {
+      "Slug": "pr-creation",
+      "Name": "PR Creation",
+      "Description": "Tell the implementation agent how to write the pull request title and description that DevCraft uses with gh pr create.",
+      "Path": "skills/PR-Creation.md"
     }
   ],
   "Standards": [],

@@ -1,0 +1,569 @@
+using DevCraft.Core.Automation;
+using DevCraft.Core.Data;
+using DevCraft.Core.Domain;
+using DevCraft.Core.Workflow;
+
+namespace DevCraft.Core.Tests;
+
+public class AutomationEngineTests
+{
+    private sealed class Harness : IDisposable
+    {
+        public Harness(int maxAgents = 2)
+        {
+            Context = Directory.CreateContext();
+            Options = new AutomationOptions
+            {
+                DataFolder = Directory.Path,
+                MaxConcurrentAgents = maxAgents,
+                AgentTimeout = TimeSpan.FromMinutes(60),
+                ApiBaseUrl = "http://127.0.0.1:5517",
+                ApiToken = "token",
+            };
+            System = new AgentSystem { Name = "Claude Code", Executable = "claude", Arguments = "-p", ModelArg = "--model", ThinkingLevelArg = "--effort" };
+            Model = new AgentSystemModel { Name = "opus", Value = "opus", AgentSystem = System };
+            Context.AgentSystems.Add(System);
+            Context.SaveChanges();
+            Group = new RepoGroup { Name = "A", Path = Path.Combine(Directory.Path, "groupA"), SortOrder = 1 };
+            Context.RepoGroups.Add(Group);
+            Context.SaveChanges();
+        }
+
+        public TestDirectory Directory { get; } = new();
+        public DevCraftDbContext Context { get; }
+        public AutomationOptions Options { get; }
+        public FakeClock Clock { get; } = new();
+        public FakeAgentLauncher Launcher { get; } = new();
+        public FakeGitInspector Git { get; } = new();
+        public FakeShellRunner Shell { get; } = new();
+        public AgentSystem System { get; }
+        public AgentSystemModel Model { get; }
+        public RepoGroup Group { get; }
+
+        public AutomationEngine Engine() =>
+            new(Context, Options, Clock, Launcher, Git, new PullRequestService(Shell), new AgentPromptBuilder(Options));
+
+        public Agent AddAgent(FeatureStatus status, bool gated = false, Project? project = null)
+        {
+            var agent = new Agent { Name = status + " agent", System = System, Model = Model, Status = status, Gated = gated, Project = project };
+            Context.Agents.Add(agent);
+            Context.SaveChanges();
+            return agent;
+        }
+
+        public Repo AddRepo(Project project, RepoGroup group, string folder = "repo")
+        {
+            var repo = new Repo { Project = project, RepoGroup = group, FolderName = folder };
+            Context.Repos.Add(repo);
+            Context.SaveChanges();
+            return repo;
+        }
+
+        public Feature AddFeature(FeatureStatus status, AutomationLevel automation, bool withRepo = true)
+        {
+            var (project, _, feature) = Seed.Feature(Context, status, automation);
+            if (withRepo)
+            {
+                feature.Repo = AddRepo(project, Group, project.Name);
+                Context.SaveChanges();
+            }
+
+            return feature;
+        }
+
+        public void Dispose()
+        {
+            Context.Dispose();
+            Directory.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Tick_FullAutomation_StartsStepAgentAndLogsStart()
+    {
+        using var h = new Harness();
+        var agent = h.AddAgent(FeatureStatus.Discovery);
+        var feature = h.AddFeature(FeatureStatus.Discovery, AutomationLevel.Full);
+
+        await h.Engine().TickAsync();
+
+        var launch = Assert.Single(h.Launcher.Launches);
+        Assert.Equal("opus", launch.Model);
+        Assert.True(File.Exists(launch.PromptFile));
+        Assert.Contains(feature.Id.ToString(), File.ReadAllText(launch.PromptFile));
+        var loaded = h.Context.Features.Single();
+        Assert.True(loaded.IsActive);
+        var log = h.Context.FeatureLogs.Single();
+        Assert.Equal(LogType.Start, log.Type);
+        Assert.Equal(agent.Id, log.AgentId);
+        Assert.NotNull(log.AgentProcessId);
+        Assert.Single(h.Context.AgentRuns.Where(r => r.EndedAt == null));
+    }
+
+    [Fact]
+    public async Task Tick_GatedAgent_DoesNotStartUntilRunRequested()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Research, gated: true);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.Gated);
+
+        await h.Engine().TickAsync();
+        Assert.Empty(h.Launcher.Launches);
+
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Launcher.Launches);
+        Assert.False(h.Context.Features.Single(f => f.Id == feature.Id).RunRequested);
+    }
+
+    [Fact]
+    public async Task Tick_GatedAutomation_UngatedAgentRuns()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Research, gated: false);
+        h.AddFeature(FeatureStatus.Research, AutomationLevel.Gated);
+
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Launcher.Launches);
+    }
+
+    [Fact]
+    public async Task Tick_NoneAutomation_StartsOnlyOnRunRequest()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Planning);
+        h.AddFeature(FeatureStatus.Planning, AutomationLevel.None);
+
+        await h.Engine().TickAsync();
+        Assert.Empty(h.Launcher.Launches);
+
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+        await h.Engine().TickAsync();
+        Assert.Single(h.Launcher.Launches);
+    }
+
+    [Fact]
+    public async Task Tick_NoAgentForStatus_ReportsAndStartsNothing()
+    {
+        using var h = new Harness();
+        var feature = h.AddFeature(FeatureStatus.Planning, AutomationLevel.Full);
+
+        var report = await h.Engine().TickAsync();
+
+        Assert.Empty(h.Launcher.Launches);
+        Assert.Contains(feature.Id, report.NoAgent);
+    }
+
+    [Fact]
+    public async Task Tick_AgentLimit_StartsOldestFirst()
+    {
+        using var h = new Harness(maxAgents: 1);
+        h.AddAgent(FeatureStatus.Discovery);
+        var newer = h.AddFeature(FeatureStatus.Discovery, AutomationLevel.Full);
+        var older = h.AddFeature(FeatureStatus.Discovery, AutomationLevel.Full);
+        h.Context.Features.Single(f => f.Id == older.Id).StatusChangedAt = h.Clock.UtcNow.AddHours(-2);
+        h.Context.Features.Single(f => f.Id == newer.Id).StatusChangedAt = h.Clock.UtcNow.AddHours(-1);
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Launcher.Launches);
+        Assert.True(h.Context.Features.Single(f => f.Id == older.Id).IsActive);
+        Assert.False(h.Context.Features.Single(f => f.Id == newer.Id).IsActive);
+    }
+
+    [Fact]
+    public async Task Tick_TimedOutRun_IsStoppedAndBlocked()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Discovery);
+        h.AddFeature(FeatureStatus.Discovery, AutomationLevel.Full);
+        await h.Engine().TickAsync();
+
+        h.Clock.Advance(TimeSpan.FromMinutes(61));
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Launcher.Stopped);
+        var feature = h.Context.Features.Single();
+        Assert.Equal(FeatureStatus.Blocked, feature.Status);
+        Assert.False(feature.IsActive);
+        Assert.Equal(AgentRunOutcome.TimedOut, h.Context.AgentRuns.Single().Outcome);
+        Assert.Equal(FeatureStatus.Discovery, h.Context.FeatureLogs.Single(l => l.Type == LogType.Block).Status);
+    }
+
+    [Fact]
+    public async Task Tick_ExitedWithoutReport_Blocks()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Discovery);
+        h.AddFeature(FeatureStatus.Discovery, AutomationLevel.Full);
+        await h.Engine().TickAsync();
+
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync();
+
+        Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single().Status);
+        Assert.Equal(AgentRunOutcome.Failed, h.Context.AgentRuns.Single().Outcome);
+    }
+
+    [Fact]
+    public async Task Tick_DeadProcess_IsReleasedAtStartup()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Discovery, gated: true);
+        h.AddFeature(FeatureStatus.Discovery, AutomationLevel.Gated);
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+        await h.Engine().TickAsync();
+
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync(startup: true);
+
+        var feature = h.Context.Features.Single();
+        Assert.Equal(FeatureStatus.Discovery, feature.Status);
+        Assert.False(feature.IsActive);
+        Assert.Equal(AgentRunOutcome.Released, h.Context.AgentRuns.Single().Outcome);
+        Assert.Contains(h.Context.FeatureLogs, l => l.Type == LogType.Comment && l.Content!.Contains("released"));
+    }
+
+    [Fact]
+    public async Task Tick_ReportedRun_IsClosedWhenProcessExits()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Discovery);
+        h.AddFeature(FeatureStatus.Discovery, AutomationLevel.Full);
+        await h.Engine().TickAsync();
+        var run = h.Context.AgentRuns.Single();
+        new AgentRunReporter(h.Context, h.Clock).Complete(run.Id, "done");
+
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync();
+
+        var closed = h.Context.AgentRuns.Single(r => r.Id == run.Id);
+        Assert.NotNull(closed.EndedAt);
+        Assert.Equal(AgentRunOutcome.Completed, closed.Outcome);
+        Assert.Equal(FeatureStatus.Clarification, h.Context.Features.Single().Status);
+    }
+
+    [Fact]
+    public async Task Tick_BlockedAgent_RunsOncePerBlock()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Blocked);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.Full);
+        new FeatureWorkflow(h.Context, h.Clock).Block(feature.Id, LogAuthor.Operator, "stuck");
+
+        await h.Engine().TickAsync();
+        Assert.Single(h.Launcher.Launches);
+        var run = h.Context.AgentRuns.Single();
+        Assert.Equal(AgentRunKind.Blocked, run.Kind);
+        new AgentRunReporter(h.Context, h.Clock).Comment(run.Id, "cannot resolve without the operator");
+        h.Launcher.ExitAll();
+
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Launcher.Launches);
+        Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single().Status);
+    }
+
+    [Fact]
+    public async Task Tick_ReadyWorkItem_StartsWorkInit()
+    {
+        using var h = new Harness();
+        h.Options.BuiltInAgents = new BuiltInAgentChoice("Claude Code", "opus", null);
+        var item = new WorkItemWorkflow(h.Context, h.Clock).Create(new WorkItem { Name = "New", AutomationLevel = AutomationLevel.Full });
+        new WorkItemWorkflow(h.Context, h.Clock).MarkReady(item.Id);
+
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+
+        var launch = Assert.Single(h.Launcher.Launches);
+        Assert.Contains(item.Id.ToString(), File.ReadAllText(launch.PromptFile));
+        Assert.Equal(AgentRunKind.WorkInit, h.Context.AgentRuns.Single().Kind);
+    }
+
+    [Fact]
+    public async Task Tick_UnapprovedWorkItem_IsIgnored()
+    {
+        using var h = new Harness();
+        h.Options.BuiltInAgents = new BuiltInAgentChoice("Claude Code", "opus", null);
+        new WorkItemWorkflow(h.Context, h.Clock).Create(new WorkItem { Name = "New" });
+
+        await h.Engine().TickAsync();
+
+        Assert.Empty(h.Launcher.Launches);
+    }
+
+    [Fact]
+    public async Task Tick_ApprovalWithPr_StartsEachActiveReviewAgentOnce()
+    {
+        using var h = new Harness();
+        var feature = h.AddFeature(FeatureStatus.Approval, AutomationLevel.None);
+        h.Context.Features.Single().PullRequestUrl = "https://github.com/o/r/pull/1";
+        h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
+        h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Style", System = h.System, Model = h.Model, Active = true });
+        h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Off", System = h.System, Model = h.Model, Active = false });
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+        foreach (var run in h.Context.AgentRuns.ToList())
+        {
+            new AgentRunReporter(h.Context, h.Clock).Comment(run.Id, "looks fine");
+        }
+
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync();
+
+        Assert.Equal(2, h.Launcher.Launches.Count);
+        Assert.All(h.Context.AgentRuns, r => Assert.Equal(AgentRunKind.Review, r.Kind));
+        Assert.Equal(FeatureStatus.Approval, h.Context.Features.Single(f => f.Id == feature.Id).Status);
+    }
+
+    [Fact]
+    public async Task Tick_ImplementationCompleted_CreatesPrAndMovesToApproval()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Implementation);
+        h.AddFeature(FeatureStatus.Implementation, AutomationLevel.Full);
+        await h.Engine().TickAsync();
+        var run = h.Context.AgentRuns.Single();
+        new AgentRunReporter(h.Context, h.Clock).CompleteImplementation(run.Id, "[WI-1] - Core", "Body", "user/feature/wi-1-core");
+        h.Launcher.ExitAll();
+        h.Shell.Enqueue(0, "https://github.com/o/r/pull/7\n");
+
+        await h.Engine().TickAsync();
+
+        var feature = h.Context.Features.Single();
+        Assert.Equal(FeatureStatus.Approval, feature.Status);
+        Assert.Equal("https://github.com/o/r/pull/7", feature.PullRequestUrl);
+        Assert.Equal("user/feature/wi-1-core", feature.Branch);
+        Assert.Contains("gh pr create", h.Shell.Calls.Single().Command);
+        Assert.Contains("--head 'user/feature/wi-1-core'", h.Shell.Calls.Single().Command);
+    }
+
+    [Fact]
+    public async Task Tick_UnblockedPrFailure_RetriesPrWithoutAgent()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Implementation);
+        h.AddFeature(FeatureStatus.Implementation, AutomationLevel.Full);
+        await h.Engine().TickAsync();
+        var run = h.Context.AgentRuns.Single();
+        new AgentRunReporter(h.Context, h.Clock).CompleteImplementation(run.Id, "[WI-1] - Core", "Body", null);
+        h.Launcher.ExitAll();
+        h.Shell.Enqueue(1, "", "gh: not logged in");
+
+        await h.Engine().TickAsync();
+        var feature = h.Context.Features.Single();
+        Assert.Equal(FeatureStatus.Blocked, feature.Status);
+        Assert.Contains(h.Context.FeatureLogs, l => l.Type == LogType.Block && l.Content!.Contains("not logged in"));
+
+        new FeatureWorkflow(h.Context, h.Clock).Unblock(feature.Id, null);
+        h.Shell.Enqueue(0, "https://github.com/o/r/pull/8");
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Launcher.Launches);
+        Assert.Equal(FeatureStatus.Approval, h.Context.Features.Single().Status);
+        Assert.Equal(2, h.Shell.Calls.Count);
+    }
+
+    [Fact]
+    public async Task Tick_ReturnedFeatureWithPr_EditsExistingPr()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Implementation);
+        h.AddFeature(FeatureStatus.Implementation, AutomationLevel.Full);
+        h.Context.Features.Single().PullRequestUrl = "https://github.com/o/r/pull/9";
+        h.Context.SaveChanges();
+        await h.Engine().TickAsync();
+        new AgentRunReporter(h.Context, h.Clock).CompleteImplementation(h.Context.AgentRuns.Single().Id, "[WI-1] - Core v2", "Body", null);
+        h.Launcher.ExitAll();
+
+        await h.Engine().TickAsync();
+
+        Assert.Contains("gh pr edit", h.Shell.Calls.Single().Command);
+        Assert.Equal(FeatureStatus.Approval, h.Context.Features.Single().Status);
+    }
+}
+
+public class WorkingCopyAllocatorTests
+{
+    private static (TestDirectory Dir, DevCraftDbContext Db) Create()
+    {
+        var dir = new TestDirectory();
+        return (dir, dir.CreateContext());
+    }
+
+    [Fact]
+    public void Allocate_FirstGroupWithAllReposFree_IsChosen()
+    {
+        var (dir, db) = Create();
+        using (dir)
+        using (db)
+        {
+            var groupA = new RepoGroup { Name = "A", Path = "/a", SortOrder = 1 };
+            var groupB = new RepoGroup { Name = "B", Path = "/b", SortOrder = 2 };
+            var (project, workItem, feature) = Seed.Feature(db, FeatureStatus.Discovery);
+            var other = new Project { Name = "Other", RemoteRepoUrl = "https://example.test/o" };
+            db.Projects.Add(other);
+            db.WorkItemProjects.Add(new WorkItemProject { WorkItem = workItem, Project = other, Writes = false });
+            db.Repos.AddRange(
+                new Repo { Project = project, RepoGroup = groupA, FolderName = "p" },
+                new Repo { Project = project, RepoGroup = groupB, FolderName = "p" },
+                new Repo { Project = other, RepoGroup = groupB, FolderName = "o" });
+            db.SaveChanges();
+
+            var report = new TickReport();
+            new WorkingCopyAllocator(db, new FakeGitInspector()).Allocate(report);
+
+            var assigned = db.Features.Single(f => f.Id == feature.Id);
+            Assert.Equal(groupB.Id, db.Repos.Single(r => r.Id == assigned.RepoId).RepoGroupId);
+        }
+    }
+
+    [Fact]
+    public void Allocate_ForPrsGroup_IsNeverUsed()
+    {
+        var (dir, db) = Create();
+        using (dir)
+        using (db)
+        {
+            var reviews = new RepoGroup { Name = "Reviews", Path = "/r", ForPrs = true };
+            var (project, _, feature) = Seed.Feature(db, FeatureStatus.Discovery);
+            db.Repos.Add(new Repo { Project = project, RepoGroup = reviews, FolderName = "p" });
+            db.SaveChanges();
+
+            var report = new TickReport();
+            new WorkingCopyAllocator(db, new FakeGitInspector()).Allocate(report);
+
+            Assert.Null(db.Features.Single().RepoId);
+            Assert.Contains(feature.Id, report.WaitingForCopy);
+        }
+    }
+
+    [Fact]
+    public void Allocate_BusyCopy_Waits()
+    {
+        var (dir, db) = Create();
+        using (dir)
+        using (db)
+        {
+            var group = new RepoGroup { Name = "A", Path = "/a" };
+            var (project, _, first) = Seed.Feature(db, FeatureStatus.Research);
+            var repo = new Repo { Project = project, RepoGroup = group, FolderName = "p" };
+            db.Repos.Add(repo);
+            db.Features.Single(f => f.Id == first.Id).Repo = repo;
+            var workItem2 = new WorkItem { Name = "Second", Number = 99 };
+            var second = new Feature { Name = "S", Project = project, WorkItem = workItem2 };
+            workItem2.Projects.Add(new WorkItemProject { Project = project, Writes = true });
+            db.Features.Add(second);
+            db.SaveChanges();
+
+            var report = new TickReport();
+            new WorkingCopyAllocator(db, new FakeGitInspector()).Allocate(report);
+
+            Assert.Null(db.Features.Single(f => f.Id == second.Id).RepoId);
+            Assert.Contains(second.Id, report.WaitingForCopy);
+        }
+    }
+
+    [Fact]
+    public void Allocate_DirtyCopy_IsSkipped()
+    {
+        var (dir, db) = Create();
+        using (dir)
+        using (db)
+        {
+            var group = new RepoGroup { Name = "A", Path = "/a", SortOrder = 1 };
+            var groupB = new RepoGroup { Name = "B", Path = "/b", SortOrder = 2 };
+            var (project, _, feature) = Seed.Feature(db, FeatureStatus.Discovery);
+            db.Repos.Add(new Repo { Project = project, RepoGroup = group, FolderName = "p" });
+            db.Repos.Add(new Repo { Project = project, RepoGroup = groupB, FolderName = "p" });
+            db.SaveChanges();
+            var git = new FakeGitInspector();
+            git.Dirty.Add(Path.Combine("/a", "p"));
+
+            var report = new TickReport();
+            new WorkingCopyAllocator(db, git).Allocate(report);
+
+            Assert.Equal(groupB.Id, db.Repos.Single(r => r.Id == db.Features.Single().RepoId).RepoGroupId);
+            Assert.Contains(Path.Combine("/a", "p"), report.DirtyCopies);
+        }
+    }
+}
+
+public class AgentCommandBuilderTests
+{
+    [Fact]
+    public void Build_Claude_UsesModelEffortAndPromptFile()
+    {
+        var system = new AgentSystem { Executable = "claude", Arguments = "-p --dangerously-skip-permissions", ModelArg = "--model", ThinkingLevelArg = "--effort" };
+
+        var command = AgentCommandBuilder.Build(system, "opus", "high", "/tmp/p.md", new FakeShellRunner(), windows: false);
+
+        Assert.Equal("claude -p --dangerously-skip-permissions --model 'opus' --effort 'high' < '/tmp/p.md'", command);
+    }
+
+    [Fact]
+    public void Build_CodexStyleValuePlaceholder_IsSubstituted()
+    {
+        var system = new AgentSystem { Executable = "codex", Arguments = "exec --dangerously-bypass-approvals-and-sandbox -", ModelArg = "-m", ThinkingLevelArg = "-c model_reasoning_effort={value}" };
+
+        var command = AgentCommandBuilder.Build(system, "gpt-5", null, "/tmp/p.md", new FakeShellRunner(), windows: false);
+
+        Assert.Equal("codex exec --dangerously-bypass-approvals-and-sandbox - -m 'gpt-5' < '/tmp/p.md'", command);
+    }
+
+    [Fact]
+    public void Build_Windows_PipesPromptFile()
+    {
+        var system = new AgentSystem { Executable = "claude", Arguments = "-p", ModelArg = "--model", ThinkingLevelArg = "--effort" };
+
+        var command = AgentCommandBuilder.Build(system, "opus", "low", @"C:\d\p.md", new FakeShellRunner(), windows: true);
+
+        Assert.Equal(@"Get-Content -Raw -LiteralPath 'C:\d\p.md' | claude -p --model 'opus' --effort 'low'", command);
+    }
+}
+
+public class PullRequestServiceTests
+{
+    [Fact]
+    public async Task Create_Success_ReturnsUrl()
+    {
+        var shell = new FakeShellRunner();
+        shell.Enqueue(0, "Creating pull request...\nhttps://github.com/o/r/pull/3\n");
+
+        var result = await new PullRequestService(shell).CreateAsync("/w", "main", "b", "T", "/f.md");
+
+        Assert.True(result.Ok);
+        Assert.Equal("https://github.com/o/r/pull/3", result.Url);
+        Assert.Equal("gh pr create --title 'T' --body-file '/f.md' --base 'main' --head 'b'", shell.Calls.Single().Command);
+    }
+
+    [Fact]
+    public async Task Create_GhFails_ReturnsError()
+    {
+        var shell = new FakeShellRunner();
+        shell.Enqueue(4, "", "To get started with GitHub CLI, please run: gh auth login");
+
+        var result = await new PullRequestService(shell).CreateAsync("/w", null, null, "T", "/f.md");
+
+        Assert.False(result.Ok);
+        Assert.Contains("gh auth login", result.Error);
+        Assert.Equal("gh pr create --title 'T' --body-file '/f.md'", shell.Calls.Single().Command);
+    }
+
+    [Fact]
+    public async Task IsMerged_ReadsState()
+    {
+        var shell = new FakeShellRunner();
+        shell.Enqueue(0, "MERGED\n");
+
+        Assert.True(await new PullRequestService(shell).IsMergedAsync("/w", "https://github.com/o/r/pull/3"));
+    }
+}
