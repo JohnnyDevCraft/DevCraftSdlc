@@ -130,6 +130,10 @@ public class FeatureDoc
     public Guid FeatureId { get; set; }
     public Feature Feature { get; set; } = null!;
     public FileType Type { get; set; }
+
+    /// <summary>For an <see cref="FileType.Attachment"/>: the file's path inside its Version 1 feature folder.</summary>
+    public string? FileName { get; set; }
+
     public string Contents { get; set; } = "";
 }
 

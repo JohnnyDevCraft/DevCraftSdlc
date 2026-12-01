@@ -1,7 +1,7 @@
 // Electron main process: one window that loads the built Angular app, plus the connection and service bridge.
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -77,6 +77,16 @@ ipcMain.handle('devcraft:getConnection', () => {
   return { baseUrl, token };
 });
 ipcMain.handle('devcraft:serviceControl', (_event, verb) => serviceControl(String(verb)));
+ipcMain.handle('devcraft:chooseFolder', async (event, defaultPath) => {
+  if (defaultPath !== undefined && defaultPath !== null && typeof defaultPath !== 'string') {
+    throw new TypeError('defaultPath must be a string.');
+  }
+  const options = { properties: ['openDirectory', 'createDirectory'] };
+  if (defaultPath) options.defaultPath = defaultPath;
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+});
 
 app.whenReady().then(() => {
   createWindow();

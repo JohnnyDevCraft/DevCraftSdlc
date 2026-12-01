@@ -7,7 +7,7 @@ import { debounceTime, filter } from 'rxjs';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
-import { FILE_TYPES, FILE_TYPE_LABELS, FeatureDetail, FileType, READ_ONLY_FILE_TYPES } from '../../core/models';
+import { FILE_TYPES, FILE_TYPE_LABELS, FeatureDetail, FeatureDoc, FileType, READ_ONLY_FILE_TYPES } from '../../core/models';
 import { MarkdownComponent } from '../../shared/markdown';
 import { FeatureCardComponent } from '../board/feature-card.component';
 import { FeatureAction, FeatureActionsService } from '../board/feature-actions.service';
@@ -78,11 +78,25 @@ import { LogEntryFormComponent } from './log-entry-form.component';
           <section class="panel">
             <nav class="tabs" role="tablist" aria-label="Documents">
               @for (t of fileTypes; track t) {
-                <button type="button" role="tab" class="tab" [class.active]="docType() === t" [attr.aria-selected]="docType() === t" (click)="selectDoc(t)">
+                <button type="button" role="tab" class="tab" [class.active]="isSelected(t)" [attr.aria-selected]="isSelected(t)" (click)="selectDoc(t)">
                   {{ label(t) }}
                   @if (hasDoc(t)) {
                     <span class="dot" aria-hidden="true"></span>
                   }
+                </button>
+              }
+              @for (a of attachments(); track a.id) {
+                <button
+                  type="button"
+                  role="tab"
+                  class="tab mono"
+                  [attr.data-attachment]="a.id"
+                  [class.active]="attachmentId() === a.id"
+                  [attr.aria-selected]="attachmentId() === a.id"
+                  [title]="a.fileName ?? ''"
+                  (click)="selectAttachment(a)"
+                >
+                  {{ a.fileName ?? 'Attachment' }}
                 </button>
               }
             </nav>
@@ -95,7 +109,9 @@ import { LogEntryFormComponent } from './log-entry-form.component';
                 </div>
               } @else {
                 <div class="actions top">
-                  @if (readOnly()) {
+                  @if (attachmentId()) {
+                    <span class="muted small">Attached from the DevCraft 1.x feature folder. Read-only.</span>
+                  } @else if (readOnly()) {
                     <span class="muted small">Copied from the Work Item. Read-only.</span>
                   }
                   <span class="spacer"></span>
@@ -106,7 +122,7 @@ import { LogEntryFormComponent } from './log-entry-form.component';
                 @if (docContents()) {
                   <dc-markdown [text]="docContents()" />
                 } @else {
-                  <p class="muted">No {{ label(docType()) }} document yet.</p>
+                  <p class="muted">{{ attachmentId() ? 'This attachment is empty.' : 'No ' + label(docType()) + ' document yet.' }}</p>
                 }
               }
             </div>
@@ -151,13 +167,22 @@ export class FeatureDetailComponent {
   protected readonly detail = signal<FeatureDetail | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly docType = signal<FileType>('Spec');
+  /** The selected attachment; attachments share one type, so they are told apart by id. */
+  protected readonly attachmentId = signal<string | null>(null);
   protected readonly editingDoc = signal(false);
   protected readonly docDraft = signal('');
   protected readonly busy = signal(false);
 
-  protected readonly readOnly = computed(() => READ_ONLY_FILE_TYPES.includes(this.docType()));
+  protected readonly attachments = computed(() => this.detail()?.docs.filter((d) => d.type === 'Attachment') ?? []);
 
-  protected readonly docContents = computed(() => this.detail()?.docs.find((d) => d.type === this.docType())?.contents ?? '');
+  protected readonly readOnly = computed(() => this.attachmentId() !== null || READ_ONLY_FILE_TYPES.includes(this.docType()));
+
+  protected readonly docContents = computed(() => {
+    const id = this.attachmentId();
+    const docs = this.detail()?.docs ?? [];
+    const doc = id ? docs.find((d) => d.id === id) : docs.find((d) => d.type === this.docType());
+    return doc?.contents ?? '';
+  });
 
   constructor() {
     effect(() => {
@@ -180,8 +205,17 @@ export class FeatureDetailComponent {
       const detail = await this.api.feature(this.id());
       this.detail.set(detail);
       this.error.set(null);
+      const attachment = this.attachmentId();
+      if (attachment && !detail.docs.some((d) => d.id === attachment)) {
+        this.attachmentId.set(null);
+      }
       if (first && detail.docs.length && !detail.docs.some((d) => d.type === this.docType())) {
-        this.docType.set(detail.docs[0].type);
+        const document = detail.docs.find((d) => d.type !== 'Attachment');
+        if (document) {
+          this.selectDoc(document.type);
+        } else {
+          this.selectAttachment(detail.docs[0]);
+        }
       }
     } catch (e) {
       this.error.set(errorMessage(e));
@@ -196,8 +230,18 @@ export class FeatureDetailComponent {
     return !!this.detail()?.docs.some((d) => d.type === type && d.contents);
   }
 
+  protected isSelected(type: FileType): boolean {
+    return this.attachmentId() === null && this.docType() === type;
+  }
+
   protected selectDoc(type: FileType): void {
     this.docType.set(type);
+    this.attachmentId.set(null);
+    this.editingDoc.set(false);
+  }
+
+  protected selectAttachment(doc: FeatureDoc): void {
+    this.attachmentId.set(doc.id);
     this.editingDoc.set(false);
   }
 
@@ -208,6 +252,7 @@ export class FeatureDetailComponent {
   }
 
   protected async saveDoc(): Promise<void> {
+    if (this.readOnly()) return;
     this.busy.set(true);
     try {
       await this.api.saveDoc(this.id(), this.docType(), this.docDraft());

@@ -17,7 +17,9 @@ import {
   ImportUrlResult,
   LibraryImportResult,
   LibraryKind,
+  ProjectImportResult,
   ProjectLinks,
+  SituationImportResult,
   TrelloBoard,
   TrelloConnectionStatus,
   TrelloList,
@@ -263,6 +265,14 @@ export class ApiService {
   /** Copies skills, standards, architectures and templates from a DevCraft 1.x profile into the library. */
   importLibraryV1(): Promise<LibraryImportResult> {
     return this.request<LibraryImportResult>('POST', '/api/library/import-v1');
+  }
+
+  importProjectsV1(): Promise<ProjectImportResult> {
+    return this.request<ProjectImportResult>('POST', '/api/projects/import-v1');
+  }
+
+  importSituationV1(): Promise<SituationImportResult> {
+    return this.request<SituationImportResult>('POST', '/api/situation/import-v1');
   }
 
   libraryPath(kind: LibraryKind): string {

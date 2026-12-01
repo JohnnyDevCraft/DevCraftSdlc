@@ -43,6 +43,8 @@ public static class SchemaUpgrader
             ("AgentSystems", "InteractiveArguments", AddTextColumnNotNull(provider, "AgentSystems", "InteractiveArguments")),
             ("AgentRuns", "Interactive", AddBoolColumn(provider, "AgentRuns", "Interactive")),
         ],
+        // Version 4 (2.0.0-beta.4): attachments imported from Version 1 feature folders (DB-16).
+        3 => [("FeatureDocs", "FileName", AddColumn(provider, "FeatureDocs", "FileName"))],
         _ => [],
     };
 

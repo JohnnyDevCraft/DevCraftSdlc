@@ -60,4 +60,18 @@ describe('ApiService', () => {
     d.flush(null, { status: 204, statusText: 'No Content' });
     await removal;
   });
+
+  it('posts the Version 1 project and situation imports', async () => {
+    const projects = api.importProjectsV1();
+    const p = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/projects/import-v1'));
+    expect(p.request.method).toBe('POST');
+    p.flush({ profileFolder: '/p', projectsAdded: 1, notes: [], errors: [] });
+    await expect(projects).resolves.toMatchObject({ projectsAdded: 1 });
+
+    const situation = api.importSituationV1();
+    const s = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/situation/import-v1'));
+    expect(s.request.method).toBe('POST');
+    s.flush({ profileFolder: '/p', peopleAdded: 2, logEntriesAdded: 0, summariesAdded: 0, skipped: 0, errors: [] });
+    await expect(situation).resolves.toMatchObject({ peopleAdded: 2 });
+  });
 });

@@ -26,26 +26,6 @@ public sealed class V1MigrationReport
 /// </summary>
 public sealed class V1Migrator(string profileDirectory, string appConfigPath, DevCraftDbContext db)
 {
-    private static readonly Dictionary<string, V2.FileType> ArtifactFiles = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["spec.md"] = V2.FileType.Spec,
-        ["research.md"] = V2.FileType.Research,
-        ["tasks.md"] = V2.FileType.Tasks,
-        ["analysis.md"] = V2.FileType.Analysis,
-        ["issues.md"] = V2.FileType.Issues,
-        ["results.md"] = V2.FileType.Results,
-    };
-
-    private static readonly Dictionary<string, string> ProjectDocuments = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["ARCH.md"] = nameof(V2.Project.Architecture),
-        ["DISCOVERY.md"] = nameof(V2.Project.Discovery),
-        ["THEME.md"] = nameof(V2.Project.Theme),
-        ["DESIGN.md"] = nameof(V2.Project.Design),
-        ["MODEL.md"] = nameof(V2.Project.Model),
-        ["GOV.md"] = nameof(V2.Project.Governance),
-    };
-
     private readonly V1MigrationReport _report = new();
 
     public V1MigrationReport Migrate()
@@ -145,6 +125,7 @@ public sealed class V1Migrator(string profileDirectory, string appConfigPath, De
         }
     }
 
+    /// <summary>Projects, repositories, features and their Work Items, through the importer the desktop app uses (DB-14).</summary>
     private void MigrateProjectsAndFeatures()
     {
         if (!File.Exists(SystemCentralProjectsStore.PathFor(profileDirectory)))
@@ -152,204 +133,17 @@ public sealed class V1Migrator(string profileDirectory, string appConfigPath, De
             return;
         }
 
-        var index = SystemCentralProjectsStore.Read(profileDirectory);
-        var nextNumber = (db.WorkItems.Select(w => (int?)w.Number).Max() ?? 0) + 1;
-        foreach (var source in index.Projects)
+        var result = new DevCraft.Core.Migration.V1ProjectImporter(db).Import(profileDirectory);
+        _report.ProjectsMigrated += result.ProjectsAdded;
+        _report.ReposMigrated += result.ReposAdded;
+        _report.FeaturesMigrated += result.FeaturesAdded;
+        _report.DocumentsMigrated += result.DocumentsAdded + result.AttachmentsAdded;
+        _report.Unmapped.AddRange(result.Notes);
+        _report.Unmapped.AddRange(result.Errors);
+        if (result.BinaryFilesSkipped > 0)
         {
-            var projectId = StableId(source.ProjectKey);
-            var project = db.Projects.Find(projectId);
-            if (project is null)
-            {
-                project = new V2.Project
-                {
-                    Id = projectId,
-                    Name = source.Name,
-                    RemoteRepoUrl = NormalizeRemote(source.RepositoryRemote),
-                };
-                ImportProjectDocuments(project, source.WorkingCopies);
-                db.Projects.Add(project);
-                _report.ProjectsMigrated++;
-            }
-
-            foreach (var copy in source.WorkingCopies)
-            {
-                AddRepo(project, copy.Path);
-            }
-
-            db.SaveChanges();
-            foreach (var feature in source.Features)
-            {
-                if (MigrateFeature(project, source, feature, nextNumber))
-                {
-                    nextNumber++;
-                }
-            }
+            _report.Unmapped.Add($"{result.BinaryFilesSkipped} binary files in feature folders were not copied.");
         }
-    }
-
-    private static string NormalizeRemote(string? remote)
-    {
-        if (string.IsNullOrWhiteSpace(remote))
-        {
-            return "";
-        }
-
-        remote = remote.Trim();
-        return remote.Contains("://", StringComparison.Ordinal) || remote.StartsWith("git@", StringComparison.Ordinal) ? remote : "https://" + remote;
-    }
-
-    private static void ImportProjectDocuments(V2.Project project, IReadOnlyList<WorkingCopy> copies)
-    {
-        var folder = copies.Select(c => Path.Combine(c.Path, ".devcraft")).FirstOrDefault(Directory.Exists);
-        if (folder is null)
-        {
-            return;
-        }
-
-        foreach (var (file, property) in ProjectDocuments)
-        {
-            var path = Path.Combine(folder, file);
-            if (!File.Exists(path))
-            {
-                continue;
-            }
-
-            var text = File.ReadAllText(path);
-            switch (property)
-            {
-                case nameof(V2.Project.Architecture): project.Architecture = text; break;
-                case nameof(V2.Project.Discovery): project.Discovery = text; break;
-                case nameof(V2.Project.Theme): project.Theme = text; break;
-                case nameof(V2.Project.Design): project.Design = text; break;
-                case nameof(V2.Project.Model): project.Model = text; break;
-                case nameof(V2.Project.Governance): project.Governance = text; break;
-            }
-        }
-    }
-
-    /// <summary>A Version 1 working copy becomes a Repo in a Repo Group named after its parent folder.</summary>
-    private void AddRepo(V2.Project project, string copyPath)
-    {
-        var full = Path.GetFullPath(copyPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var parent = Path.GetDirectoryName(full);
-        if (string.IsNullOrEmpty(parent))
-        {
-            _report.Unmapped.Add($"Working copy {copyPath} has no parent folder.");
-            return;
-        }
-
-        var group = db.RepoGroups.Local.FirstOrDefault(g => g.Path == parent) ?? db.RepoGroups.FirstOrDefault(g => g.Path == parent);
-        if (group is null)
-        {
-            group = new V2.RepoGroup
-            {
-                Name = Path.GetFileName(parent),
-                Path = parent,
-                SortOrder = db.RepoGroups.Count() + db.RepoGroups.Local.Count + 1,
-            };
-            db.RepoGroups.Add(group);
-        }
-
-        var folder = Path.GetFileName(full);
-        if (db.Repos.Local.Any(r => r.ProjectId == project.Id && r.RepoGroup == group && r.FolderName == folder)
-            || db.Repos.Any(r => r.ProjectId == project.Id && r.RepoGroupId == group.Id && r.FolderName == folder))
-        {
-            return;
-        }
-
-        db.Repos.Add(new V2.Repo { Project = project, RepoGroup = group, FolderName = folder });
-        _report.ReposMigrated++;
-    }
-
-    private bool MigrateFeature(V2.Project project, SystemCentralProject source, DevCraftFeature feature, int number)
-    {
-        var featureId = StableId(feature.FolderName);
-        if (db.Features.Any(f => f.Id == featureId))
-        {
-            return false;
-        }
-
-        var status = MapStatus(feature.Status, feature.Name);
-        var workItem = new V2.WorkItem
-        {
-            Number = number,
-            Name = string.IsNullOrWhiteSpace(feature.WorkItemTitle) ? feature.Name : feature.WorkItemTitle!,
-            Description = feature.ShortDescription,
-            System = SystemOf(feature.ExternalReference),
-            ExternalId = feature.WorkItemId,
-            ExternalUrl = feature.ExternalReference,
-            Status = status == V2.FeatureStatus.Complete ? V2.WorkItemStatus.Complete : V2.WorkItemStatus.InProgress,
-            AutomationLevel = V2.AutomationLevel.None,
-        };
-        workItem.Projects.Add(new V2.WorkItemProject { ProjectId = project.Id, Writes = true });
-        var migrated = new V2.Feature
-        {
-            Id = featureId,
-            Name = feature.Name,
-            Description = feature.ShortDescription,
-            Status = status,
-            Branch = feature.Branch,
-            ProjectId = project.Id,
-            WorkItem = workItem,
-        };
-
-        var folder = ArtifactFolder(source, feature);
-        if (folder is not null)
-        {
-            foreach (var file in Directory.EnumerateFiles(folder))
-            {
-                var name = Path.GetFileName(file);
-                if (ArtifactFiles.TryGetValue(name, out var type))
-                {
-                    migrated.Docs.Add(new V2.FeatureDoc { Type = type, Contents = File.ReadAllText(file) });
-                    _report.DocumentsMigrated++;
-                }
-                else if (name.Equals("dossier.md", StringComparison.OrdinalIgnoreCase))
-                {
-                    workItem.Dossier = File.ReadAllText(file);
-                }
-                else
-                {
-                    _report.Unmapped.Add($"Feature '{feature.Name}': {name} was not migrated.");
-                }
-            }
-        }
-        else
-        {
-            _report.Unmapped.Add($"Feature '{feature.Name}': artifact folder not found.");
-        }
-
-        db.Features.Add(migrated);
-        db.SaveChanges();
-        _report.FeaturesMigrated++;
-        return true;
-    }
-
-    private string? ArtifactFolder(SystemCentralProject project, DevCraftFeature feature)
-    {
-        var central = Path.Combine(profileDirectory, "features", feature.FolderName);
-        if (Directory.Exists(central))
-        {
-            return central;
-        }
-
-        return project.WorkingCopies.Select(c => Path.Combine(c.Path, ".devcraft", "features", feature.FolderName)).FirstOrDefault(Directory.Exists);
-    }
-
-    private V2.FeatureStatus MapStatus(string status, string featureName)
-    {
-        if (status.Equals("Review", StringComparison.OrdinalIgnoreCase))
-        {
-            return V2.FeatureStatus.Approval;
-        }
-
-        if (Enum.TryParse<V2.FeatureStatus>(status, ignoreCase: true, out var parsed))
-        {
-            return parsed;
-        }
-
-        _report.Unmapped.Add($"Feature '{featureName}': status '{status}' has no Version 2 match; set to Discovery.");
-        return V2.FeatureStatus.Discovery;
     }
 
     public static V2.WorkItemSystem SystemOf(string? url)
@@ -377,6 +171,16 @@ public sealed class V1Migrator(string profileDirectory, string appConfigPath, De
 
     private void MigrateSituation(DevCraftProfileConfiguration configuration)
     {
+        if (configuration.SituationStorage != SituationStorage.Database)
+        {
+            var result = new DevCraft.Core.Migration.V1SituationImporter(db).Import(profileDirectory);
+            _report.PeopleMigrated += result.PeopleAdded;
+            _report.LogEntriesMigrated += result.LogEntriesAdded;
+            _report.SummariesMigrated += result.SummariesAdded;
+            _report.Unmapped.AddRange(result.Errors.Where(e => !e.StartsWith("No Version 1 situational", StringComparison.Ordinal)));
+            return;
+        }
+
         SituationSnapshot snapshot;
         try
         {

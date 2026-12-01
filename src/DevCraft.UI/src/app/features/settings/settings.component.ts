@@ -12,16 +12,18 @@ import {
   AppConfig,
   LibraryImportResult,
   ServiceResult,
+  SituationImportResult,
   ServiceState,
   ServiceVerb,
   TrelloWatcherView,
 } from '../../core/models';
 import { activeLevels, activeModels, activeSystems } from '../../shared/agent-choice';
+import { FolderInputComponent } from '../../shared/folder-input.component';
 import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component';
 
 @Component({
   selector: 'dc-settings',
-  imports: [FormsModule, DatePipe, TrelloWatcherWizardComponent],
+  imports: [FormsModule, DatePipe, TrelloWatcherWizardComponent, FolderInputComponent],
   template: `
     <header class="page-head">
       <div>
@@ -112,6 +114,48 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
           }
         }
       </section>
+
+      <section class="panel pad" data-panel="situation-import">
+        <h2 class="label">Situational awareness</h2>
+        <p class="muted small">
+          Copy people, log entries and summaries from your DevCraft 1.x situation folder. Records that already exist are skipped.
+        </p>
+        <div class="actions left">
+          <button type="button" class="btn ghost small" (click)="importSituation()" [disabled]="situationImporting()">Import situational awareness from DevCraft 1.x</button>
+          @if (situationImporting()) {
+            <span class="muted small" role="status">Importing…</span>
+          }
+        </div>
+        @if (situationError()) {
+          <p class="error-text" role="alert">{{ situationError() }}</p>
+        }
+        @if (situationResult(); as r) {
+          <p class="small">
+            From <span class="mono break">{{ r.profileFolder }}</span>:
+            <span class="accent">{{ r.peopleAdded + r.logEntriesAdded + r.summariesAdded }} added</span>, {{ r.skipped }} skipped.
+          </p>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr><th>Kind</th><th class="right">Added</th></tr>
+              </thead>
+              <tbody>
+                <tr data-situation-count="people"><td>People</td><td class="right">{{ r.peopleAdded }}</td></tr>
+                <tr data-situation-count="logEntries"><td>Log entries</td><td class="right">{{ r.logEntriesAdded }}</td></tr>
+                <tr data-situation-count="summaries"><td>Summaries</td><td class="right">{{ r.summariesAdded }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          @if (r.errors.length) {
+            <h3 class="label warn-text">Errors</h3>
+            <ul class="plain error-text small">
+              @for (e of r.errors; track $index) {
+                <li>{{ e }}</li>
+              }
+            </ul>
+          }
+        }
+      </section>
     </div>
 
     @if (config(); as c) {
@@ -124,7 +168,7 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
 
         <fieldset class="form-grid">
           <legend class="label accent">General</legend>
-          <label class="field wide"><span class="label">Data folder</span><input name="dataFolder" [(ngModel)]="c.dataFolder" placeholder="(default: ~/.DevCraft/data)" /></label>
+          <label class="field wide"><span class="label">Data folder</span><dc-folder-input name="dataFolder" [(ngModel)]="c.dataFolder" placeholder="(default: ~/.DevCraft/data)" /></label>
           <label class="field"><span class="label">API port</span><input type="number" name="port" [(ngModel)]="c.api.port" /></label>
           <label class="field"><span class="label">Feature types (comma separated)</span><input name="featureTypes" [(ngModel)]="featureTypes" /></label>
         </fieldset>
@@ -297,6 +341,11 @@ export class SettingsComponent {
   protected readonly importResult = signal<LibraryImportResult | null>(null);
   protected readonly importError = signal<string | null>(null);
 
+  // Situational awareness import from DevCraft 1.x
+  protected readonly situationImporting = signal(false);
+  protected readonly situationResult = signal<SituationImportResult | null>(null);
+  protected readonly situationError = signal<string | null>(null);
+
   // WorkItem Init agent (builtInAgents holds the system name, model value and thinking level value)
   private readonly systems = signal<AgentSystem[]>([]);
   protected readonly biSystem = signal('');
@@ -464,6 +513,24 @@ export class SettingsComponent {
       this.importError.set(errorMessage(e));
     } finally {
       this.importing.set(false);
+    }
+  }
+
+  protected async importSituation(): Promise<void> {
+    const ok = await this.dialogs.confirm(
+      'Copy people, log entries and summaries from your DevCraft 1.x situation folder? Records that already exist are skipped.',
+      { title: 'Import situational awareness from DevCraft 1.x', confirmLabel: 'Import' },
+    );
+    if (!ok) return;
+    this.situationImporting.set(true);
+    this.situationError.set(null);
+    try {
+      this.situationResult.set(await this.api.importSituationV1());
+    } catch (e) {
+      this.situationResult.set(null);
+      this.situationError.set(errorMessage(e));
+    } finally {
+      this.situationImporting.set(false);
     }
   }
 

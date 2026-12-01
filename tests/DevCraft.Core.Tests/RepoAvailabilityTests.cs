@@ -47,6 +47,47 @@ public class RepoAvailabilityTests
     }
 
     [Fact]
+    public void PathOf_TildeGroupPath_ExpandsToTheHomeFolder()
+    {
+        var repo = new Repo { FolderName = "dungeons", RepoGroup = new RepoGroup { Path = "~/Source/repos" } };
+
+        var path = WorkingCopyAllocator.PathOf(repo);
+
+        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Source", "repos", "dungeons"), path);
+    }
+
+    [Fact]
+    public void FindGroup_CloneFails_SkipsThatGroupAndReportsWithoutThrowing()
+    {
+        using var w = new World();
+        var missing = WorkingCopyAllocator.PathOf(w.RepoOf(w.GroupA, w.Api));
+        w.Git.Missing.Add(missing);
+        w.Git.FailClones = true;
+        var report = new TickReport();
+
+        var found = w.Availability().FindGroup([w.Api.Id], [], report);
+
+        Assert.Equal(w.GroupB.Id, found!.Group.Id);
+        Assert.Contains(report.Errors, e => e.Contains(missing));
+    }
+
+    [Fact]
+    public void FindGroup_RelativeGroupPath_IsNeverClonedOrUsed()
+    {
+        using var w = new World();
+        w.GroupA.Path = "Source/repos";
+        w.Db.SaveChanges();
+        w.Git.Missing.Add(Path.Combine("Source/repos", "api"));
+        var report = new TickReport();
+
+        var found = w.Availability().FindGroup([w.Api.Id], [], report);
+
+        Assert.Equal(w.GroupB.Id, found!.Group.Id);
+        Assert.Empty(w.Git.Clones);
+        Assert.Contains(report.Errors, e => e.Contains("Source/repos"));
+    }
+
+    [Fact]
     public void FindGroup_AllReposOnBaseAndClean_ChoosesFirstGroup()
     {
         using var w = new World();

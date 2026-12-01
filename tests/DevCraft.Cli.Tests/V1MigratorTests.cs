@@ -124,7 +124,7 @@ public class V1MigratorTests
     }
 
     [Fact]
-    public void Migrate_ArtifactsBecomeFeatureDocs_AndStrayFilesAreReported()
+    public void Migrate_ArtifactsBecomeFeatureDocs_AndOtherFilesAreAttached()
     {
         using var fixture = new Fixture();
 
@@ -134,7 +134,8 @@ public class V1MigratorTests
         var docs = db.FeatureDocs.Where(d => d.FeatureId == Guid.Parse(OpenFeature)).ToList();
         Assert.Contains(docs, d => d.Type == FileType.Spec && d.Contents == "# Spec");
         Assert.Contains(docs, d => d.Type == FileType.Analysis && d.Contents == "# Analysis");
-        Assert.Contains(report.Unmapped, line => line.Contains("notes.txt"));
+        Assert.Contains(docs, d => d.Type == FileType.Attachment && d.FileName == "notes.txt");
+        Assert.DoesNotContain(report.Unmapped, line => line.Contains("notes.txt"));
     }
 
     [Fact]

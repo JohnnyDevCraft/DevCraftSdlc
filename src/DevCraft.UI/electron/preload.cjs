@@ -6,4 +6,5 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('devcraft', {
   getConnection: () => ipcRenderer.invoke('devcraft:getConnection'),
   serviceControl: (verb) => ipcRenderer.invoke('devcraft:serviceControl', verb),
+  chooseFolder: (defaultPath) => ipcRenderer.invoke('devcraft:chooseFolder', typeof defaultPath === 'string' ? defaultPath : undefined),
 });

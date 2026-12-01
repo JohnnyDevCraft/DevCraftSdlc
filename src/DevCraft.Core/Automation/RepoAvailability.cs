@@ -94,10 +94,25 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
     private bool Usable(Repo repo, TickReport report)
     {
         var path = WorkingCopyAllocator.PathOf(repo);
+        if (!Path.IsPathRooted(path))
+        {
+            // A relative group path would resolve against the service's own folder; never clone or work there.
+            AddOnce(report.Errors, $"Repo Group path for {path} is not a full path; set it in Repo Groups.");
+            return false;
+        }
+
         if (!git.Exists(path))
         {
-            git.Clone(repo.Project.RemoteRepoUrl, path);
-            return true;
+            try
+            {
+                git.Clone(repo.Project.RemoteRepoUrl, path);
+                return true;
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or IOException)
+            {
+                AddOnce(report.Errors, $"Could not clone into {path}: {exception.Message}");
+                return false;
+            }
         }
 
         if (git.IsDirty(path))

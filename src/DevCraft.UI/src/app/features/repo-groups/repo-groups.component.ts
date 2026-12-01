@@ -45,7 +45,7 @@ export class RepoGroupsComponent {
 
   protected readonly groupFields: FieldDef[] = [
     { key: 'name', label: 'Name', type: 'text', required: true },
-    { key: 'path', label: 'Path', type: 'text', required: true, placeholder: '~/Source/repos' },
+    { key: 'path', label: 'Path', type: 'folder', required: true, placeholder: '~/Source/repos' },
     { key: 'sortOrder', label: 'Sort order', type: 'number' },
     { key: 'forPrs', label: 'For pull requests', type: 'checkbox' },
   ];

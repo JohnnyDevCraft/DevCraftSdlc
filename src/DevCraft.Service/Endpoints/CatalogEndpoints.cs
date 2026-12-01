@@ -44,6 +44,26 @@ public static class CatalogEndpoints
             target.RepoGroupId = source.RepoGroupId;
             target.FolderName = source.FolderName;
         }, q => q.OrderBy(r => r.FolderName));
+        // Version 1 projects, repositories, features and their Work Items (DB-14 to DB-16).
+        app.MapPost("/api/projects/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
+        {
+            var result = await coordinator.WithEngineAsync((_, db) =>
+                new DevCraft.Core.Migration.V1ProjectImporter(db).Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder()), CancellationToken.None);
+            events.Publish("project");
+            events.Publish("workitem");
+            events.Publish("feature");
+            return Results.Ok(result);
+        });
+
+        // Version 1 situational awareness from file storage (DB-17).
+        app.MapPost("/api/situation/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var result = new DevCraft.Core.Migration.V1SituationImporter(db).Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder());
+            events.Publish("situation");
+            return Results.Ok(result);
+        });
+
         app.MapPost("/api/library/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
         {
             await using var db = await factory.CreateDbContextAsync();
