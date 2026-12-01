@@ -18,6 +18,8 @@ DevCraft is a documentation-first workflow for building software with AI assista
 
 This project will transform DevCraft from shared setup guidance into a standalone repository and tooling suite. The repository will eventually include console applications that help create, manage, validate, and run DevCraft workflows.
 
+The repository README describes the current product as an AI-driven software delivery toolkit with a console-first workflow, profile-level skills, standards, architectures, project types, and feature storage modes.
+
 ## Ubiquitous Language
 
 - Term: Operator
@@ -27,7 +29,7 @@ This project will transform DevCraft from shared setup guidance into a standalon
 - Meaning: The `.devcraft/` files that act as the project source of truth.
 
 - Term: Feature State
-- Meaning: The explicit lifecycle state of a feature, such as Discovery, Planning, Analysis, or Implementation.
+- Meaning: The explicit lifecycle state of a feature: Discovery, Clarification, Research, Planning, Analysis, Implementation, or Complete.
 
 - Term: Implementation Phase
 - Meaning: A task phase inside an approved feature implementation cycle.
@@ -35,10 +37,19 @@ This project will transform DevCraft from shared setup guidance into a standalon
 - Term: SpecKit Replacement
 - Meaning: A system intended to cover the workflow role currently associated with SpecKit while following DevCraft's own rules and preferences.
 
+- Term: Profile Folder
+- Meaning: The installed `~/.DevCraft` folder (or `DEVCRAFT_HOME`) holding the binary, rules, catalog, soul file, central features index, and situational awareness data.
+
+- Term: Feature Storage Mode
+- Meaning: Where feature artifacts live: `system-central` (profile folder, the default), `repo-central` (repository `.devcraft/features`), or a work item (GitHub issue, Azure DevOps, or JIRA).
+
+- Term: Situational Awareness
+- Meaning: Profile-level people, log entries, and compressed summaries (week, sprint, month, quarter, year) that give AI agents working context.
+
 ## Applications
 
-- App 1: DevCraft console tooling for workflow management
-- App 2: DevCraft documentation and template package
+- App 1: DevCraft console tooling for workflow management (`devcraft`)
+- App 2: DevCraft documentation and template package (`profile/`)
 - App 3: DevCraft install scripts for Unix-like systems and Windows
 
 ## Modules
@@ -47,11 +58,13 @@ This project will transform DevCraft from shared setup guidance into a standalon
 - Module 2: Feature lifecycle management
 - Module 3: Validation and audit reporting
 - Module 4: Console presentation and operator interaction
+- Module 5: Situational awareness
+- Module 6: Profile catalog of skills, standards, architectures, templates, project types, feature storage types, and supported clients
 
 ## Tables
 
-- Table 1: No database model selected during brainstorming
-- Table 2: File-backed workflow artifacts are expected for the initial MVP
+- Table 1: No relational database model selected during brainstorming
+- Table 2: File-backed workflow artifacts and JSON indexes; optional MongoDB collections for situational awareness (see `MODEL.md`)
 
 ## Features
 
@@ -65,6 +78,23 @@ This project will transform DevCraft from shared setup guidance into a standalon
 - Feature 8: Profile-folder plugin and extension loading
 - Feature 9: First-run soul file setup
 - Feature 10: Rule and template refinement from shared Codex setup
+
+The feature index of record is `.devcraft/configure.json` together with the profile `features/projects.json`.
+
+## Existing Capabilities
+
+Found in the repository at version `1.0.0-beta.19`:
+
+- Commands: `devcraft` (interactive menu), `devcraft list [category]`, `devcraft merge <file>`, `devcraft feature ...`, `devcraft select-agent`, `devcraft -force`.
+- Startup: shows the logo, makes sure the profile folder structure exists, runs first-run soul setup with terminal agent detection, checks folder readiness (`Folder ready for DevCraft` or `Folder has code`), scans for SDLC and agent markers (DevCraft, Spec Kit, Claude Code, GitHub Copilot, Codex/AGENTS), and runs a headless AI project scan that returns project names, types, and AI-driven SDLC status.
+- Repository installation: writes missing `.devcraft/` control files (AGENT, README, DISCOVERY, ARCH, GOV, MODEL, THEME, DESIGN, configure.json) from profile templates without overwriting existing files, records the installed version in `.devcraft/version`, and runs an AI repository upgrade when the recorded version is older.
+- Project Management: Create Project, Import SpecKit Constitution (records the constitution MD5 in `.devcraft/README.md`), and Infer Project Details, both run headless with the default agent.
+- Features: list features with a status filter, create a new feature from a Terminal.Gui form, edit a feature name in both indexes, open a feature directory in Visual Studio Code, and start an AI conversation about a feature.
+- Agent handoff: asks for an optional starting prompt, asks which installed client to launch, builds a DevCraft context prompt, and hands the terminal to Codex, Claude Code, or GitHub Copilot.
+- Situational awareness: manage people (add, edit, mark inactive or active), add and edit log entries, list summaries, compress into week, sprint, month, quarter, and year summaries, and hold a situational conversation. Storage is files or MongoDB.
+- Configure DevCraft: Edit Soul, Import Settings, Create Skill, Create Standards, Create Architecture, Create Project Type, Configure Situational Awareness, Configure Supported Clients, and Add DevCraft To Desktop Agent.
+- Catalog: a profile `configure.json` listing Skills, Standards, Architectures, Templates, ProjectTypes, FeatureStorageTypes, and SupportedClients; it can be merged from external library catalogs.
+- Installers: download the highest SemVer GitHub release (prereleases included) or the release named by `DEVCRAFT_VERSION`, preserve `soul.md`, `configure.json`, and `features/projects.json`, and add the profile folder to PATH unless `DEVCRAFT_NO_MODIFY_PATH` is set.
 
 ## Discovery Stage Notes
 
@@ -104,23 +134,23 @@ This project will transform DevCraft from shared setup guidance into a standalon
 
 ### Architecture Planning
 
-- Languages: C# is planned for console tooling.
-- Frameworks: .NET is planned for console applications.
-- Tools: Spectre.Console is planned for terminal UI; ASCII-art library or approach is pending research; shell and PowerShell scripts are planned for installation.
-- Architecture Decisions: Pending operator-controlled move to Architecture Planning.
+- Languages: C# (implemented).
+- Frameworks: .NET 10 console application (implemented).
+- Tools: Spectre.Console and Terminal.Gui for terminal UI; Figgle for ASCII art; MongoDB.Driver for optional situational storage; xUnit for tests; shell and PowerShell scripts for installation; GitHub Actions for CI and releases.
+- Architecture Decisions: Pending operator-controlled move to Architecture Planning. See `ARCH.md` for decisions found in code.
 
 ### Model Design
 
-- Core Entities: Pending
-- Important Relationships: Pending
-- Data Constraints: Pending
+- Core Entities: Found in code and listed in `MODEL.md`; formal model design is pending.
+- Important Relationships: Found in code and listed in `MODEL.md`; formal model design is pending.
+- Data Constraints: Found in code and listed in `MODEL.md`; formal model design is pending.
 
 ### Brand and Theming
 
 - Theme Maker Project: Not started
 - Exported Assets: None yet
 - Theme Folder Status: Not started
-- Follow-up Needed In `THEME.md`: Define console visual identity and ASCII-art usage.
+- Follow-up Needed In `THEME.md`: Define console visual identity and ASCII-art usage. The implemented logo (green `Dev`, purple `Craft`, Figgle Standard font) is recorded there.
 
 ### Governance Design
 
@@ -185,17 +215,21 @@ This project will transform DevCraft from shared setup guidance into a standalon
 - Use Case 13: DevCraft starts in an empty folder and reports `Folder ready for DevCraft`.
 - Use Case 14: DevCraft starts in a folder with files, asks the default AI client for structured JSON project detection, and reports `Folder has code` with detected project names and types.
 - Use Case 15: DevCraft runs soul setup, detects installed terminal AI agents, asks the operator which one should be the default, and stores that choice in `soul.md`.
+- Use Case 16: The operator merges an external DevCraft library catalog into the profile catalog with `devcraft merge`.
+- Use Case 17: The operator imports an existing SpecKit constitution or infers project details into the `.devcraft/` control files with the default agent.
+- Use Case 18: The operator records people and log entries and compresses them into periodic situational summaries.
 
 ## Actors
 
 - Actor 1: Operator
-- Actor 2: AI agent
+- Actor 2: AI agent (Codex, Claude Code, GitHub Copilot, and desktop AI agents)
 - Actor 3: Future developer using DevCraft in another project
 
 ## URLs and Links
 
 - Link 1: `/Users/john/codex-setup`
 - Link 2: `/Users/john/codex-setup/modes/DevCraft.md`
+- Link 3: GitHub release repository `JohnnyDevCraft/DevCraftSdlc`
 
 ## Attachments
 
@@ -225,3 +259,4 @@ This project will transform DevCraft from shared setup guidance into a standalon
 - 2026-10-07: Refined feature `0002-DetectCurrentFolderProjectState` into an end-to-end startup flow: create `soul.md` if missing, report `Folder ready for DevCraft` for empty folders, and for folders with files call the default AI client for JSON project detection, then display detected project names and types.
 - 2026-10-07: Added soul setup requirement to detect installed terminal AI agents, starting with Codex, Claude AI, and GitHub Copilot, then store the selected default agent in `soul.md`.
 - 2026-10-07: Started discovery for `0003-RecommendDevCraftForUnmanagedFolder`, a read-only recommendation feature that suggests DevCraft when no AI-driven SDLC is detected.
+- 2026-10-14: Inferred project details from the repository at `1.0.0-beta.19`: added Existing Capabilities, updated the Architecture Planning tools, and expanded the ubiquitous language with Profile Folder, Feature Storage Mode, and Situational Awareness.
