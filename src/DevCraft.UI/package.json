@@ -1,6 +1,6 @@
 {
   "name": "devcraft-ui",
-  "version": "2.0.0",
+  "version": "2.0.0-beta.1",
   "scripts": {
     "ng": "ng",
     "serve": "ng serve",
@@ -33,6 +33,7 @@
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   },
-  "description": "DevCraft Version 2 desktop app",
-  "main": "electron/main.cjs"
+  "description": "DevCraft desktop app",
+  "main": "electron/main.cjs",
+  "author": "JohnnyDevCraft"
 }

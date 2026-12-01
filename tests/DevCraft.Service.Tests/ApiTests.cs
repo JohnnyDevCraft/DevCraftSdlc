@@ -97,6 +97,14 @@ public class ApiTests : IClassFixture<ServiceFactory>
     }
 
     [Fact]
+    public async Task Health_ReportsProductVersion()
+    {
+        var health = await _factory.CreateClient().GetFromJsonAsync<JsonObject>("/api/health");
+
+        Assert.Equal("2.0.0-beta.1", health!["version"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task CreateWorkItem_ThenList_ReturnsIt()
     {
         var client = _factory.Authorized();

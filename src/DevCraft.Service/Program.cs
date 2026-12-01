@@ -55,7 +55,7 @@ app.UseStaticFiles(new StaticFileOptions
 app.MapGet("/api/health", (ServiceEnvironment env) => Results.Ok(new
 {
     status = "running",
-    version = typeof(Program).Assembly.GetName().Version?.ToString(),
+    version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Program).Assembly)?.InformationalVersion,
     dataFolder = env.DataFolder,
     appConfig = env.AppConfigPath,
 }));
