@@ -50,15 +50,15 @@ public static class DatabaseInitializer
         switch (config.Database.Provider)
         {
             case DbProvider.SqlServer:
-                builder.UseSqlServer(Required(connection, "SqlServer"));
+                builder.UseSqlServer(Required(connection, "SqlServer"), o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
                 break;
             case DbProvider.MySql:
-                builder.UseMySQL(Required(connection, "MySql"));
+                builder.UseMySQL(Required(connection, "MySql"), o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
                 break;
             default:
-                builder.UseSqlite(string.IsNullOrWhiteSpace(connection)
-                    ? $"Data Source={Path.Combine(dataFolder, "devcraft.db")}"
-                    : connection);
+                builder.UseSqlite(
+                    string.IsNullOrWhiteSpace(connection) ? $"Data Source={Path.Combine(dataFolder, "devcraft.db")}" : connection,
+                    o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
                 break;
         }
     }

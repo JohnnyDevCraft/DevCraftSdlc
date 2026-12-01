@@ -53,7 +53,7 @@ public class LaunchdServiceManagerTests
         var runner = new FakeCommandRunner();
         runner.On("id -u", 0, "501\n");
         var paths = new ServicePaths("/home/u/.DevCraft/devcraft-service", directory.Path, directory.File("data"));
-        var manager = new LaunchdServiceManager(runner, paths);
+        var manager = new LaunchdServiceManager(runner, paths, _ => { });
 
         var result = manager.Install();
 
@@ -66,10 +66,26 @@ public class LaunchdServiceManagerTests
     }
 
     [Fact]
+    public void Install_BootstrapFailsWhileUnloading_RetriesAndSucceeds()
+    {
+        using var directory = new TestDirectory();
+        var runner = new FakeCommandRunner();
+        runner.On("id -u", 0, "501");
+        var manager = new LaunchdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path), _ => { });
+        runner.On($"launchctl bootstrap gui/501 {manager.PlistPath}", 5, "Bootstrap failed: 5: Input/output error");
+        runner.On($"launchctl bootstrap gui/501 {manager.PlistPath}", 0, "");
+
+        var result = manager.Install();
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal(2, runner.Calls.Count(c => c.StartsWith("launchctl bootstrap", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void Status_NotInstalled_WhenPlistMissing()
     {
         using var directory = new TestDirectory();
-        var manager = new LaunchdServiceManager(new FakeCommandRunner(), new ServicePaths("/x", directory.Path, directory.Path));
+        var manager = new LaunchdServiceManager(new FakeCommandRunner(), new ServicePaths("/x", directory.Path, directory.Path), _ => { });
 
         Assert.Equal(ServiceState.NotInstalled, manager.Status().State);
     }
@@ -81,7 +97,7 @@ public class LaunchdServiceManagerTests
         var runner = new FakeCommandRunner();
         runner.On("id -u", 0, "501");
         runner.On("launchctl print gui/501/com.devcraft.service", 0, "state = running\npid = 77");
-        var manager = new LaunchdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path));
+        var manager = new LaunchdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path), _ => { });
         Directory.CreateDirectory(Path.GetDirectoryName(manager.PlistPath)!);
         File.WriteAllText(manager.PlistPath, "<plist/>");
 
@@ -94,8 +110,11 @@ public class LaunchdServiceManagerTests
         using var directory = new TestDirectory();
         var runner = new FakeCommandRunner();
         runner.On("id -u", 0, "501");
-        var manager = new LaunchdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path));
-        runner.On($"launchctl bootstrap gui/501 {manager.PlistPath}", 5, "Bootstrap failed: 5: Input/output error");
+        var manager = new LaunchdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path), _ => { });
+        for (var i = 0; i < 5; i++)
+        {
+            runner.On($"launchctl bootstrap gui/501 {manager.PlistPath}", 5, "Bootstrap failed: 5: Input/output error");
+        }
 
         var result = manager.Install();
 

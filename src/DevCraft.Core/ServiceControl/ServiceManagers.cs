@@ -74,9 +74,11 @@ public static class ServiceManagerFactory
 }
 
 /// <summary>A launchd agent in <c>~/Library/LaunchAgents</c> (macOS).</summary>
-public sealed class LaunchdServiceManager(ICommandRunner runner, ServicePaths paths) : IServiceManager
+public sealed class LaunchdServiceManager(ICommandRunner runner, ServicePaths paths, Action<TimeSpan>? sleep = null) : IServiceManager
 {
     public const string Label = "com.devcraft.service";
+
+    private readonly Action<TimeSpan> _sleep = sleep ?? Thread.Sleep;
 
     public string PlistPath => Path.Combine(paths.HomeFolder, "Library", "LaunchAgents", Label + ".plist");
 
@@ -113,8 +115,33 @@ public sealed class LaunchdServiceManager(ICommandRunner runner, ServicePaths pa
             """);
         var domain = Domain();
         runner.Run("launchctl", "bootout", $"{domain}/{Label}");
-        var result = runner.Run("launchctl", "bootstrap", domain, PlistPath);
-        return result.ExitCode == 0 ? ServiceResult.Success : ServiceResult.Fail("launchctl bootstrap failed: " + result.Output.Trim());
+        return Bootstrap(domain);
+    }
+
+    /// <summary>
+    /// <c>launchctl bootout</c> returns before launchd has unloaded the job, and a bootstrap during the unload fails
+    /// ("Input/output error"). Wait for the unload, then retry the bootstrap a few times.
+    /// </summary>
+    private ServiceResult Bootstrap(string domain)
+    {
+        for (var wait = 0; wait < 10 && runner.Run("launchctl", "print", $"{domain}/{Label}").ExitCode == 0; wait++)
+        {
+            _sleep(TimeSpan.FromMilliseconds(500));
+        }
+
+        CommandResult result = new(-1, "");
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            result = runner.Run("launchctl", "bootstrap", domain, PlistPath);
+            if (result.ExitCode == 0)
+            {
+                return ServiceResult.Success;
+            }
+
+            _sleep(TimeSpan.FromSeconds(1));
+        }
+
+        return ServiceResult.Fail("launchctl bootstrap failed: " + result.Output.Trim());
     }
 
     public ServiceResult Uninstall()
@@ -142,8 +169,7 @@ public sealed class LaunchdServiceManager(ICommandRunner runner, ServicePaths pa
             return kick.ExitCode == 0 ? ServiceResult.Success : ServiceResult.Fail("launchctl kickstart failed: " + kick.Output.Trim());
         }
 
-        var result = runner.Run("launchctl", "bootstrap", domain, PlistPath);
-        return result.ExitCode == 0 ? ServiceResult.Success : ServiceResult.Fail("launchctl bootstrap failed: " + result.Output.Trim());
+        return Bootstrap(domain);
     }
 
     public ServiceResult Stop()
