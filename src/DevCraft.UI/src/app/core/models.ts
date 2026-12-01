@@ -2,7 +2,16 @@
 
 export type WorkItemSystem = 'AdHoc' | 'ADO' | 'Jira' | 'Trello' | 'CustomUrl';
 export type WorkItemStatus = 'Unapproved' | 'Ready' | 'InProgress' | 'Blocked' | 'Complete' | 'Canceled';
-export type FileType = 'PRDossier' | 'Communication' | 'Spec' | 'Research' | 'Tasks' | 'Analysis' | 'Issues' | 'Results';
+export type FileType =
+  | 'PRDossier'
+  | 'Communication'
+  | 'Spec'
+  | 'Research'
+  | 'Tasks'
+  | 'Analysis'
+  | 'Issues'
+  | 'Results'
+  | 'WorkItemDossier';
 export type FeatureStatus =
   | 'Discovery'
   | 'Clarification'
@@ -23,7 +32,25 @@ export type AgentRunOutcome = 'Completed' | 'Blocked' | 'Failed' | 'TimedOut' | 
 
 export const WORK_ITEM_SYSTEMS: WorkItemSystem[] = ['AdHoc', 'ADO', 'Jira', 'Trello', 'CustomUrl'];
 export const AUTOMATION_LEVELS: AutomationLevel[] = ['None', 'Gated', 'Full'];
-export const FILE_TYPES: FileType[] = ['PRDossier', 'Communication', 'Spec', 'Research', 'Tasks', 'Analysis', 'Issues', 'Results'];
+export const FILE_TYPES: FileType[] = [
+  'WorkItemDossier',
+  'PRDossier',
+  'Communication',
+  'Spec',
+  'Research',
+  'Tasks',
+  'Analysis',
+  'Issues',
+  'Results',
+];
+/** Tab labels for document types whose name is not readable as is. */
+export const FILE_TYPE_LABELS: Partial<Record<FileType, string>> = { WorkItemDossier: 'Work Item Dossier' };
+/** Document types the service writes; the UI shows them read-only. */
+export const READ_ONLY_FILE_TYPES: FileType[] = ['WorkItemDossier'];
+
+/** Trackers a Work Item can be imported from by URL. */
+export type ImportSystem = 'ADO' | 'Jira' | 'Trello';
+export const IMPORT_SYSTEMS: ImportSystem[] = ['ADO', 'Jira', 'Trello'];
 export const LOG_CONTEXTS: LogContext[] = ['Meeting', 'Project', 'Task', 'Interaction', 'General', 'Personal'];
 export const SUMMARY_TYPES: SummaryType[] = ['Daily', 'Weekly', 'Sprint', 'Month', 'Quarterly', 'Annually'];
 
@@ -82,6 +109,7 @@ export interface FeatureCard {
   waitingForCopy: boolean;
   noAgent: boolean;
   waitingForSlot: boolean;
+  repoGroup: string | null;
 }
 
 export interface BoardColumn {
@@ -165,6 +193,7 @@ export interface WorkItemDetail extends Omit<WorkItemSummary, 'featureCount'> {
   repoSteps: string | null;
   acceptanceCriteria: string | null;
   dossier: string | null;
+  waitingForRepoGroup: boolean;
   projects: { projectId: string; name: string; writes: boolean }[];
   features: {
     id: string;
@@ -331,7 +360,68 @@ export interface AppConfig {
   shell: { executable: string };
   situation: { enabled: boolean; scale: string };
   featureTypes: string[];
+  trelloWatchers?: TrelloWatcher[];
   [extra: string]: unknown;
+}
+
+export interface TrelloWatcher {
+  name: string;
+  enabled: boolean;
+  /** A board URL, short link or id. */
+  board: string;
+  sourceList: string;
+  targetList: string;
+  autoReady: boolean;
+  intervalSeconds: number;
+  /** Names of environment variables holding the key and token, never the secrets themselves. */
+  apiKeyVariable: string;
+  tokenVariable: string;
+}
+
+export function newTrelloWatcher(): TrelloWatcher {
+  return {
+    name: '',
+    enabled: true,
+    board: '',
+    sourceList: '',
+    targetList: '',
+    autoReady: false,
+    intervalSeconds: 60,
+    apiKeyVariable: 'TRELLO_KEY',
+    tokenVariable: 'TRELLO_TOKEN',
+  };
+}
+
+export interface TrelloWatcherStatus {
+  name: string;
+  enabled: boolean;
+  lastRun: string | null;
+  lastImported: number;
+  totalImported: number;
+  lastError: string | null;
+}
+
+export type LibraryImportKind = 'skills' | 'standards' | 'architectures' | 'templates';
+
+export interface LibraryImportResult {
+  profileFolder: string;
+  added: number;
+  skipped: number;
+  kinds: { kind: LibraryImportKind; added: number; skipped: number }[];
+  errors: string[];
+}
+
+export interface ImportUrlRequest {
+  system: ImportSystem;
+  url: string;
+  agentSystemId: string;
+  modelId: string;
+  thinkingLevelId: string | null;
+}
+
+export interface ImportUrlResult {
+  workItemId: string;
+  runId: string;
 }
 
 export type ServiceState = 'NotInstalled' | 'Stopped' | 'Running';

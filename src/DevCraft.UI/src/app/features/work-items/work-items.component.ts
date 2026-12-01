@@ -6,10 +6,11 @@ import { debounceTime, filter } from 'rxjs';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { EventsService } from '../../core/events.service';
 import { WorkItemSummary } from '../../core/models';
+import { ImportFromUrlModalComponent } from './import-from-url-modal.component';
 
 @Component({
   selector: 'dc-work-items',
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink, DatePipe, ImportFromUrlModalComponent],
   template: `
     <header class="page-head">
       <div>
@@ -18,10 +19,14 @@ import { WorkItemSummary } from '../../core/models';
       </div>
       <span class="spacer"></span>
       <a class="btn primary small" routerLink="/work-items/new">New Work Item</a>
+      <button type="button" class="btn ghost small" (click)="importing.set(true)">Import from URL</button>
       <button type="button" class="btn ghost small" (click)="load()">Refresh</button>
     </header>
     @if (error()) {
       <p class="error-text panel pad" role="alert">{{ error() }}</p>
+    }
+    @if (importing()) {
+      <dc-import-from-url-modal (closed)="importing.set(false)" />
     }
     <section class="panel">
       <div class="table-wrap">
@@ -65,6 +70,7 @@ export class WorkItemsComponent {
   private readonly api = inject(ApiService);
   protected readonly items = signal<WorkItemSummary[]>([]);
   protected readonly error = signal<string | null>(null);
+  protected readonly importing = signal(false);
 
   constructor() {
     void this.load();

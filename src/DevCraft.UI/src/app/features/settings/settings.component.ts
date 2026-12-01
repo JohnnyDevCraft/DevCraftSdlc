@@ -1,14 +1,26 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { ConnectionService } from '../../core/connection.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
-import { AppConfig, ServiceResult, ServiceState, ServiceVerb } from '../../core/models';
+import {
+  AgentSystem,
+  AppConfig,
+  LibraryImportResult,
+  ServiceResult,
+  ServiceState,
+  ServiceVerb,
+  TrelloWatcher,
+  TrelloWatcherStatus,
+  newTrelloWatcher,
+} from '../../core/models';
+import { activeLevels, activeModels, activeSystems } from '../../shared/agent-choice';
 
 @Component({
   selector: 'dc-settings',
-  imports: [FormsModule],
+  imports: [FormsModule, DatePipe],
   template: `
     <header class="page-head">
       <div>
@@ -56,6 +68,49 @@ import { AppConfig, ServiceResult, ServiceState, ServiceVerb } from '../../core/
           </form>
         </section>
       }
+
+      <section class="panel pad">
+        <h2 class="label">Library</h2>
+        <p class="muted small">
+          Copy skills, standards, architectures and templates from your DevCraft 1.x profile into the library. Items that already
+          exist are skipped.
+        </p>
+        <div class="actions left">
+          <button type="button" class="btn ghost small" (click)="importLibrary()" [disabled]="importing()">Import library from DevCraft 1.x</button>
+        </div>
+        @if (importError()) {
+          <p class="error-text" role="alert">{{ importError() }}</p>
+        }
+        @if (importResult(); as r) {
+          <p class="small">
+            From <span class="mono break">{{ r.profileFolder }}</span>: <span class="accent">{{ r.added }} added</span>, {{ r.skipped }} skipped.
+          </p>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr><th>Kind</th><th class="right">Added</th><th class="right">Skipped</th></tr>
+              </thead>
+              <tbody>
+                @for (k of r.kinds; track k.kind) {
+                  <tr [attr.data-import-kind]="k.kind">
+                    <td>{{ k.kind }}</td>
+                    <td class="right">{{ k.added }}</td>
+                    <td class="right">{{ k.skipped }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (r.errors.length) {
+            <h3 class="label warn-text">Errors</h3>
+            <ul class="plain error-text small">
+              @for (e of r.errors; track $index) {
+                <li>{{ e }}</li>
+              }
+            </ul>
+          }
+        }
+      </section>
     </div>
 
     @if (config(); as c) {
@@ -94,10 +149,46 @@ import { AppConfig, ServiceResult, ServiceState, ServiceVerb } from '../../core/
         </fieldset>
 
         <fieldset class="form-grid">
-          <legend class="label accent">Built-in agents (Work Init and import)</legend>
-          <label class="field"><span class="label">System</span><input name="biSystem" [(ngModel)]="c.builtInAgents.system" /></label>
-          <label class="field"><span class="label">Model</span><input name="biModel" [(ngModel)]="c.builtInAgents.model" /></label>
-          <label class="field"><span class="label">Thinking level</span><input name="biLevel" [(ngModel)]="c.builtInAgents.thinkingLevel" /></label>
+          <legend class="label accent">WorkItem Init agent</legend>
+          <p class="muted small field wide help">Runs WorkItem Init and tracker imports. Only active agent systems, models and thinking levels are listed.</p>
+          <label class="field">
+            <span class="label">Agent system</span>
+            <select name="biSystem" (change)="changeBiSystem(selectValue($event))">
+              @if (!biSystem()) {
+                <option value="" selected>(choose)</option>
+              } @else if (!biSystemEntry()) {
+                <option [value]="biSystem()" selected>{{ biSystem() }} (not active)</option>
+              }
+              @for (s of biSystems(); track s.id) {
+                <option [value]="s.name" [selected]="s.name === biSystem()">{{ s.name }}</option>
+              }
+            </select>
+          </label>
+          <label class="field">
+            <span class="label">Model</span>
+            <select name="biModel" (change)="biModel.set(selectValue($event))">
+              @if (!biModel()) {
+                <option value="" selected>(choose)</option>
+              } @else if (!biModelKnown()) {
+                <option [value]="biModel()" selected>{{ biModel() }} (not active)</option>
+              }
+              @for (m of biModels(); track m.id) {
+                <option [value]="m.value" [selected]="m.value === biModel()">{{ m.name }}</option>
+              }
+            </select>
+          </label>
+          <label class="field">
+            <span class="label">Thinking level</span>
+            <select name="biLevel" (change)="biLevel.set(selectValue($event))">
+              <option value="" [selected]="!biLevel()">(default)</option>
+              @if (biLevel() && !biLevelKnown()) {
+                <option [value]="biLevel()" selected>{{ biLevel() }} (not active)</option>
+              }
+              @for (t of biLevels(); track t.id) {
+                <option [value]="t.value" [selected]="t.value === biLevel()">{{ t.name }}</option>
+              }
+            </select>
+          </label>
         </fieldset>
 
         <fieldset class="form-grid">
@@ -114,6 +205,42 @@ import { AppConfig, ServiceResult, ServiceState, ServiceVerb } from '../../core/
           <label class="field check"><input type="checkbox" name="situationEnabled" [(ngModel)]="c.situation.enabled" /><span class="label">Situational awareness enabled</span></label>
         </fieldset>
 
+        <fieldset>
+          <legend class="label accent">Trello watchers</legend>
+          <p class="muted small help">
+            A watcher polls a Trello list, imports each new card as a Work Item and moves the card to the target list.
+            <strong>Board</strong> is a board URL, short link or id. <strong>Source list</strong> and <strong>target list</strong> are list names
+            as shown on the board. <strong>Key</strong> and <strong>token</strong> are the <em>names</em> of environment variables in your shell
+            that hold them, never the secrets themselves.
+          </p>
+          @for (w of watchers(); track $index; let i = $index) {
+            <div class="watcher form-grid" [attr.data-watcher]="i">
+              <label class="field"><span class="label">Name *</span><input [name]="'twName' + i" [(ngModel)]="w.name" required /></label>
+              <label class="field wide"><span class="label">Board *</span><input [name]="'twBoard' + i" [(ngModel)]="w.board" placeholder="https://trello.com/b/AbCd1234/my-board, AbCd1234 or a board id" /></label>
+              <label class="field"><span class="label">Source list *</span><input [name]="'twSource' + i" [(ngModel)]="w.sourceList" placeholder="e.g. To DevCraft" /></label>
+              <label class="field"><span class="label">Target list *</span><input [name]="'twTarget' + i" [(ngModel)]="w.targetList" placeholder="e.g. In DevCraft" /></label>
+              <label class="field"><span class="label">Interval (seconds)</span><input type="number" min="10" [name]="'twInterval' + i" [(ngModel)]="w.intervalSeconds" /></label>
+              <label class="field"><span class="label">API key variable</span><input class="mono" [name]="'twKey' + i" [(ngModel)]="w.apiKeyVariable" placeholder="TRELLO_KEY" /></label>
+              <label class="field"><span class="label">Token variable</span><input class="mono" [name]="'twToken' + i" [(ngModel)]="w.tokenVariable" placeholder="TRELLO_TOKEN" /></label>
+              <label class="field check"><input type="checkbox" [name]="'twEnabled' + i" [(ngModel)]="w.enabled" /><span class="label">Enabled</span></label>
+              <label class="field check"><input type="checkbox" [name]="'twAuto' + i" [(ngModel)]="w.autoReady" /><span class="label">Auto Ready</span></label>
+              @if (w.autoReady) {
+                <p class="warn-text small field wide" role="note">
+                  Auto Ready marks imported Work Items Ready, so cards start Full-automation agents without your approval.
+                </p>
+              }
+              <div class="actions left field wide">
+                <button type="button" class="btn danger-ghost small" (click)="removeWatcher(i)">Remove watcher</button>
+              </div>
+            </div>
+          } @empty {
+            <p class="muted small">No Trello watchers.</p>
+          }
+          <div class="actions left">
+            <button type="button" class="btn ghost small" (click)="addWatcher()">Add watcher</button>
+          </div>
+        </fieldset>
+
         <div class="actions">
           @if (saved()) {
             <span class="accent">Saved. Restart the service to apply.</span>
@@ -126,6 +253,45 @@ import { AppConfig, ServiceResult, ServiceState, ServiceVerb } from '../../core/
     } @else if (loadError()) {
       <p class="error-text panel pad" role="alert">{{ loadError() }}</p>
     }
+
+    <section class="panel">
+      <header class="panel-head">
+        <h2 class="label">Trello watcher status</h2>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost small" (click)="pollWatchers()" [disabled]="polling()">{{ polling() ? 'Polling…' : 'Poll now' }}</button>
+      </header>
+      @if (watcherError()) {
+        <p class="error-text pad" role="alert">{{ watcherError() }}</p>
+      }
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Enabled</th>
+              <th>Last run</th>
+              <th class="right">Last imported</th>
+              <th class="right">Total imported</th>
+              <th>Last error</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (st of watcherStatus(); track st.name) {
+              <tr>
+                <td>{{ st.name }}</td>
+                <td>{{ st.enabled ? 'Yes' : 'No' }}</td>
+                <td class="nowrap muted small">{{ st.lastRun ? (st.lastRun | date: 'medium') : 'Never' }}</td>
+                <td class="right">{{ st.lastImported }}</td>
+                <td class="right">{{ st.totalImported }}</td>
+                <td class="error-text small">{{ st.lastError }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="muted">No Trello watchers are running. Saved watchers start after a service restart.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
   `,
 })
 export class SettingsComponent {
@@ -145,6 +311,29 @@ export class SettingsComponent {
   protected readonly token = signal(this.connection.storedToken());
   protected readonly featureTypes = signal('');
   protected readonly branchVariables = signal('');
+
+  // Library import from DevCraft 1.x
+  protected readonly importing = signal(false);
+  protected readonly importResult = signal<LibraryImportResult | null>(null);
+  protected readonly importError = signal<string | null>(null);
+
+  // WorkItem Init agent (builtInAgents holds the system name, model value and thinking level value)
+  private readonly systems = signal<AgentSystem[]>([]);
+  protected readonly biSystem = signal('');
+  protected readonly biModel = signal('');
+  protected readonly biLevel = signal('');
+  protected readonly biSystems = computed(() => activeSystems(this.systems()));
+  protected readonly biSystemEntry = computed(() => this.biSystems().find((s) => s.name === this.biSystem()) ?? null);
+  protected readonly biModels = computed(() => activeModels(this.biSystemEntry()));
+  protected readonly biLevels = computed(() => activeLevels(this.biSystemEntry()));
+  protected readonly biModelKnown = computed(() => this.biModels().some((m) => m.value === this.biModel()));
+  protected readonly biLevelKnown = computed(() => this.biLevels().some((t) => t.value === this.biLevel()));
+
+  // Trello watchers
+  protected readonly watchers = signal<TrelloWatcher[]>([]);
+  protected readonly watcherStatus = signal<TrelloWatcherStatus[]>([]);
+  protected readonly watcherError = signal<string | null>(null);
+  protected readonly polling = signal(false);
 
   constructor() {
     void this.load();
@@ -167,7 +356,16 @@ export class SettingsComponent {
   async load(): Promise<void> {
     this.saved.set(false);
     try {
-      const [config, health] = await Promise.all([this.api.settings(), this.api.health().catch(() => null)]);
+      const [config, health, systems] = await Promise.all([
+        this.api.settings(),
+        this.api.health().catch(() => null),
+        this.api.agentSystems().catch(() => [] as AgentSystem[]),
+      ]);
+      this.systems.set(systems);
+      this.biSystem.set(config.builtInAgents?.system ?? '');
+      this.biModel.set(config.builtInAgents?.model ?? '');
+      this.biLevel.set(config.builtInAgents?.thinkingLevel ?? '');
+      this.watchers.set((config.trelloWatchers ?? []).map((w) => ({ ...newTrelloWatcher(), ...w })));
       this.health.set(health ? `${health.status}${health.version ? ` v${health.version}` : ''}` : null);
       this.config.set(config);
       this.featureTypes.set((config.featureTypes ?? []).join(', '));
@@ -180,6 +378,7 @@ export class SettingsComponent {
     } catch (e) {
       this.loadError.set(errorMessage(e));
     }
+    void this.loadWatcherStatus();
   }
 
   protected async save(): Promise<void> {
@@ -195,6 +394,26 @@ export class SettingsComponent {
       if (at > 0) variables[line.slice(0, at).trim()] = line.slice(at + 1).trim();
     }
     config.git.branchVariables = variables;
+    config.builtInAgents = { ...config.builtInAgents, system: this.biSystem(), model: this.biModel(), thinkingLevel: this.biLevel() };
+    const watchers = this.watchers().map((w) => ({
+      ...w,
+      name: w.name.trim(),
+      board: w.board.trim(),
+      sourceList: w.sourceList.trim(),
+      targetList: w.targetList.trim(),
+      apiKeyVariable: w.apiKeyVariable.trim(),
+      tokenVariable: w.tokenVariable.trim(),
+      intervalSeconds: Number(w.intervalSeconds) || 60,
+    }));
+    if (watchers.some((w) => !w.name || !w.board || !w.sourceList || !w.targetList)) {
+      this.dialogs.error('Each Trello watcher needs a name, board, source list and target list.');
+      return;
+    }
+    if (watchers.some((w) => !w.apiKeyVariable || !w.tokenVariable)) {
+      this.dialogs.error('Each Trello watcher needs the names of the environment variables that hold the key and token.');
+      return;
+    }
+    config.trelloWatchers = watchers;
     this.busy.set(true);
     try {
       await this.api.saveSettings(config);
@@ -204,6 +423,64 @@ export class SettingsComponent {
       this.dialogs.error(errorMessage(e));
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  protected selectValue(event: Event): string {
+    return (event.target as HTMLSelectElement).value;
+  }
+
+  /** Models and thinking levels belong to a system, so switching system resets them. */
+  protected changeBiSystem(name: string): void {
+    this.biSystem.set(name);
+    this.biModel.set(this.biModels()[0]?.value ?? '');
+    this.biLevel.set('');
+  }
+
+  protected addWatcher(): void {
+    this.watchers.update((list) => [...list, newTrelloWatcher()]);
+  }
+
+  protected removeWatcher(index: number): void {
+    this.watchers.update((list) => list.filter((_, i) => i !== index));
+  }
+
+  protected async loadWatcherStatus(): Promise<void> {
+    try {
+      this.watcherStatus.set(await this.api.trelloWatchers());
+      this.watcherError.set(null);
+    } catch (e) {
+      this.watcherError.set(errorMessage(e));
+    }
+  }
+
+  protected async pollWatchers(): Promise<void> {
+    this.polling.set(true);
+    try {
+      this.watcherStatus.set(await this.api.pollTrelloWatchers());
+      this.watcherError.set(null);
+    } catch (e) {
+      this.watcherError.set(errorMessage(e));
+    } finally {
+      this.polling.set(false);
+    }
+  }
+
+  protected async importLibrary(): Promise<void> {
+    const ok = await this.dialogs.confirm(
+      'Copy skills, standards, architectures and templates from your DevCraft 1.x profile into the library? Items that already exist are skipped.',
+      { title: 'Import library from DevCraft 1.x', confirmLabel: 'Import' },
+    );
+    if (!ok) return;
+    this.importing.set(true);
+    this.importError.set(null);
+    try {
+      this.importResult.set(await this.api.importLibraryV1());
+    } catch (e) {
+      this.importResult.set(null);
+      this.importError.set(errorMessage(e));
+    } finally {
+      this.importing.set(false);
     }
   }
 

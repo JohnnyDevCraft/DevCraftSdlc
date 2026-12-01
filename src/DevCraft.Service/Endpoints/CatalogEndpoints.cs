@@ -44,6 +44,20 @@ public static class CatalogEndpoints
             target.RepoGroupId = source.RepoGroupId;
             target.FolderName = source.FolderName;
         }, q => q.OrderBy(r => r.FolderName));
+        app.MapPost("/api/library/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var result = new DevCraft.Core.Library.V1LibraryImporter(db).Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder());
+            events.Publish("library");
+            return Results.Ok(new
+            {
+                profileFolder = result.ProfileFolder,
+                added = result.Added,
+                skipped = result.Skipped,
+                kinds = result.Kinds.Select(k => new { kind = k.Kind, added = k.Added, skipped = k.Skipped }),
+                errors = result.Errors,
+            });
+        });
         MapLibrary<Skill>(app, "skills", db => db.Skills);
         MapLibrary<Standard>(app, "standards", db => db.Standards);
         MapLibrary<Architecture>(app, "architectures", db => db.Architectures);
@@ -276,6 +290,7 @@ public static class CatalogEndpoints
             await using var db = await factory.CreateDbContextAsync();
             var result = await new AgentSystemScanner(db, shell).ScanAsync(environment.DataFolder);
             BuiltInDefaults.Apply(db, environment, options);
+            DefaultAgentSeeder.Seed(db, options.BuiltInAgents);
             return Results.Ok(result);
         });
     }
@@ -423,7 +438,8 @@ public static class BuiltInDefaults
         }
 
         var system = db.AgentSystems.Include(s => s.Models).Include(s => s.ThinkingLevels).Where(s => s.Active).OrderBy(s => s.Name).FirstOrDefault();
-        var model = system?.Models.Where(m => m.Active).OrderBy(m => m.Name).FirstOrDefault();
+        var models = system?.Models.Where(m => m.Active).ToList() ?? [];
+        var model = models.FirstOrDefault(m => m.Value == "sonnet") ?? models.OrderBy(m => m.Name).FirstOrDefault();
         if (system is null || model is null)
         {
             return;

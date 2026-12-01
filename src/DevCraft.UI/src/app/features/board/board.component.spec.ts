@@ -25,6 +25,7 @@ function card(id: string, status: FeatureStatus, extra: Partial<FeatureCard> = {
     waitingForCopy: false,
     noAgent: false,
     waitingForSlot: false,
+    repoGroup: null,
     ...extra,
   };
 }

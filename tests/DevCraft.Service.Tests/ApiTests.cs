@@ -20,6 +20,11 @@ public sealed class ServiceFactory : WebApplicationFactory<Program>
         File.WriteAllText(Path.Combine(Root, "AppConfig.json"), "{ \"DataFolder\": \"" + Path.Combine(Root, "data").Replace("\\", "\\\\") + "\" }");
         Environment.SetEnvironmentVariable("DEVCRAFT_APPCONFIG", Path.Combine(Root, "AppConfig.json"));
         Environment.SetEnvironmentVariable("DEVCRAFT_DISABLE_LOOP", "1");
+        Directory.CreateDirectory(Path.Combine(Root, "profile", ".DevCraft", "skills"));
+        File.WriteAllText(Path.Combine(Root, "profile", ".DevCraft", "skills", "Review.md"), "# Review skill");
+        File.WriteAllText(Path.Combine(Root, "profile", ".DevCraft", "configure.json"),
+            "{ \"Skills\": [ { \"Slug\": \"review\", \"Name\": \"Review\", \"Path\": \"skills/Review.md\" } ] }");
+        Environment.SetEnvironmentVariable("DEVCRAFT_PROFILE_HOME", Path.Combine(Root, "profile"));
     }
 
     public string Root { get; }
@@ -89,6 +94,93 @@ public class ApiTests : IClassFixture<ServiceFactory>
     }
 
     [Fact]
+    public async Task ImportLibraryV1_AddsSkillsFromTheProfile()
+    {
+        var client = _factory.Authorized();
+
+        var response = await client.PostAsync("/api/library/import-v1", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.True(body!["added"]!.GetValue<int>() + body["skipped"]!.GetValue<int>() >= 1);
+        Assert.Contains(body["kinds"]!.AsArray(), k => k!["kind"]!.GetValue<string>() == "skills");
+        Assert.True(_factory.WithDb(db => db.Skills.Any(s => s.Name == "Review" && s.Content == "# Review skill")));
+    }
+
+    [Fact]
+    public async Task ImportFromUrl_BadUrl_Returns400()
+    {
+        var client = _factory.Authorized();
+
+        var response = await client.PostAsJsonAsync("/api/workitems/import-url",
+            new { system = "Jira", url = "not a url", agentSystemId = Guid.NewGuid(), modelId = Guid.NewGuid(), thinkingLevelId = (Guid?)null });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ImportFromUrl_UnknownAgentSystem_Returns409()
+    {
+        var client = _factory.Authorized();
+
+        var response = await client.PostAsJsonAsync("/api/workitems/import-url",
+            new { system = "Jira", url = "https://example.atlassian.net/browse/PROJ-1", agentSystemId = Guid.NewGuid(), modelId = Guid.NewGuid(), thinkingLevelId = (Guid?)null });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("agent system", (await response.Content.ReadFromJsonAsync<JsonObject>())!["error"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task TrelloWatchers_NoneConfigured_ReturnsEmpty()
+    {
+        var client = _factory.Authorized();
+
+        var list = await client.GetFromJsonAsync<JsonArray>("/api/watchers/trello");
+        var polled = await (await client.PostAsync("/api/watchers/trello/poll", null)).Content.ReadFromJsonAsync<JsonArray>();
+
+        Assert.Empty(list!);
+        Assert.Empty(polled!);
+    }
+
+    [Fact]
+    public async Task WorkItemDetail_WithInitPlan_IsWaitingForRepoGroup()
+    {
+        var id = _factory.WithDb(db =>
+        {
+            var item = new WorkItem { Name = "Planned", Number = (db.WorkItems.Max(w => (int?)w.Number) ?? 0) + 1, Status = WorkItemStatus.Ready, InitPlan = "{}" };
+            db.WorkItems.Add(item);
+            db.SaveChanges();
+            return item.Id;
+        });
+        var client = _factory.Authorized();
+
+        var detail = await client.GetFromJsonAsync<JsonObject>($"/api/workitems/{id}");
+
+        Assert.True(detail!["waitingForRepoGroup"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Board_CardShowsRepoGroup()
+    {
+        var featureId = _factory.WithDb(db =>
+        {
+            var group = new RepoGroup { Name = "Main group", Path = "/tmp/devcraft-main" };
+            var project = new Project { Name = "Grp" + Guid.NewGuid().ToString("N")[..6], RemoteRepoUrl = "https://example.test/g" };
+            var item = new WorkItem { Name = "Item", Number = (db.WorkItems.Max(w => (int?)w.Number) ?? 0) + 1, Status = WorkItemStatus.InProgress };
+            var feature = new Feature { Name = "F", Status = FeatureStatus.Research, Project = project, WorkItem = item, Repo = new Repo { Project = project, RepoGroup = group, FolderName = "g" } };
+            db.Features.Add(feature);
+            db.SaveChanges();
+            return feature.Id;
+        });
+        var client = _factory.Authorized();
+
+        var board = await client.GetFromJsonAsync<JsonObject>("/api/board");
+
+        var card = board!["columns"]!.AsArray().SelectMany(c => c!["cards"]!.AsArray()).Single(c => c!["id"]!.GetValue<Guid>() == featureId);
+        Assert.Equal("Main group", card!["repoGroup"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task Health_NeedsNoToken()
     {
         var response = await _factory.CreateClient().GetAsync("/api/health");
@@ -101,7 +193,7 @@ public class ApiTests : IClassFixture<ServiceFactory>
     {
         var health = await _factory.CreateClient().GetFromJsonAsync<JsonObject>("/api/health");
 
-        Assert.Equal("2.0.0-beta.1", health!["version"]!.GetValue<string>());
+        Assert.Equal("2.0.0-beta.2", health!["version"]!.GetValue<string>());
     }
 
     [Fact]

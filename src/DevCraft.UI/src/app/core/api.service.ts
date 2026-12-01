@@ -13,8 +13,12 @@ import {
   FeatureDoc,
   FileType,
   ImageUploadResult,
+  ImportUrlRequest,
+  ImportUrlResult,
+  LibraryImportResult,
   LibraryKind,
   ProjectLinks,
+  TrelloWatcherStatus,
   WorkItemDetail,
   WorkItemRequest,
   WorkItemSummary,
@@ -116,6 +120,14 @@ export class ApiService {
     return this.post('/api/loop/tick');
   }
 
+  trelloWatchers(): Promise<TrelloWatcherStatus[]> {
+    return this.get('/api/watchers/trello');
+  }
+
+  pollTrelloWatchers(): Promise<TrelloWatcherStatus[]> {
+    return this.post('/api/watchers/trello/poll');
+  }
+
   // ---- board & features ------------------------------------------------------------------------------------------
 
   board(includeClosed: boolean): Promise<BoardResponse> {
@@ -202,6 +214,11 @@ export class ApiService {
     return this.post(`/api/workitems/${id}/import`, { reference });
   }
 
+  /** Creates a Work Item from a tracker URL and starts the import agent. */
+  importWorkItemFromUrl(body: ImportUrlRequest): Promise<ImportUrlResult> {
+    return this.post('/api/workitems/import-url', body);
+  }
+
   // ---- catalog ---------------------------------------------------------------------------------------------------
 
   projectLinks(id: string): Promise<ProjectLinks> {
@@ -210,6 +227,11 @@ export class ApiService {
 
   saveProjectLinks(id: string, links: ProjectLinks): Promise<unknown> {
     return this.put(`/api/projects/${id}/links`, links);
+  }
+
+  /** Copies skills, standards, architectures and templates from a DevCraft 1.x profile into the library. */
+  importLibraryV1(): Promise<LibraryImportResult> {
+    return this.request<LibraryImportResult>('POST', '/api/library/import-v1');
   }
 
   libraryPath(kind: LibraryKind): string {

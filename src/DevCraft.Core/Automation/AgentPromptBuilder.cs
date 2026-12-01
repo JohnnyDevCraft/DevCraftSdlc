@@ -14,11 +14,10 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     public string BuildStep(Feature feature, AgentBase agent, AgentRun run, string workingDirectory, string? prCreationSkill)
     {
         var text = Header(run, workingDirectory);
-        text.AppendLine($"You are the DevCraft agent for the **{feature.Status}** step of a Feature.");
-        Persona(text, agent);
+        text.AppendLine($"You are the DevCraft agent for the **{feature.Status}** step of a Feature.").AppendLine();
         FeatureFacts(text, feature);
         text.AppendLine("## Your step").AppendLine();
-        text.AppendLine(StepInstructions(feature.Status)).AppendLine();
+        text.AppendLine(Instructions(agent, StepInstructions(feature.Status))).AppendLine();
         if (feature.Status == FeatureStatus.Implementation)
         {
             Implementation(text, feature, prCreationSkill);
@@ -31,16 +30,14 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     public string BuildBlocked(Feature feature, AgentBase agent, AgentRun run, string workingDirectory)
     {
         var text = Header(run, workingDirectory);
-        text.AppendLine("You are the DevCraft agent for **blocked** Features.");
-        Persona(text, agent);
+        text.AppendLine("You are the DevCraft agent for **blocked** Features.").AppendLine();
         FeatureFacts(text, feature);
         text.AppendLine("## Your step").AppendLine();
+        text.AppendLine(Instructions(agent, DefaultAgentPrompts.Workflow[FeatureStatus.Blocked].Prompt)).AppendLine();
         text.AppendLine("""
-            Read the Feature log (`GET /api/features/{id}/context`) and find why the Feature is blocked (the latest
-            `Block` entry and the comments after it). If you can resolve the block yourself, do so, then call
-            `POST /api/runs/{runId}/unblock` with a comment explaining what you did. If you cannot resolve it without the
-            operator, call `POST /api/runs/{runId}/comment` with a short explanation of what the operator must do, and
-            leave the Feature blocked.
+            Read the Feature log with `GET /api/features/{id}/context`. When you resolved the block, call
+            `POST /api/runs/{runId}/unblock` with a comment explaining what you did. When only the operator can resolve it,
+            call `POST /api/runs/{runId}/comment` with what the operator must do, and leave the Feature blocked.
             """).AppendLine();
         Endpoints(text, run);
         return text.ToString();
@@ -49,12 +46,13 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     public string BuildReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory)
     {
         var text = Header(run, workingDirectory);
-        text.AppendLine($"You are the DevCraft review agent **{agent.Name}**.");
-        Persona(text, agent);
+        text.AppendLine($"You are the DevCraft review agent **{agent.Name}**.").AppendLine();
         FeatureFacts(text, feature);
-        text.AppendLine("## Your step").AppendLine();
+        text.AppendLine("## Your review").AppendLine();
+        text.AppendLine(Instructions(agent, "Review the pull request for correctness, tests and maintainability.")).AppendLine();
+        text.AppendLine("## How to report").AppendLine();
         text.AppendLine($"""
-            Review pull request {feature.PullRequestUrl} for your purpose. Work in `{workingDirectory}`: if that folder is
+            The pull request is {feature.PullRequestUrl}. Work in `{workingDirectory}`: if that folder is
             not on the pull request branch, run `gh pr checkout {feature.PullRequestUrl}` there first.
             Do not push, merge, approve or comment on GitHub. Record your review as one Markdown comment with
             `POST /api/runs/{run.Id}/comment` (findings with file and line, severity, and suggested fixes; say plainly
@@ -157,15 +155,9 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         return text;
     }
 
-    private static void Persona(StringBuilder text, AgentBase agent)
-    {
-        if (!string.IsNullOrWhiteSpace(agent.PersonaPrompt))
-        {
-            text.AppendLine().AppendLine("## Persona").AppendLine().AppendLine(agent.PersonaPrompt.Trim());
-        }
-
-        text.AppendLine();
-    }
+    /// <summary>The agent's own prompt is its instructions (AG-11); the built-in text is only a fallback.</summary>
+    private static string Instructions(AgentBase agent, string fallback) =>
+        string.IsNullOrWhiteSpace(agent.PersonaPrompt) ? fallback : agent.PersonaPrompt.Trim();
 
     private static void FeatureFacts(StringBuilder text, Feature feature)
     {

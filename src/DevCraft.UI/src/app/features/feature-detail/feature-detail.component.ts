@@ -7,7 +7,7 @@ import { debounceTime, filter } from 'rxjs';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
-import { FILE_TYPES, FeatureDetail, FileType } from '../../core/models';
+import { FILE_TYPES, FILE_TYPE_LABELS, FeatureDetail, FileType, READ_ONLY_FILE_TYPES } from '../../core/models';
 import { MarkdownComponent } from '../../shared/markdown';
 import { FeatureCardComponent } from '../board/feature-card.component';
 import { FeatureAction, FeatureActionsService } from '../board/feature-actions.service';
@@ -79,7 +79,7 @@ import { LogEntryFormComponent } from './log-entry-form.component';
             <nav class="tabs" role="tablist" aria-label="Documents">
               @for (t of fileTypes; track t) {
                 <button type="button" role="tab" class="tab" [class.active]="docType() === t" [attr.aria-selected]="docType() === t" (click)="selectDoc(t)">
-                  {{ t }}
+                  {{ label(t) }}
                   @if (hasDoc(t)) {
                     <span class="dot" aria-hidden="true"></span>
                   }
@@ -95,13 +95,18 @@ import { LogEntryFormComponent } from './log-entry-form.component';
                 </div>
               } @else {
                 <div class="actions top">
+                  @if (readOnly()) {
+                    <span class="muted small">Copied from the Work Item. Read-only.</span>
+                  }
                   <span class="spacer"></span>
-                  <button type="button" class="btn ghost small" (click)="editDoc()">Edit</button>
+                  @if (!readOnly()) {
+                    <button type="button" class="btn ghost small" (click)="editDoc()">Edit</button>
+                  }
                 </div>
                 @if (docContents()) {
                   <dc-markdown [text]="docContents()" />
                 } @else {
-                  <p class="muted">No {{ docType() }} document yet.</p>
+                  <p class="muted">No {{ label(docType()) }} document yet.</p>
                 }
               }
             </div>
@@ -150,6 +155,8 @@ export class FeatureDetailComponent {
   protected readonly docDraft = signal('');
   protected readonly busy = signal(false);
 
+  protected readonly readOnly = computed(() => READ_ONLY_FILE_TYPES.includes(this.docType()));
+
   protected readonly docContents = computed(() => this.detail()?.docs.find((d) => d.type === this.docType())?.contents ?? '');
 
   constructor() {
@@ -181,6 +188,10 @@ export class FeatureDetailComponent {
     }
   }
 
+  protected label(type: FileType): string {
+    return FILE_TYPE_LABELS[type] ?? type;
+  }
+
   protected hasDoc(type: FileType): boolean {
     return !!this.detail()?.docs.some((d) => d.type === type && d.contents);
   }
@@ -191,6 +202,7 @@ export class FeatureDetailComponent {
   }
 
   protected editDoc(): void {
+    if (this.readOnly()) return;
     this.docDraft.set(this.docContents());
     this.editingDoc.set(true);
   }

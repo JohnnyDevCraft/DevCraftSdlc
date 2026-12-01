@@ -161,6 +161,7 @@ public static class FeatureEndpoints
                 return new FeatureWorkflow(db, SystemClock.Instance).Cancel(id);
             }, CancellationToken.None);
             events.Publish("feature", id);
+            coordinator.Trigger();
             return ApiResults.From(result);
         });
 
@@ -229,6 +230,7 @@ public static class FeatureEndpoints
         project = new { f.Project.Id, f.Project.Name },
         workItem = new { f.WorkItem.Id, f.WorkItem.Number, f.WorkItem.Name, f.WorkItem.AutomationLevel, f.WorkItem.TitleId, f.WorkItem.ExternalUrl },
         workingCopy = f.Repo is null ? null : WorkingCopyAllocator.PathOf(f.Repo),
+        repoGroup = f.Repo?.RepoGroup?.Name,
         waitingForOperator,
         waitingForCopy = report?.WaitingForCopy.Contains(f.Id) ?? (f.RepoId is null && FeatureLifecycle.IsOpen(f.Status)),
         noAgent = report?.NoAgent.Contains(f.Id) ?? false,

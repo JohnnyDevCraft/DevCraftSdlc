@@ -22,6 +22,8 @@ public static class WorkItemEndpoints
 
     public sealed record ImportRequest(string? Reference);
 
+    public sealed record ImportUrlRequest(WorkItemSystem? System, string? Url, Guid AgentSystemId, Guid ModelId, Guid? ThinkingLevelId);
+
     public static void Map(WebApplication app)
     {
         var items = app.MapGroup("/api/workitems");
@@ -65,6 +67,7 @@ public static class WorkItemEndpoints
                 item.DateCreated,
                 item.DateCompleted,
                 item.LastError,
+                waitingForRepoGroup = item.InitPlan != null,
                 projects = item.Projects.Select(p => new { p.ProjectId, p.Project.Name, p.Writes }),
                 features = features.Select(f => new
                 {
@@ -130,7 +133,32 @@ public static class WorkItemEndpoints
                 return new WorkItemWorkflow(db, SystemClock.Instance).Cancel(id);
             }, CancellationToken.None);
             events.Publish("workitem", id);
+            coordinator.Trigger();
             return ApiResults.From(result);
+        });
+
+        items.MapPost("/import-url", async (ImportUrlRequest body, TickCoordinator coordinator, EventHub events) =>
+        {
+            if (body.System is null)
+            {
+                return ApiResults.Bad("Choose ADO, Jira or Trello.");
+            }
+
+            if (!Uri.TryCreate(body.Url?.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                return ApiResults.Bad("Enter the Work Item's http or https URL.");
+            }
+
+            var result = await coordinator.WithEngineAsync(
+                (engine, _) => engine.StartImportFromUrl(body.System.Value, uri.ToString(), body.AgentSystemId, body.ModelId, body.ThinkingLevelId),
+                CancellationToken.None);
+            if (!result.Ok)
+            {
+                return Results.Conflict(new { ok = false, error = result.Error });
+            }
+
+            events.Publish("workitem", result.WorkItemId);
+            return Results.Ok(new { workItemId = result.WorkItemId, runId = result.RunId });
         });
 
         items.MapPost("/{id:guid}/import", async (Guid id, ImportRequest body, TickCoordinator coordinator, EventHub events) =>

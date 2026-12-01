@@ -26,6 +26,10 @@ import { FeatureAction, availableActions } from './feature-actions.service';
           <dt class="label">Branch</dt>
           <dd class="mono small break">{{ c.branch }}</dd>
         }
+        @if (c.repoGroup) {
+          <dt class="label">Repo Group</dt>
+          <dd data-repo-group>{{ c.repoGroup }}</dd>
+        }
         <dt class="label">Automation</dt>
         <dd>{{ c.workItem.automationLevel }}</dd>
       </dl>

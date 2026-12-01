@@ -32,6 +32,15 @@ import { MarkdownComponent } from '../../shared/markdown';
         }
       </header>
 
+      @if (w.waitingForRepoGroup) {
+        <p class="panel pad warn-panel" role="status" data-repo-group-wait>
+          <span class="badge warn">Waiting for Repo Group</span>
+          <span class="warn-text">
+            Waiting for an available Repo Group: every repository it needs must be on the base branch with a clean working tree.
+          </span>
+        </p>
+      }
+
       @if (w.lastError) {
         <p class="error-text panel pad" role="alert"><span class="label">Last error</span><br />{{ w.lastError }}</p>
       }
@@ -46,6 +55,10 @@ import { MarkdownComponent } from '../../shared/markdown';
               <dd>{{ w.system }}</dd>
               <dt class="label">Automation</dt>
               <dd>{{ w.automationLevel }}</dd>
+              @if (w.waitingForRepoGroup) {
+                <dt class="label">Repo Group</dt>
+                <dd><span class="badge warn">Waiting</span></dd>
+              }
               @if (w.externalId) {
                 <dt class="label">External ID</dt>
                 <dd>{{ w.externalId }}</dd>
@@ -111,7 +124,10 @@ import { MarkdownComponent } from '../../shared/markdown';
             <section class="panel pad"><h2 class="label">Acceptance criteria</h2><dc-markdown [text]="w.acceptanceCriteria" /></section>
           }
           @if (w.dossier) {
-            <section class="panel pad"><h2 class="label">Dossier</h2><dc-markdown [text]="w.dossier" /></section>
+            <details class="panel pad collapsible" open>
+              <summary class="label">Dossier</summary>
+              <dc-markdown [text]="w.dossier" />
+            </details>
           }
         </div>
       </div>

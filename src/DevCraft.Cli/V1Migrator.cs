@@ -109,35 +109,12 @@ public sealed class V1Migrator(string profileDirectory, string appConfigPath, De
 
     private void MigrateLibrary(DevCraftProfileConfiguration configuration)
     {
-        AddLibrary(configuration.Skills, db.Skills);
-        AddLibrary(configuration.Standards, db.Standards);
-        AddLibrary(configuration.Architectures, db.Architectures);
-        AddLibrary(configuration.ProjectTypes, db.ProjectTemplates);
+        var result = new DevCraft.Core.Library.V1LibraryImporter(db).Import(profileDirectory);
+        _report.LibraryItemsMigrated += result.Added;
+        _report.Unmapped.AddRange(result.Errors.Select(e => "Library item " + e));
         if (configuration.Templates.Count > 0)
         {
             _report.Unmapped.Add($"{configuration.Templates.Count} artifact templates were not migrated: Version 2 keeps feature documents in the database.");
-        }
-    }
-
-    private void AddLibrary<T>(IReadOnlyList<ProfileCatalogDocument> documents, Microsoft.EntityFrameworkCore.DbSet<T> set)
-        where T : V2.LibraryItem, new()
-    {
-        foreach (var document in documents)
-        {
-            if (set.Any(item => item.Name == document.Name) || set.Local.Any(item => item.Name == document.Name))
-            {
-                continue;
-            }
-
-            var path = Path.Combine(profileDirectory, document.Path);
-            if (!File.Exists(path))
-            {
-                _report.Unmapped.Add($"Library item '{document.Name}': file {document.Path} not found.");
-                continue;
-            }
-
-            set.Add(new T { Name = document.Name, Content = File.ReadAllText(path) });
-            _report.LibraryItemsMigrated++;
         }
     }
 

@@ -84,8 +84,14 @@ interface AgentForm extends AgentRequest {
               </label>
             }
             <label class="field wide">
-              <span class="label">Persona prompt</span>
-              <textarea name="personaPrompt" rows="6" class="mono" [(ngModel)]="f.personaPrompt"></textarea>
+              <span class="label">Prompt</span>
+              <textarea
+                name="personaPrompt"
+                rows="18"
+                class="mono agent-prompt"
+                placeholder="The instructions this agent receives: its role, how it works and what it must produce."
+                [(ngModel)]="f.personaPrompt"
+              ></textarea>
             </label>
           </div>
           <div class="links-grid">

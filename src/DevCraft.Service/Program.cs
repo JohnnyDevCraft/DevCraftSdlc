@@ -9,6 +9,8 @@ using Microsoft.Extensions.FileProviders;
 var environment = new ServiceEnvironment();
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.ListenLocalhost(environment.Config.Api.Port));
+builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
+builder.Logging.AddFilter("System.Net.Http", LogLevel.Warning);
 builder.Services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options =>
 {
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -29,7 +31,11 @@ builder.Services.AddSingleton<EventHub>();
 builder.Services.AddSingleton<TickCoordinator>();
 builder.Services.AddSingleton<RunEndpoints.Reporter>();
 builder.Services.AddSingleton<FeatureEndpoints.Actions>();
+builder.Services.AddHttpClient("trello", client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<TrelloWatcherMonitor>();
 builder.Services.AddHostedService<LoopService>();
+builder.Services.AddHostedService<TrelloWatcherService>();
+builder.Services.AddHostedService<FirstRunService>();
 
 var app = builder.Build();
 
@@ -66,6 +72,8 @@ app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env) =>
     env.SaveConfig(config);
     return Results.Ok(new { ok = true, restartRequired = true });
 });
+app.MapGet("/api/watchers/trello", (TrelloWatcherMonitor monitor) => Results.Ok(monitor.Status()));
+app.MapPost("/api/watchers/trello/poll", async (TrelloWatcherMonitor monitor) => Results.Ok(await monitor.PollAsync(force: true, CancellationToken.None)));
 app.MapPost("/api/loop/tick", async (TickCoordinator tick) => Results.Ok(await tick.TickAsync(false, CancellationToken.None)));
 
 RunEndpoints.Map(app);
