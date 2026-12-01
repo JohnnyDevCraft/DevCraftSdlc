@@ -465,6 +465,19 @@ label.check {
   display: flex;
   gap: 8px;
 }
+.folder-input {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  min-width: 0;
+}
+.folder-input input {
+  flex: 1;
+  min-width: 0;
+}
+.folder-input .btn {
+  flex: none;
+}
 
 .md-field {
   display: flex;

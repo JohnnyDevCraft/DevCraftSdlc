@@ -41,8 +41,8 @@ public class SchemaUpgraderTests
 
         DatabaseInitializer.Initialize(context);
 
-        Assert.Equal(3, DatabaseInitializer.CurrentSchemaVersion);
-        Assert.Equal(3, context.SchemaInfo.Single().Version);
+        Assert.Equal(4, DatabaseInitializer.CurrentSchemaVersion);
+        Assert.Equal(4, context.SchemaInfo.Single().Version);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public class SchemaUpgraderTests
         using (var context = directory.CreateContext())
         {
             DatabaseInitializer.Initialize(context);
-            Assert.Equal(3, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
         }
     }
 
@@ -85,15 +85,42 @@ public class SchemaUpgraderTests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(3, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             Assert.Equal("In", context.TrelloWatchers.Single().IntakeListName);
             Assert.Equal("Kept", context.WorkItems.Single().Name);
             Assert.Equal("--dangerously-skip-permissions", context.AgentSystems.Single().InteractiveArguments);
         }
     }
 
+    [Fact]
+    public void Initialize_Version3Database_AddsFeatureDocFileName()
+    {
+        using var directory = new TestDirectory();
+        using (var context = directory.CreateContext())
+        {
+            context.Database.ExecuteSqlRaw("ALTER TABLE \"FeatureDocs\" DROP COLUMN \"FileName\"");
+            context.SchemaInfo.Add(new SchemaInfo { Id = 1, Version = 3 });
+            context.SaveChanges();
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            DatabaseInitializer.Initialize(context);
+            var (_, _, feature) = Seed.Feature(context, FeatureStatus.Discovery, AutomationLevel.None);
+            context.FeatureDocs.Add(new FeatureDoc { FeatureId = feature.Id, Type = FileType.Attachment, FileName = "notes/a.md", Contents = "# A" });
+            context.SaveChanges();
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            Assert.Equal(4, context.SchemaInfo.Single().Version);
+            Assert.Equal("notes/a.md", context.FeatureDocs.Single().FileName);
+        }
+    }
+
     private static void DropVersion3Columns(DevCraftDbContext context)
     {
+        context.Database.ExecuteSqlRaw("ALTER TABLE \"FeatureDocs\" DROP COLUMN \"FileName\"");
         context.Database.ExecuteSqlRaw("ALTER TABLE \"AgentSystems\" DROP COLUMN \"InteractiveArguments\"");
         context.Database.ExecuteSqlRaw("ALTER TABLE \"AgentRuns\" DROP COLUMN \"Interactive\"");
     }

@@ -11,7 +11,21 @@ namespace DevCraft.Core.Automation;
 /// </summary>
 public sealed class WorkingCopyAllocator(DevCraftDbContext db, IGitInspector git, string baseBranch = "")
 {
-    public static string PathOf(Repo repo) => Path.Combine(repo.RepoGroup?.Path ?? "", repo.FolderName);
+    /// <summary>The working copy's folder: the group's path with a leading <c>~</c> expanded to the home folder.</summary>
+    public static string PathOf(Repo repo) => Path.Combine(ExpandHome(repo.RepoGroup?.Path ?? ""), repo.FolderName);
+
+    public static string ExpandHome(string path)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (path == "~")
+        {
+            return home;
+        }
+
+        return path.StartsWith("~/", StringComparison.Ordinal) || path.StartsWith("~\\", StringComparison.Ordinal)
+            ? Path.Combine(home, path[2..])
+            : path;
+    }
 
     public void Allocate(TickReport report)
     {

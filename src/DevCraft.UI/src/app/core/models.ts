@@ -11,7 +11,9 @@ export type FileType =
   | 'Analysis'
   | 'Issues'
   | 'Results'
-  | 'WorkItemDossier';
+  | 'WorkItemDossier'
+  /** Files copied from a DevCraft 1.x feature folder; several per feature, each named by fileName. */
+  | 'Attachment';
 export type FeatureStatus =
   | 'Discovery'
   | 'Clarification'
@@ -46,7 +48,7 @@ export const FILE_TYPES: FileType[] = [
 /** Tab labels for document types whose name is not readable as is. */
 export const FILE_TYPE_LABELS: Partial<Record<FileType, string>> = { WorkItemDossier: 'Work Item Dossier' };
 /** Document types the service writes; the UI shows them read-only. */
-export const READ_ONLY_FILE_TYPES: FileType[] = ['WorkItemDossier'];
+export const READ_ONLY_FILE_TYPES: FileType[] = ['WorkItemDossier', 'Attachment'];
 
 /** Trackers a Work Item can be imported from by URL. */
 export type ImportSystem = 'ADO' | 'Jira' | 'Trello';
@@ -125,6 +127,8 @@ export interface BoardResponse {
 export interface FeatureDoc {
   id: string;
   type: FileType;
+  /** Set for attachments (a path relative to the old feature folder, e.g. notes/device-checklist.md). */
+  fileName: string | null;
   contents: string;
 }
 
@@ -419,6 +423,30 @@ export interface LibraryImportResult {
   errors: string[];
 }
 
+export interface ProjectImportResult {
+  profileFolder: string;
+  projectsAdded: number;
+  groupsAdded: number;
+  reposAdded: number;
+  featuresAdded: number;
+  featuresSkipped: number;
+  workItemsAdded: number;
+  documentsAdded: number;
+  attachmentsAdded: number;
+  binaryFilesSkipped: number;
+  notes: string[];
+  errors: string[];
+}
+
+export interface SituationImportResult {
+  profileFolder: string;
+  peopleAdded: number;
+  logEntriesAdded: number;
+  summariesAdded: number;
+  skipped: number;
+  errors: string[];
+}
+
 export interface ImportUrlRequest {
   system: ImportSystem;
   url: string;
@@ -445,6 +473,8 @@ export interface ServiceResult {
 export interface DevCraftBridge {
   getConnection(): Promise<Connection>;
   serviceControl(verb: ServiceVerb): Promise<ServiceResult>;
+  /** Opens the native folder chooser; resolves to the chosen folder, or null when cancelled. */
+  chooseFolder(defaultPath?: string): Promise<string | null>;
 }
 
 declare global {

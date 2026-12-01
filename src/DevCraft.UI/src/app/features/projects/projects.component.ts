@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
-import { LibraryItem, Project, ProjectLinks } from '../../core/models';
+import { LibraryItem, Project, ProjectImportResult, ProjectLinks } from '../../core/models';
 import { FieldDef, FieldFormComponent } from '../../shared/field-form.component';
 import { LinkPickerComponent } from '../../shared/link-picker.component';
 
@@ -18,6 +18,24 @@ const FIELDS: FieldDef[] = [
   { key: 'governance', label: 'Governance', type: 'markdown' },
 ];
 
+/** Rows of the Version 1 import result panel, in display order. */
+const IMPORT_COUNTS: { key: keyof ProjectImportResult; label: string }[] = [
+  { key: 'projectsAdded', label: 'Projects added' },
+  { key: 'groupsAdded', label: 'Repo Groups added' },
+  { key: 'reposAdded', label: 'Repos added' },
+  { key: 'featuresAdded', label: 'Features added' },
+  { key: 'featuresSkipped', label: 'Features skipped (already imported)' },
+  { key: 'workItemsAdded', label: 'Work Items added' },
+  { key: 'documentsAdded', label: 'Documents added' },
+  { key: 'attachmentsAdded', label: 'Attachments added' },
+  { key: 'binaryFilesSkipped', label: 'Binary files skipped' },
+];
+
+const IMPORT_CONFIRM =
+  'Copy every DevCraft 1.x project into DevCraft 2? Each project brings its repositories (grouped into Repo Groups by ' +
+  'their containing folder) and its features. Each feature gets its own Work Item with automation None, and the files ' +
+  'in its feature folder are attached to it. Anything already imported is skipped.';
+
 const EMPTY_LINKS: ProjectLinks = { standardIds: [], architectureIds: [], governanceIds: [] };
 
 @Component({
@@ -30,10 +48,49 @@ const EMPTY_LINKS: ProjectLinks = { standardIds: [], architectureIds: [], govern
         <h1>Projects</h1>
       </div>
       <span class="spacer"></span>
+      @if (importing()) {
+        <span class="muted small" role="status">Importing DevCraft 1.x projects…</span>
+      }
+      <button type="button" class="btn ghost small" (click)="importV1()" [disabled]="importing()">Import projects from DevCraft 1.x</button>
       <button type="button" class="btn primary small" (click)="startNew()">New Project</button>
     </header>
     @if (error()) {
       <p class="error-text panel pad" role="alert">{{ error() }}</p>
+    }
+    @if (importError()) {
+      <p class="error-text panel pad" role="alert">{{ importError() }}</p>
+    }
+    @if (importResult(); as r) {
+      <section class="panel pad" data-panel="v1-project-import">
+        <header class="panel-head flush">
+          <h2 class="label">Imported from DevCraft 1.x</h2>
+          <span class="spacer"></span>
+          <button type="button" class="btn ghost small" (click)="importResult.set(null)">Dismiss</button>
+        </header>
+        <p class="small">From <span class="mono break">{{ r.profileFolder }}</span></p>
+        <dl class="kv small">
+          @for (c of importCounts; track c.key) {
+            <dt class="muted">{{ c.label }}</dt>
+            <dd [attr.data-count]="c.key">{{ r[c.key] }}</dd>
+          }
+        </dl>
+        @if (r.notes.length) {
+          <h3 class="label">Notes</h3>
+          <ul class="plain small">
+            @for (n of r.notes; track $index) {
+              <li>{{ n }}</li>
+            }
+          </ul>
+        }
+        @if (r.errors.length) {
+          <h3 class="label warn-text">Errors</h3>
+          <ul class="plain error-text small">
+            @for (e of r.errors; track $index) {
+              <li>{{ e }}</li>
+            }
+          </ul>
+        }
+      </section>
     }
     <div class="split">
       <nav class="panel list-nav" aria-label="Projects">
@@ -75,6 +132,10 @@ export class ProjectsComponent {
   private readonly dialogs = inject(DialogService);
 
   protected readonly fields = FIELDS;
+  protected readonly importCounts = IMPORT_COUNTS;
+  protected readonly importing = signal(false);
+  protected readonly importResult = signal<ProjectImportResult | null>(null);
+  protected readonly importError = signal<string | null>(null);
   protected readonly projects = signal<Project[]>([]);
   protected readonly model = signal<Record<string, unknown> | null>(null);
   protected readonly standards = signal<LibraryItem[]>([]);
@@ -161,6 +222,22 @@ export class ProjectsComponent {
     } catch (e) {
       this.dialogs.error(errorMessage(e));
     }
+  }
+
+  protected async importV1(): Promise<void> {
+    const ok = await this.dialogs.confirm(IMPORT_CONFIRM, { title: 'Import projects from DevCraft 1.x', confirmLabel: 'Import' });
+    if (!ok) return;
+    this.importing.set(true);
+    this.importError.set(null);
+    try {
+      this.importResult.set(await this.api.importProjectsV1());
+    } catch (e) {
+      this.importResult.set(null);
+      this.importError.set(errorMessage(e));
+    } finally {
+      this.importing.set(false);
+    }
+    await this.load();
   }
 
   private setLinks(links: ProjectLinks): void {

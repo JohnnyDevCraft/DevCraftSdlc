@@ -1,5 +1,6 @@
 import { Component, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { FolderInputComponent } from './folder-input.component';
 import { MarkdownComponent } from './markdown';
 
 export interface FieldOption {
@@ -10,7 +11,8 @@ export interface FieldOption {
 export interface FieldDef {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'markdown' | 'number' | 'checkbox' | 'select' | 'date' | 'url';
+  /** 'folder' is a filesystem folder path: a text input plus a native folder chooser in the desktop app. */
+  type: 'text' | 'textarea' | 'markdown' | 'number' | 'checkbox' | 'select' | 'date' | 'url' | 'folder';
   options?: FieldOption[];
   required?: boolean;
   placeholder?: string;
@@ -25,7 +27,7 @@ export interface FieldDef {
  */
 @Component({
   selector: 'dc-field-form',
-  imports: [FormsModule, MarkdownComponent],
+  imports: [FormsModule, MarkdownComponent, FolderInputComponent],
   template: `
     <div class="form-grid">
       @for (f of fields(); track f.key) {
@@ -63,6 +65,9 @@ export interface FieldDef {
                   <option [ngValue]="o.value">{{ o.label }}</option>
                 }
               </select>
+            }
+            @case ('folder') {
+              <dc-folder-input [name]="f.key" [placeholder]="f.placeholder ?? ''" [required]="!!f.required" [(ngModel)]="model()[f.key]" />
             }
             @case ('date') {
               <input type="date" [name]="f.key" [ngModel]="dateValue(f.key)" (ngModelChange)="setDate(f.key, $event)" />

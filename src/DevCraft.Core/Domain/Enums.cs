@@ -34,6 +34,9 @@ public enum FileType
     Analysis,
     Issues,
     Results,
+
+    /// <summary>Any other file copied from a Version 1 feature folder, named by <see cref="FeatureDoc.FileName"/> (DB-16).</summary>
+    Attachment,
 }
 
 /// <summary>Feature statuses in lifecycle order, then the terminal and side statuses.</summary>

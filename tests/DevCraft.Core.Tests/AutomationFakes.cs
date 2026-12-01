@@ -37,11 +37,23 @@ internal sealed class FakeGitInspector : IGitInspector
     public List<(string Path, string Branch)> Checkouts { get; } = [];
     public string Default { get; set; } = "main";
 
-    public bool Exists(string path) => true;
+    public HashSet<string> Missing { get; } = new(StringComparer.Ordinal);
+    public bool FailClones { get; set; }
+
+    public bool Exists(string path) => !Missing.Contains(path);
 
     public bool IsDirty(string path) => Dirty.Contains(path);
 
-    public void Clone(string remote, string path) => Clones.Add((remote, path));
+    public void Clone(string remote, string path)
+    {
+        if (FailClones)
+        {
+            throw new InvalidOperationException($"No remote repository URL to clone into {path}.");
+        }
+
+        Clones.Add((remote, path));
+        Missing.Remove(path);
+    }
 
     public string? CurrentBranch(string path) => Branches.TryGetValue(path, out var branch) ? branch : Default;
 

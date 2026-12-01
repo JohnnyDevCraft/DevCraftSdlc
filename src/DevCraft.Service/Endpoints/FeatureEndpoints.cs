@@ -50,7 +50,7 @@ public static class FeatureEndpoints
             {
                 card = Card(feature, null, false),
                 feature.Description,
-                docs = feature.Docs.OrderBy(d => d.Type).Select(d => new { d.Id, d.Type, d.Contents }),
+                docs = feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new { d.Id, d.Type, d.FileName, d.Contents }),
                 logs = Logs(feature),
                 runs = await db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == id).OrderByDescending(r => r.StartedAt).ToListAsync(),
             });
@@ -68,9 +68,9 @@ public static class FeatureEndpoints
             }
 
             var text = new System.Text.StringBuilder($"# {feature.Name}\n\n{feature.Description}\n\n");
-            foreach (var doc in feature.Docs.OrderBy(d => d.Type))
+            foreach (var doc in feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName))
             {
-                text.Append($"\n---\n\n<!-- {doc.Type} -->\n\n{doc.Contents}\n");
+                text.Append($"\n---\n\n<!-- {(doc.Type == FileType.Attachment ? doc.FileName : doc.Type.ToString())} -->\n\n{doc.Contents}\n");
             }
 
             return Results.Text(text.ToString(), "text/markdown");
@@ -81,6 +81,11 @@ public static class FeatureEndpoints
             if (!Enum.TryParse<FileType>(type, ignoreCase: true, out var fileType))
             {
                 return ApiResults.Bad($"Unknown document type '{type}'.");
+            }
+
+            if (fileType == FileType.Attachment)
+            {
+                return ApiResults.Bad("Attachments copied from Version 1 are read-only.");
             }
 
             await using var db = await factory.CreateDbContextAsync();
@@ -314,7 +319,7 @@ public static class FeatureEndpoints
                 project.Model,
                 project.Governance,
             },
-            docs = feature.Docs.OrderBy(d => d.Type).Select(d => new { d.Type, d.Contents }),
+            docs = feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new { d.Type, d.FileName, d.Contents }),
             logs = Logs(feature),
             standards,
             architectures,

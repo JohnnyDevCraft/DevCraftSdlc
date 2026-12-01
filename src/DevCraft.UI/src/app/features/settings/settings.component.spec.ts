@@ -87,6 +87,14 @@ async function render() {
       ],
       errors: ['bad.md: no front matter'],
     }),
+    importSituationV1: vi.fn().mockResolvedValue({
+      profileFolder: '/Users/someone/.DevCraft',
+      peopleAdded: 4,
+      logEntriesAdded: 17,
+      summariesAdded: 3,
+      skipped: 6,
+      errors: ['log-entries.json: entry 9 has no date'],
+    }),
   };
   const dialogs = { confirm: vi.fn().mockResolvedValue(true), info: vi.fn(), error: vi.fn() };
   await TestBed.configureTestingModule({
@@ -146,6 +154,45 @@ describe('Settings', () => {
     expect(element.querySelector('[data-import-kind="standards"]')?.textContent).toContain('2');
     expect(element.textContent).toContain('bad.md: no front matter');
     expect(element.textContent).toContain('/Users/someone/.DevCraft');
+  });
+
+  it('imports situational awareness from DevCraft 1.x', async () => {
+    const { fixture, element, api, dialogs } = await render();
+
+    const action = Array.from(element.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Import situational awareness from DevCraft 1.x',
+    );
+    expect(action).toBeTruthy();
+    action!.click();
+    await settle(fixture);
+
+    expect(dialogs.confirm).toHaveBeenCalled();
+    expect(api.importSituationV1).toHaveBeenCalledTimes(1);
+    const panel = element.querySelector('[data-panel="situation-import"]') as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(panel.querySelector('[data-situation-count="people"]')?.textContent).toContain('4');
+    expect(panel.querySelector('[data-situation-count="logEntries"]')?.textContent).toContain('17');
+    expect(panel.querySelector('[data-situation-count="summaries"]')?.textContent).toContain('3');
+    expect(panel.textContent).toContain('6 skipped');
+    expect(panel.querySelector('.error-text')?.textContent).toContain('log-entries.json: entry 9 has no date');
+    expect(panel.textContent).toContain('/Users/someone/.DevCraft');
+  });
+
+  it('does not import situational awareness when the confirmation is declined', async () => {
+    const { fixture, element, api, dialogs } = await render();
+    dialogs.confirm.mockResolvedValue(false);
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Import situational awareness from DevCraft 1.x')!
+      .click();
+    await settle(fixture);
+    expect(api.importSituationV1).not.toHaveBeenCalled();
+  });
+
+  it('offers a folder picker for the data folder only', async () => {
+    const { element } = await render();
+    expect(element.querySelector('dc-folder-input[name="dataFolder"]')).toBeTruthy();
+    expect(element.querySelector('dc-folder-input[name="connectionString"]')).toBeNull();
+    expect(element.querySelector('dc-folder-input[name="shell"]')).toBeNull();
   });
 
   it('filters models by the chosen WorkItem Init system', async () => {
