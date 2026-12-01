@@ -40,5 +40,6 @@
   },
   "description": "DevCraft desktop app",
   "main": "electron/main.cjs",
-  "author": "JohnnyDevCraft"
+  "author": "JohnnyDevCraft",
+  "homepage": "https://github.com/JohnnyDevCraft/DevCraftSdlc"
 }
