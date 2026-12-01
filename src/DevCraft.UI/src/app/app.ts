@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { EventsService } from './core/events.service';
 import { DialogHostComponent } from './shared/dialog-host.component';
+import { ServiceBannerComponent } from './shared/service-banner.component';
 
 interface NavItem {
   path: string;
@@ -10,7 +11,7 @@ interface NavItem {
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, DialogHostComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, DialogHostComponent, ServiceBannerComponent],
   template: `
     <div class="shell">
       <nav class="sidenav" aria-label="Main">
@@ -36,6 +37,7 @@ interface NavItem {
         </div>
       </nav>
       <main class="content">
+        <dc-service-banner />
         <router-outlet />
       </main>
     </div>

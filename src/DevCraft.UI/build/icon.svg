@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#190449"/>
+      <stop offset="1" stop-color="#05050A"/>
+    </linearGradient>
+    <pattern id="hex" width="56" height="97" patternUnits="userSpaceOnUse" patternTransform="scale(1.2)">
+      <path d="M28 0 L56 16 L56 48 L28 64 L0 48 L0 16 Z M28 64 L28 97" fill="none" stroke="#6234DF" stroke-opacity="0.18" stroke-width="2"/>
+    </pattern>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <path d="M184 64 H904 L960 120 V840 L840 960 H120 L64 904 V184 Z" fill="url(#bg)"/>
+  <path d="M184 64 H904 L960 120 V840 L840 960 H120 L64 904 V184 Z" fill="url(#hex)"/>
+  <path d="M184 64 H904 L960 120 V840 L840 960 H120 L64 904 V184 Z" fill="none" stroke="#5625D7" stroke-width="10"/>
+  <path d="M120 960 L64 904 V600" fill="none" stroke="#22D85F" stroke-width="10"/>
+  <g filter="url(#glow)">
+    <path d="M200 330 L380 512 L200 694" fill="none" stroke="#22D85F" stroke-width="78" stroke-linecap="square" stroke-linejoin="miter"/>
+    <path d="M330 330 L510 512 L330 694" fill="none" stroke="#5625D7" stroke-width="78" stroke-linecap="square" stroke-linejoin="miter"/>
+    <path d="M760 250 V600 Q760 770 600 770 Q520 770 480 730" fill="none" stroke="#E2EEF1" stroke-width="86" stroke-linecap="square"/>
+  </g>
+</svg>

@@ -45,7 +45,9 @@ Assert-Equal "win-x64" (Resolve-Rid @("AMD64")) "maps the Windows AMD64 processo
 Assert-Equal "win-x64" (Resolve-Rid @("X64")) "maps the .NET X64 architecture name to win-x64"
 Assert-Equal "win-x64" (Resolve-Rid @($null, "", " amd64 ")) "skips empty readings and ignores case and spacing"
 Assert-Equal "win-x64" (Resolve-Rid @("x86", "AMD64")) "a 32-bit shell on 64-bit Windows still resolves win-x64"
-Assert-True ($null -eq (Resolve-Rid @("ARM64"))) "ARM64 is not supported"
+Assert-Equal "win-arm64" (Resolve-Rid @("ARM64")) "maps Windows ARM64 to win-arm64"
+Assert-Equal "win-arm64" (Resolve-Rid @("x86", "ARM64")) "an emulated 32-bit shell on Windows ARM64 still resolves win-arm64"
+Assert-Equal "win-arm64" (Resolve-Rid @("Arm64")) "maps the .NET Arm64 architecture name to win-arm64"
 Assert-True ($null -eq (Resolve-Rid @($null, ""))) "no reading resolves nothing"
 
 $temp = Join-Path ([System.IO.Path]::GetTempPath()) "devcraft-installer-test-$([Guid]::NewGuid())"

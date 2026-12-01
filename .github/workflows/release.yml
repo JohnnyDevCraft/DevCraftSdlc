@@ -42,7 +42,13 @@ jobs:
           - rid: linux-x64
             archive: tar.gz
             executable: devcraft
+          - rid: linux-arm64
+            archive: tar.gz
+            executable: devcraft
           - rid: win-x64
+            archive: zip
+            executable: devcraft.exe
+          - rid: win-arm64
             archive: zip
             executable: devcraft.exe
 
@@ -114,9 +120,57 @@ jobs:
           name: DevCraft-${{ matrix.rid }}
           path: artifacts/DevCraft-${{ matrix.rid }}.*
 
+  desktop:
+    name: Desktop installers ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            os: macos-latest
+            script: dist:mac
+            files: src/DevCraft.UI/release/*.dmg
+          - name: Windows x64 and arm64
+            os: windows-latest
+            script: dist:win
+            files: src/DevCraft.UI/release/*.exe
+          - name: Linux x64 and arm64 (.deb)
+            os: ubuntu-latest
+            script: dist:linux
+            files: src/DevCraft.UI/release/*.deb
+    defaults:
+      run:
+        working-directory: src/DevCraft.UI
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: src/DevCraft.UI/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build installers
+        run: npm run ${{ matrix.script }}
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: DevCraft-Desktop-${{ matrix.os }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, desktop]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     steps:

@@ -7,7 +7,11 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test --watch=false",
-    "start": "ng build && electron ."
+    "start": "ng build && electron .",
+    "dist": "ng build && electron-builder --publish never",
+    "dist:mac": "ng build && electron-builder --mac --publish never",
+    "dist:win": "ng build && electron-builder --win --publish never",
+    "dist:linux": "ng build && electron-builder --linux --publish never"
   },
   "private": true,
   "packageManager": "npm@11.19.1",
@@ -28,6 +32,7 @@
     "@angular/cli": "22.3.0",
     "@angular/compiler-cli": "22.3.0",
     "electron": "45.5.0",
+    "electron-builder": "26.18.0",
     "jsdom": "31.0.1",
     "prettier": "3.10.1",
     "typescript": "6.0.3",

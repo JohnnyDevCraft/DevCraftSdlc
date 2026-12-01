@@ -97,6 +97,25 @@ model, branch template and base branch, and the shell used to start agents. Upgr
 settings with their defaults. `soul.md` beside it is given to every agent run. The API requires the bearer token stored
 in `<data folder>/api-token`.
 
+The install scripts above install the CLI and the service together, register the service and start it (set
+`DEVCRAFT_NO_SERVICE=1` to skip that). An upgrade stops the service, replaces both binaries and starts it again.
+
+### Desktop app
+
+The desktop app is installed separately and needs the service running; when it cannot reach the service it shows a
+banner with Install and Start buttons. Each GitHub Release has one installer per platform:
+
+| Platform | File |
+|---|---|
+| Windows x64 | `DevCraft-Setup-<version>-win-x64.exe` (per-user, no administrator rights) |
+| Windows Arm64 | `DevCraft-Setup-<version>-win-arm64.exe` |
+| Ubuntu/Debian x64 | `DevCraft-<version>-linux-amd64.deb` (`sudo apt install ./DevCraft-<version>-linux-amd64.deb`) |
+| Ubuntu/Debian Arm64 | `DevCraft-<version>-linux-arm64.deb` |
+| macOS Apple silicon | `DevCraft-<version>-mac-arm64.dmg` |
+
+The installers are not code-signed yet. Windows SmartScreen asks you to confirm ("More info", "Run anyway"). On macOS,
+open the app the first time with right-click, Open (or `xattr -dr com.apple.quarantine /Applications/DevCraft.app`).
+
 Agents run unattended with full access in your own login shell (so they have your `PATH`, `gh`, and tracker tools).
 Agent systems, models and thinking levels are found by scanning for `claude` and `codex` (Agents screen, Reinitialize
 agents).

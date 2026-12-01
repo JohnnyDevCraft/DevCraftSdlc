@@ -46,3 +46,12 @@ npm run build        # production build to dist/DevCraft.UI/browser
   situational awareness, settings
 - `src/styles.css` – the dark theme (tokens on `:root`)
 - `electron/` – main process, preload and config resolution
+
+## Installers
+
+`npm run dist:mac` (macOS Arm64 DMG), `npm run dist:win` (Windows x64 and Arm64, per-user NSIS) and
+`npm run dist:linux` (Ubuntu/Debian `.deb`, x64 and Arm64) write to `release/`. Configuration is in
+`electron-builder.yml`; the icon is `build/icon.png` (rendered from `build/icon.svg`). Build each on its own platform:
+the Windows and Linux packaging tools that electron-builder downloads for macOS are Intel binaries. CI builds all
+three on native runners, and the release workflow attaches them to the GitHub Release. The app needs the DevCraft
+service; install it with the DevCraft install script (or `devcraft service install`).

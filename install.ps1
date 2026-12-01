@@ -14,6 +14,10 @@ function Resolve-Rid($Readings) {
         if ($name -eq "AMD64" -or $name -eq "X64") {
             return "win-x64"
         }
+
+        if ($name -eq "ARM64") {
+            return "win-arm64"
+        }
     }
 
     return $null
@@ -147,13 +151,31 @@ function Install-FromDirectory($PackageDir) {
         Fail "package binary not found"
     }
 
-    Copy-Profile (Join-Path $PackageDir "profile")
-    Install-Binary $binary (Join-Path $InstallDir "devcraft.exe")
+    # An installed Version 2 service is stopped before its binaries are replaced. Only a Version 2 install (one that
+    # has devcraft-service.exe) is asked: a Version 1 devcraft.exe would open its interactive menu instead.
+    $installedCli = Join-Path $InstallDir "devcraft.exe"
+    $installedService = Join-Path $InstallDir "devcraft-service.exe"
+    if ((Test-Path $installedService) -and (Test-Path $installedCli)) {
+        & $installedCli service stop *> $null
+    }
 
-    # Version 2 service binary. AppConfig.json and soul.md in the install folder are never overwritten.
+    Copy-Profile (Join-Path $PackageDir "profile")
+    Install-Binary $binary $installedCli
+
+    # Version 2 service. AppConfig.json and soul.md in the install folder are never overwritten. The service is
+    # registered to start at sign-in and started (set DEVCRAFT_NO_SERVICE=1 to skip). The desktop app is installed
+    # separately and needs it running.
     $serviceBinary = Join-Path $PackageDir "devcraft-service.exe"
     if (Test-Path $serviceBinary) {
-        Install-Binary $serviceBinary (Join-Path $InstallDir "devcraft-service.exe")
+        Install-Binary $serviceBinary $installedService
+        if (-not $env:DEVCRAFT_NO_SERVICE) {
+            & $installedCli service install
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "DevCraft service installed and running."
+            } else {
+                Write-Warning "The DevCraft service could not be started. Run: devcraft service install"
+            }
+        }
     }
 }
 
