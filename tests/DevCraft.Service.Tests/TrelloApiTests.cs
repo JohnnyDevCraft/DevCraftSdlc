@@ -38,6 +38,8 @@ public sealed class TestTrelloApi : ITrelloApi
     public Task<IReadOnlyList<TrelloCard>> GetCardsAsync(string listId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<TrelloCard>>([]);
 
     public Task MoveCardAsync(string cardId, string listId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task CommentAsync(string cardId, string text, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
 public sealed class TestTrelloApiFactory(TestTrelloApi api) : ITrelloApiFactory
@@ -145,6 +147,25 @@ public class TrelloApiTests : IClassFixture<ServiceFactory>
         var response = await _factory.Authorized().GetAsync("/api/trello/boards");
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Watcher_List_ReportsFailedCards()
+    {
+        Connected();
+        var client = _factory.Authorized();
+        var created = await client.PostAsJsonAsync("/api/watchers/trello", NewWatcher(intake: "L1", imported: "L3"));
+        var id = (await created.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<Guid>();
+        _factory.WithDb(db =>
+        {
+            db.TrelloCardFailures.Add(new DevCraft.Core.Domain.TrelloCardFailure { WatcherId = id, CardId = "c1", Reason = "No label" });
+            return db.SaveChanges();
+        });
+
+        var listed = await client.GetFromJsonAsync<JsonArray>("/api/watchers/trello");
+        await client.DeleteAsync($"/api/watchers/trello/{id}");
+
+        Assert.Equal(1, listed!.Single(w => w!["id"]!.GetValue<Guid>() == id)!["failedCards"]!.GetValue<int>());
     }
 
     [Fact]

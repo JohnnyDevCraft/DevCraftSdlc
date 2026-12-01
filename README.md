@@ -15,7 +15,7 @@ The installer creates `~/.DevCraft`, copies the DevCraft binary and profile seed
 By default, the installer chooses the highest published DevCraft SemVer release, including prereleases such as beta builds. To install a specific release, set `DEVCRAFT_VERSION`, for example:
 
 ```sh
-DEVCRAFT_VERSION="2.0.0-beta.4" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
+DEVCRAFT_VERSION="2.0.0-beta.5" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
 ```
 
 After installation, refresh your shell:
@@ -41,7 +41,7 @@ The command works in both Windows PowerShell 5.1 and PowerShell 7. Set `DEVCRAFT
 To install a specific release, set `DEVCRAFT_VERSION` before running the installer:
 
 ```powershell
-$env:DEVCRAFT_VERSION="2.0.0-beta.4"; $env:DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc"; iwr https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.ps1 -UseB | iex
+$env:DEVCRAFT_VERSION="2.0.0-beta.5"; $env:DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc"; iwr https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.ps1 -UseB | iex
 ```
 
 Open a new PowerShell window after installation, then run:
@@ -99,6 +99,27 @@ in `<data folder>/api-token`.
 
 The install scripts above install the CLI and the service together, register the service and start it (set
 `DEVCRAFT_NO_SERVICE=1` to skip that). An upgrade stops the service, replaces both binaries and starts it again.
+
+### Work Items, Projects and Repo Groups
+
+Each Work Item has a Project list, shown in the left column of the Work Item and editable on the New and Edit form.
+Each Project is **Writes** (the work changes it and gets one Feature) or **Reference Only** (agents read and review it;
+no Feature). A Work Item can be marked Ready only when the list has at least one Project.
+
+- After Mark Ready, the WorkItem Init agent may add Projects and switch Writes links to Reference Only; it never removes
+  a link or makes one Writes. Its changes show "added by agent" or "changed by agent", and you can change them back.
+- DevCraft then needs a Repo Group where every Project in the list has a free copy on the base branch with a clean
+  tree. While it waits, the Work Item lists each blocked repository and why (held by another Work Item, uncommitted
+  changes, wrong branch, no copy in the group). Changing the list while it waits, or Rerun Init, runs the agent again.
+  The list is locked while WorkItem Init is running.
+- Once Features exist, adding a Writes Project creates a Feature for it; removing or downgrading one cancels its open
+  Feature after you confirm.
+- A badge beside the status shows when an agent is working on the Work Item or its Features.
+- Only Features about to run (Run pressed, or Full or Gated automation) get working copies. Release working copy frees
+  a Feature's copy when no work can be stranded; Make safe and release commits, pushes the Feature branch and switches
+  the copy to the base branch first.
+- Trello cards pick their Projects by label: each label named after a Project links it (ignoring case). A card with no
+  such label stays in the intake list and gets one comment from DevCraft.
 
 ### Desktop app
 

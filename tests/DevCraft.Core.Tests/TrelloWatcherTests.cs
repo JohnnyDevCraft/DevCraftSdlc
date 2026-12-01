@@ -30,6 +30,14 @@ internal sealed class FakeTrelloApi : ITrelloApi
     public Task<IReadOnlyList<TrelloCard>> GetCardsAsync(string listId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<TrelloCard>>(Cards[listId].ToList());
 
+    public List<(string Card, string Text)> Comments { get; } = [];
+
+    public Task CommentAsync(string cardId, string text, CancellationToken cancellationToken = default)
+    {
+        Comments.Add((cardId, text));
+        return Task.CompletedTask;
+    }
+
     public Task MoveCardAsync(string cardId, string listId, CancellationToken cancellationToken = default)
     {
         if (FailMoves)
@@ -62,13 +70,25 @@ public class TrelloWatcherTests
         AutoReady = autoReady,
     };
 
-    private static TrelloCard Card(string id = "C1") => new(id, "AbCd1234", "Login page", "Users sign in.", "https://trello.com/c/AbCd1234");
+    private static TrelloCard Card(string id = "C1", params string[] labels) =>
+        new(id, "AbCd1234", "Login page", "Users sign in.", "https://trello.com/c/AbCd1234", labels.Length == 0 ? ["DevCraft"] : labels);
+
+    /// <summary>A database with the Projects card labels can name.</summary>
+    private static DevCraft.Core.Data.DevCraftDbContext Context(TestDirectory directory)
+    {
+        var db = directory.CreateContext();
+        db.Projects.AddRange(
+            new Project { Name = "DevCraft", RemoteRepoUrl = "https://example.test/devcraft" },
+            new Project { Name = "DevCraft.Watcher", RemoteRepoUrl = "https://example.test/watcher" });
+        db.SaveChanges();
+        return db;
+    }
 
     [Fact]
     public async Task Poll_NewCard_ImportsAsFullAutomationAndMovesIt()
     {
         using var directory = new TestDirectory();
-        using var db = directory.CreateContext();
+        using var db = Context(directory);
         var api = new FakeTrelloApi();
         api.Cards["L-new"].Add(Card());
 
@@ -89,23 +109,10 @@ public class TrelloWatcherTests
     }
 
     [Fact]
-    public async Task Poll_AutoReady_MarksReady()
-    {
-        using var directory = new TestDirectory();
-        using var db = directory.CreateContext();
-        var api = new FakeTrelloApi();
-        api.Cards["L-new"].Add(Card());
-
-        await new TrelloCardImporter(db, new FakeClock()).PollAsync(Watcher(autoReady: true), api);
-
-        Assert.Equal(WorkItemStatus.Ready, db.WorkItems.Single().Status);
-    }
-
-    [Fact]
     public async Task Poll_MoveFails_DoesNotDuplicateOnNextPoll()
     {
         using var directory = new TestDirectory();
-        using var db = directory.CreateContext();
+        using var db = Context(directory);
         var api = new FakeTrelloApi { FailMoves = true };
         api.Cards["L-new"].Add(Card());
         var importer = new TrelloCardImporter(db, new FakeClock());
@@ -124,7 +131,7 @@ public class TrelloWatcherTests
     public async Task Poll_IntakeListGone_ReportsListByNameAndImportsNothing()
     {
         using var directory = new TestDirectory();
-        using var db = directory.CreateContext();
+        using var db = Context(directory);
         var api = new FakeTrelloApi();
         api.Lists.RemoveAll(l => l.Id == "L-new");
 
@@ -139,7 +146,7 @@ public class TrelloWatcherTests
     public async Task Poll_ImportedListGone_ReportsAndImportsNothing()
     {
         using var directory = new TestDirectory();
-        using var db = directory.CreateContext();
+        using var db = Context(directory);
         var api = new FakeTrelloApi();
         api.Cards["L-new"].Add(Card());
         api.Lists.RemoveAll(l => l.Id == "L-done");
@@ -154,7 +161,7 @@ public class TrelloWatcherTests
     public async Task Poll_BoardGone_ReportsError()
     {
         using var directory = new TestDirectory();
-        using var db = directory.CreateContext();
+        using var db = Context(directory);
 
         var result = await new TrelloCardImporter(db, new FakeClock()).PollAsync(Watcher(), new FakeTrelloApi { BoardMissing = true });
 
@@ -189,5 +196,134 @@ public class TrelloWatcherTests
             Assert.Equal("L-done", stored.ImportedListId);
             Assert.True(stored.AutoReady);
         }
+    }
+
+    [Fact]
+    public async Task Poll_LinksProjectsFromLabels_IgnoringCaseAndSpaces()
+    {
+        using var directory = new TestDirectory();
+        using var db = Context(directory);
+        var api = new FakeTrelloApi();
+        api.Cards["L-new"].Add(Card("C1", " devcraft ", "DEVCRAFT.WATCHER"));
+
+        var result = await new TrelloCardImporter(db, new FakeClock()).PollAsync(Watcher(), api);
+
+        Assert.Equal(1, result.Imported);
+        var links = db.WorkItemProjects.Where(p => p.WorkItemId == db.WorkItems.Single().Id).ToList();
+        Assert.Equal(2, links.Count);
+        Assert.All(links, l => Assert.True(l.Writes));
+        Assert.All(links, l => Assert.Equal(ProjectLinkSource.Operator, l.AddedBy));
+    }
+
+    [Fact]
+    public async Task Poll_IgnoresUnmatchedLabelsWhenOneMatches()
+    {
+        using var directory = new TestDirectory();
+        using var db = Context(directory);
+        var api = new FakeTrelloApi();
+        api.Cards["L-new"].Add(Card("C1", "DevCraft", "urgent"));
+
+        await new TrelloCardImporter(db, new FakeClock()).PollAsync(Watcher(), api);
+
+        var link = Assert.Single(db.WorkItemProjects);
+        Assert.Equal("DevCraft", db.Projects.Single(p => p.Id == link.ProjectId).Name);
+    }
+
+    [Fact]
+    public async Task Poll_AutoReadyMarksReadyAfterLinking()
+    {
+        using var directory = new TestDirectory();
+        using var db = Context(directory);
+        var api = new FakeTrelloApi();
+        api.Cards["L-new"].Add(Card());
+
+        await new TrelloCardImporter(db, new FakeClock()).PollAsync(Watcher(autoReady: true), api);
+
+        Assert.Equal(WorkItemStatus.Ready, db.WorkItems.Single().Status);
+        Assert.Single(db.WorkItemProjects);
+    }
+
+    [Fact]
+    public async Task Poll_NoMatchingLabel_CommentsOnceAndLeavesCard()
+    {
+        using var directory = new TestDirectory();
+        using var db = Context(directory);
+        var api = new FakeTrelloApi();
+        api.Cards["L-new"].Add(Card("C1", "urgent"));
+        var watcher = Watcher();
+        var importer = new TrelloCardImporter(db, new FakeClock());
+
+        var first = await importer.PollAsync(watcher, api);
+        var second = await importer.PollAsync(watcher, api);
+
+        Assert.Equal(0, first.Imported);
+        Assert.Equal(1, first.Failed);
+        Assert.Equal(1, second.Failed);
+        Assert.Empty(db.WorkItems);
+        Assert.Empty(api.Moves);
+        var comment = Assert.Single(api.Comments);
+        Assert.Equal(("C1", "DevCraft: no label matches a Project. Add a label named after a Project."), comment);
+        Assert.Single(db.TrelloCardFailures);
+    }
+
+    [Fact]
+    public async Task Poll_ImportsAfterLabelAdded_ClearsFailure()
+    {
+        using var directory = new TestDirectory();
+        using var db = Context(directory);
+        var api = new FakeTrelloApi();
+        api.Cards["L-new"].Add(Card("C1", "urgent"));
+        var watcher = Watcher();
+        var importer = new TrelloCardImporter(db, new FakeClock());
+        await importer.PollAsync(watcher, api);
+
+        api.Cards["L-new"].Clear();
+        api.Cards["L-new"].Add(Card("C1", "urgent", "DevCraft"));
+        var result = await importer.PollAsync(watcher, api);
+
+        Assert.Equal(1, result.Imported);
+        Assert.Equal(0, result.Failed);
+        Assert.Empty(db.TrelloCardFailures);
+        Assert.Single(api.Comments);
+    }
+}
+
+public class TrelloHttpApiTests
+{
+    private sealed class Handler(string response) : HttpMessageHandler
+    {
+        public List<HttpRequestMessage> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(response) });
+        }
+    }
+
+    [Fact]
+    public async Task GetCards_ReadsLabels()
+    {
+        var handler = new Handler("""[{"id":"C1","shortLink":"s","name":"N","desc":null,"shortUrl":"u","labels":[{"id":"x","name":"DevCraft","color":"green"},{"id":"y","name":"","color":"red"}]}]""");
+        var api = new TrelloHttpApi(new HttpClient(handler), "k", "t");
+
+        var card = Assert.Single(await api.GetCardsAsync("L1"));
+
+        Assert.Equal(["DevCraft", ""], card.Labels);
+        Assert.Contains("labels", handler.Requests.Single().RequestUri!.Query);
+    }
+
+    [Fact]
+    public async Task Comment_PostsText()
+    {
+        var handler = new Handler("{}");
+        var api = new TrelloHttpApi(new HttpClient(handler), "k", "t");
+
+        await api.CommentAsync("C1", "Hello & bye");
+
+        var request = handler.Requests.Single();
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("/1/cards/C1/actions/comments", request.RequestUri!.AbsolutePath);
+        Assert.Contains("text=Hello%20%26%20bye", request.RequestUri.Query);
     }
 }

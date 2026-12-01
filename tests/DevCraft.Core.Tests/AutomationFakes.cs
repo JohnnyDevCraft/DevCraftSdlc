@@ -62,8 +62,40 @@ internal sealed class FakeGitInspector : IGitInspector
     public bool Checkout(string path, string branch)
     {
         Checkouts.Add((path, branch));
+        Commands.Add((path, "checkout " + branch));
         Branches[path] = branch;
         return true;
+    }
+
+    /// <summary>Changing git commands, in order (add, commit, push, checkout).</summary>
+    public List<(string Path, string Command)> Commands { get; } = [];
+
+    /// <summary>A command name (for example "push") that fails.</summary>
+    public string? FailCommand { get; set; }
+
+    public GitResult AddAll(string path) => Record(path, "add -A");
+
+    public bool HasStagedChanges(string path) => Dirty.Contains(path);
+
+    public GitResult Commit(string path, string message)
+    {
+        var result = Record(path, "commit -m " + message);
+        if (result.Ok)
+        {
+            Dirty.Remove(path);
+        }
+
+        return result;
+    }
+
+    public GitResult PushWithUpstream(string path, string branch) => Record(path, "push -u origin " + branch);
+
+    private GitResult Record(string path, string command)
+    {
+        Commands.Add((path, command));
+        return FailCommand is not null && command.StartsWith(FailCommand, StringComparison.Ordinal)
+            ? new GitResult(false, "rejected")
+            : new GitResult(true, "");
     }
 }
 

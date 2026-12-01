@@ -30,31 +30,64 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
             return null;
         }
 
-        var occupied = OccupiedRepoIds(forWorkItemId);
+        var holders = OccupiedBy(forWorkItemId);
         var groups = db.RepoGroups.Include(g => g.Repos).ThenInclude(r => r.Project)
             .Where(g => !g.ForPrs && (onlyGroupId == null || g.Id == onlyGroupId))
             .OrderBy(g => g.SortOrder).ThenBy(g => g.Name)
             .ToList();
+        var names = db.Projects.Where(p => needed.Contains(p.Id)).ToDictionary(p => p.Id, p => p.Name);
+        var blocks = new List<CopyBlock>();
 
         foreach (var group in groups)
         {
             var chosen = new Dictionary<Guid, Repo>();
             foreach (var projectId in needed)
             {
-                var repo = group.Repos.FirstOrDefault(r => r.ProjectId == projectId && !occupied.Contains(r.Id));
-                if (repo is null || !Usable(repo, report))
+                var name = names.GetValueOrDefault(projectId, projectId.ToString());
+                var copies = group.Repos.Where(r => r.ProjectId == projectId).ToList();
+                if (copies.Count == 0)
                 {
-                    chosen.Clear();
-                    break;
+                    blocks.Add(new CopyBlock(projectId, name, group.Name, null, CopyBlockReason.NoCopyInGroup, $"Repo Group {group.Name} has no copy of {name}."));
+                    continue;
                 }
 
-                chosen[projectId] = repo;
+                foreach (var held in copies.Where(r => holders.ContainsKey(r.Id)))
+                {
+                    var path = WorkingCopyAllocator.PathOf(held);
+                    blocks.Add(new CopyBlock(projectId, name, group.Name, path, CopyBlockReason.Occupied, $"{name} in {group.Name} ({path}) is held by {holders[held.Id]}."));
+                }
+
+                var repo = copies.FirstOrDefault(r => !holders.ContainsKey(r.Id));
+                if (repo is null)
+                {
+                    continue;
+                }
+
+                var block = Check(repo, name, group.Name, report);
+                if (block is null)
+                {
+                    chosen[projectId] = repo;
+                }
+                else
+                {
+                    blocks.Add(block);
+                }
             }
 
             if (chosen.Count == needed.Count)
             {
+                if (forWorkItemId is Guid found)
+                {
+                    report.WaitReasons.Remove(found);
+                }
+
                 return new GroupChoice(group, chosen);
             }
+        }
+
+        if (forWorkItemId is Guid waiting)
+        {
+            report.WaitReasons[waiting] = blocks;
         }
 
         return null;
@@ -91,14 +124,17 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
         }
     }
 
-    private bool Usable(Repo repo, TickReport report)
+    /// <summary>Null when the copy can be used; otherwise why not (RG-14, AFC-5).</summary>
+    private CopyBlock? Check(Repo repo, string name, string groupName, TickReport report)
     {
         var path = WorkingCopyAllocator.PathOf(repo);
+        CopyBlock Block(CopyBlockReason reason, string message) => new(repo.ProjectId, name, groupName, path, reason, message);
+
         if (!Path.IsPathRooted(path))
         {
             // A relative group path would resolve against the service's own folder; never clone or work there.
             AddOnce(report.Errors, $"Repo Group path for {path} is not a full path; set it in Repo Groups.");
-            return false;
+            return Block(CopyBlockReason.PathNotRooted, $"Repo Group {groupName} has a path that is not a full path ({path}); set it in Repo Groups.");
         }
 
         if (!git.Exists(path))
@@ -106,28 +142,30 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
             try
             {
                 git.Clone(repo.Project.RemoteRepoUrl, path);
-                return true;
+                return null;
             }
             catch (Exception exception) when (exception is InvalidOperationException or IOException)
             {
                 AddOnce(report.Errors, $"Could not clone into {path}: {exception.Message}");
-                return false;
+                return Block(CopyBlockReason.CloneFailed, $"{name} in {groupName} could not be cloned into {path}: {exception.Message}");
             }
         }
 
         if (git.IsDirty(path))
         {
             AddOnce(report.DirtyCopies, path);
-            return false;
+            return Block(CopyBlockReason.Dirty, $"{name} in {groupName} ({path}) has uncommitted changes.");
         }
 
-        if (!string.Equals(git.CurrentBranch(path), BaseBranchFor(path), StringComparison.Ordinal))
+        var current = git.CurrentBranch(path);
+        var expected = BaseBranchFor(path);
+        if (!string.Equals(current, expected, StringComparison.Ordinal))
         {
             AddOnce(report.OffBaseBranch, path);
-            return false;
+            return Block(CopyBlockReason.OffBaseBranch, $"{name} in {groupName} ({path}) is on {current ?? "a detached HEAD"}, not {expected}.");
         }
 
-        return true;
+        return null;
     }
 
     private static void AddOnce(List<string> list, string value)
@@ -142,7 +180,46 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
     /// Copies held by other Work Items: assigned to an open Feature, or read by a Work Item whose open Features are in the
     /// same group.
     /// </summary>
-    public HashSet<Guid> OccupiedRepoIds(Guid? exceptWorkItemId)
+    public HashSet<Guid> OccupiedRepoIds(Guid? exceptWorkItemId) => OccupiedBy(exceptWorkItemId).Keys.ToHashSet();
+
+    /// <summary>
+    /// The copies held by other Work Items, each with who holds it, for example "WI-2 CLI Logo (Implementation)", or
+    /// "WI-2 (reads it)" for a Reference Only copy (AFC-6).
+    /// </summary>
+    public Dictionary<Guid, string> OccupiedBy(Guid? exceptWorkItemId)
+    {
+        var holders = new Dictionary<Guid, string>();
+        var assigned = db.Features
+            .Where(f => f.WorkItemId != exceptWorkItemId && f.RepoId != null
+                        && f.Status != FeatureStatus.Complete && f.Status != FeatureStatus.Canceled)
+            .Select(f => new { RepoId = f.RepoId!.Value, f.WorkItem.Number, f.Name, f.Status })
+            .ToList();
+        foreach (var feature in assigned)
+        {
+            holders.TryAdd(feature.RepoId, $"WI-{feature.Number} {feature.Name} ({feature.Status})");
+        }
+
+        foreach (var repoId in OccupiedRepoIdsCore(exceptWorkItemId).Where(id => !holders.ContainsKey(id)))
+        {
+            var number = ReaderOf(repoId, exceptWorkItemId);
+            holders[repoId] = number is null ? "another Work Item" : $"WI-{number} (reads it)";
+        }
+
+        return holders;
+    }
+
+    private int? ReaderOf(Guid repoId, Guid? exceptWorkItemId)
+    {
+        var repo = db.Repos.Single(r => r.Id == repoId);
+        return db.WorkItemProjects
+            .Where(p => p.ProjectId == repo.ProjectId && !p.Writes && p.WorkItemId != exceptWorkItemId)
+            .Where(p => db.Features.Any(f => f.WorkItemId == p.WorkItemId && f.Repo!.RepoGroupId == repo.RepoGroupId
+                                             && f.Status != FeatureStatus.Complete && f.Status != FeatureStatus.Canceled))
+            .Select(p => (int?)p.WorkItem.Number)
+            .FirstOrDefault();
+    }
+
+    private HashSet<Guid> OccupiedRepoIdsCore(Guid? exceptWorkItemId)
     {
         var openAssigned = db.Features
             .Where(f => f.WorkItemId != exceptWorkItemId && f.RepoId != null

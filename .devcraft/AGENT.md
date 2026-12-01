@@ -60,6 +60,7 @@
 
 - Active Feature ID: b0570914-2bc9-4b62-9e82-717989f38151
 - Active Feature Name: Version 2 (Feature; Implementation since 2026-12-01, Agent Operator Mode; system-central)
+- Open Feature: 475ff0f1-0b23-4241-bf8f-1a1074646a5c Automated Feature Creation Failing (Bug; Implementation since 2026-12-01, User Operator Mode, all six phases implemented together at the operator's request on branch `JohnnyDevCraft/fix/automated-feature-creation`, committed and pushed as 2.0.0-beta.5; interactive UI validation pending; system-central)
 - Last Completed Feature: 94f92d96-6052-4614-9277-8a3f4cef0ded Live Branch in the Header (Feature; Complete 2026-11-03, Agent Operator Mode; released as 1.0.0-beta.26)
 - Previously Completed Feature: dee30f64-1898-4ab7-90b9-80ac2513df95 Protect the Profile Folder from Being Treated as a Project (Bug; Complete 2026-10-16; released as 1.0.0-beta.23; the beta.22 tag failed Linux CI and has no release)
 - Previously Completed Feature: 84ebd2e2-0e66-4100-adcf-fb4fc577fe55 Feature Repo Linking - Advanced (Complete 2026-10-16, Agent Operator Mode; released as 1.0.0-beta.21)

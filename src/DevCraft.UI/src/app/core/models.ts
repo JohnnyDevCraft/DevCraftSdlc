@@ -190,6 +190,9 @@ export interface WorkItemSummary {
   dateCompleted: string | null;
   lastError: string | null;
   featureCount: number;
+  /** Open agent runs on the Work Item and its Features (CL-006). */
+  activeRunCount?: number;
+  activeRunLabel?: string | null;
 }
 
 export interface WorkItemDetail extends Omit<WorkItemSummary, 'featureCount'> {
@@ -198,7 +201,13 @@ export interface WorkItemDetail extends Omit<WorkItemSummary, 'featureCount'> {
   acceptanceCriteria: string | null;
   dossier: string | null;
   waitingForRepoGroup: boolean;
-  projects: { projectId: string; name: string; writes: boolean }[];
+  /** A WorkItem Init run is open; the Project list is locked (ANALYSIS-005). */
+  initRunning?: boolean;
+  activeRunLabel?: string | null;
+  activeRuns?: { id: string; kind: string; startedAt: string; featureId: string | null; featureName: string | null }[];
+  /** Why the Work Item waits for a Repo Group, from the last automation pass (AFC-6). */
+  waitReasons?: WaitReason[];
+  projects: WorkItemProjectLink[];
   features: {
     id: string;
     name: string;
@@ -207,7 +216,27 @@ export interface WorkItemDetail extends Omit<WorkItemSummary, 'featureCount'> {
     pullRequestUrl: string | null;
     project: string;
     workingCopy: string | null;
+    /** An agent run is open on this Feature (CL-006). */
+    running?: boolean;
   }[];
+}
+
+export interface WaitReason {
+  projectId: string;
+  projectName: string;
+  groupName: string;
+  path: string | null;
+  reason: 'Occupied' | 'Dirty' | 'OffBaseBranch' | 'NoCopyInGroup' | 'CloneFailed' | 'PathNotRooted';
+  message: string;
+}
+
+/** One entry of a Work Item's Project list (CL-001): Writes, or Reference Only when `writes` is false. */
+export interface WorkItemProjectLink {
+  projectId: string;
+  name: string;
+  writes: boolean;
+  addedBy?: 'Operator' | 'Agent';
+  changedByAgent?: boolean;
 }
 
 export interface WorkItemRequest {
@@ -220,6 +249,8 @@ export interface WorkItemRequest {
   externalUrl?: string | null;
   automationLevel?: AutomationLevel;
   dossier?: string | null;
+  projects?: { projectId: string; writes: boolean }[];
+  confirmProjects?: boolean;
 }
 
 export interface Project {
@@ -411,6 +442,8 @@ export interface TrelloWatcherView {
   lastImported: number;
   totalImported: number;
   lastError: string | null;
+  /** Cards left in the intake list because no label names a Project (CL-008). */
+  failedCards?: number;
 }
 
 export type LibraryImportKind = 'skills' | 'standards' | 'architectures' | 'templates';

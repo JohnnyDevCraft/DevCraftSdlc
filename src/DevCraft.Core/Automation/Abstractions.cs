@@ -41,7 +41,20 @@ public interface IGitInspector
 
     /// <summary>Checks out a branch and fast-forwards it from origin when possible; true when the checkout worked.</summary>
     bool Checkout(string path, string branch);
+
+    /// <summary><c>git add -A</c> (AFC-10c).</summary>
+    GitResult AddAll(string path);
+
+    /// <summary>True when the index has staged changes.</summary>
+    bool HasStagedChanges(string path);
+
+    GitResult Commit(string path, string message);
+
+    /// <summary><c>git push -u origin {branch}</c>.</summary>
+    GitResult PushWithUpstream(string path, string branch);
 }
+
+public sealed record GitResult(bool Ok, string Output);
 
 public sealed record ShellResult(int ExitCode, string Output, string Error);
 

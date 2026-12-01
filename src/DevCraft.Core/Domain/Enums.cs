@@ -107,3 +107,10 @@ public enum AgentRunOutcome
     Released,
     Canceled,
 }
+
+/// <summary>Who added a Project to a Work Item's Project list (CL-001). Trello labels count as the operator.</summary>
+public enum ProjectLinkSource
+{
+    Operator,
+    Agent,
+}

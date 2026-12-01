@@ -71,7 +71,8 @@ public static class TrelloEndpoints
         {
             await using var db = await factory.CreateDbContextAsync();
             var list = await db.TrelloWatchers.AsNoTracking().OrderBy(w => w.DateCreated).ToListAsync();
-            return Results.Ok(list.Select(w => View(w, monitor.StatusOf(w.Id))));
+            var failed = await FailedCards(db);
+            return Results.Ok(list.Select(w => View(w, monitor.StatusOf(w.Id), failed.GetValueOrDefault(w.Id))));
         });
 
         watchers.MapPost("", async (WatcherRequest body, IDbContextFactory<DevCraftDbContext> factory, TrelloConnection connection, TrelloWatcherMonitor monitor, EventHub events, CancellationToken cancellationToken) =>
@@ -150,7 +151,7 @@ public static class TrelloEndpoints
             db.TrelloWatchers.Add(watcher);
             await db.SaveChangesAsync(cancellationToken);
             events.Publish("watcher", watcher.Id);
-            return Results.Created($"/api/watchers/trello/{watcher.Id}", View(watcher, null));
+            return Results.Created($"/api/watchers/trello/{watcher.Id}", View(watcher, null, 0));
         });
 
         watchers.MapDelete("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TrelloWatcherMonitor monitor, EventHub events) =>
@@ -163,6 +164,7 @@ public static class TrelloEndpoints
             }
 
             db.TrelloWatchers.Remove(watcher);
+            db.TrelloCardFailures.RemoveRange(db.TrelloCardFailures.Where(f => f.WatcherId == id));
             await db.SaveChangesAsync();
             monitor.Forget(id);
             events.Publish("watcher", id);
@@ -174,7 +176,8 @@ public static class TrelloEndpoints
             await monitor.PollAsync(force: true, CancellationToken.None);
             await using var db = await factory.CreateDbContextAsync();
             var list = await db.TrelloWatchers.AsNoTracking().OrderBy(w => w.DateCreated).ToListAsync();
-            return Results.Ok(list.Select(w => View(w, monitor.StatusOf(w.Id))));
+            var failed = await FailedCards(db);
+            return Results.Ok(list.Select(w => View(w, monitor.StatusOf(w.Id), failed.GetValueOrDefault(w.Id))));
         });
     }
 
@@ -195,7 +198,11 @@ public static class TrelloEndpoints
         }
     }
 
-    private static object View(TrelloWatcher w, WatcherStatus? status) => new
+    /// <summary>Cards per watcher waiting for a label that names a Project (CL-008).</summary>
+    private static Task<Dictionary<Guid, int>> FailedCards(DevCraftDbContext db) =>
+        db.TrelloCardFailures.GroupBy(f => f.WatcherId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count);
+
+    private static object View(TrelloWatcher w, WatcherStatus? status, int failedCards) => new
     {
         w.Id,
         w.BoardId,
@@ -211,6 +218,7 @@ public static class TrelloEndpoints
         lastImported = status?.LastImported ?? 0,
         totalImported = status?.TotalImported ?? 0,
         lastError = status?.LastError,
+        failedCards,
     };
 
     private static string CallbackPage(string nonce) => $$"""

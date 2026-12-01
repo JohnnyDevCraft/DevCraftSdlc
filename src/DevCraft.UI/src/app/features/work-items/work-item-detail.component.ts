@@ -3,15 +3,17 @@ import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime } from 'rxjs';
-import { ApiService, errorMessage } from '../../core/api.service';
+import { ApiError, ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
-import { WorkItemDetail } from '../../core/models';
+import { Project, WorkItemDetail } from '../../core/models';
+import { FeatureActionsService, ReleasableFeature } from '../board/feature-actions.service';
 import { MarkdownComponent } from '../../shared/markdown';
+import { ProjectLinksEditorComponent, ProjectOption } from '../../shared/project-links-editor.component';
 
 @Component({
   selector: 'dc-work-item-detail',
-  imports: [RouterLink, DatePipe, MarkdownComponent],
+  imports: [RouterLink, DatePipe, MarkdownComponent, ProjectLinksEditorComponent],
   template: `
     @if (item(); as w) {
       <header class="page-head">
@@ -21,7 +23,16 @@ import { MarkdownComponent } from '../../shared/markdown';
         </div>
         <span class="spacer"></span>
         @if (w.status === 'Unapproved') {
-          <button type="button" class="btn primary small" (click)="markReady()">Mark Ready</button>
+          <button
+            type="button"
+            class="btn primary small"
+            data-mark-ready
+            [disabled]="!w.projects.length"
+            [attr.title]="w.projects.length ? null : noProjects"
+            (click)="markReady()"
+          >
+            Mark Ready
+          </button>
         }
         @if (canImport()) {
           <button type="button" class="btn ghost small" (click)="importFromTracker()">Import from tracker</button>
@@ -33,12 +44,29 @@ import { MarkdownComponent } from '../../shared/markdown';
       </header>
 
       @if (w.waitingForRepoGroup) {
-        <p class="panel pad warn-panel" role="status" data-repo-group-wait>
-          <span class="badge warn">Waiting for Repo Group</span>
-          <span class="warn-text">
-            Waiting for an available Repo Group: every repository it needs must be on the base branch with a clean working tree.
-          </span>
-        </p>
+        <div class="panel pad warn-panel" role="status" data-repo-group-wait>
+          <p>
+            <span class="badge warn">Waiting for Repo Group</span>
+            <span class="warn-text">
+              Waiting for an available Repo Group: every repository it needs must be on the base branch with a clean working tree.
+            </span>
+          </p>
+          @if (w.waitReasons?.length) {
+            <ul class="plain wait-reasons" data-wait-reasons>
+              @for (r of w.waitReasons; track $index) {
+                <li [attr.data-reason]="r.reason">
+                  {{ r.message }}
+                  @if (r.reason === 'NoCopyInGroup' || r.reason === 'PathNotRooted') {
+                    <a routerLink="/repo-groups">Repo Groups</a>
+                  }
+                </li>
+              }
+            </ul>
+          }
+          <p class="actions">
+            <button type="button" class="btn ghost small" data-rerun-init (click)="rerunInit()">Rerun Init</button>
+          </p>
+        </div>
       }
 
       @if (w.lastError) {
@@ -50,7 +78,12 @@ import { MarkdownComponent } from '../../shared/markdown';
           <section class="panel pad">
             <dl class="kv">
               <dt class="label">Status</dt>
-              <dd class="accent">{{ w.status }}</dd>
+              <dd class="accent">
+                {{ w.status }}
+                @if (w.activeRunLabel) {
+                  <span class="badge green running" data-running role="status">{{ w.activeRunLabel }}</span>
+                }
+              </dd>
               <dt class="label">System</dt>
               <dd>{{ w.system }}</dd>
               <dt class="label">Automation</dt>
@@ -75,16 +108,21 @@ import { MarkdownComponent } from '../../shared/markdown';
               }
             </dl>
           </section>
-          @if (w.projects.length) {
-            <section class="panel pad">
-              <h2 class="label">Projects</h2>
-              <ul class="plain">
-                @for (p of w.projects; track p.projectId) {
-                  <li>{{ p.name }} <span class="badge">{{ p.writes ? 'writes' : 'reads' }}</span></li>
-                }
-              </ul>
-            </section>
-          }
+          <section class="panel pad" data-projects-panel>
+            <h2 class="label">Projects</h2>
+            <dc-project-links-editor
+              [links]="w.projects"
+              [projects]="projectOptions()"
+              [locked]="linksLocked()"
+              [lockReason]="lockReason()"
+              (add)="addLink($event.projectId, $event.writes)"
+              (setWrites)="setWrites($event.projectId, $event.writes)"
+              (remove)="removeLink($event)"
+            />
+            @if (w.status === 'Unapproved' && !w.projects.length) {
+              <p class="muted small" data-no-projects>{{ noProjects }}</p>
+            }
+          </section>
         </aside>
         <div class="detail-main">
           <section class="panel pad">
@@ -92,23 +130,33 @@ import { MarkdownComponent } from '../../shared/markdown';
             <div class="table-wrap">
               <table class="table">
                 <thead>
-                  <tr><th>Name</th><th>Project</th><th>Status</th><th>Branch</th><th>PR</th></tr>
+                  <tr><th>Name</th><th>Project</th><th>Status</th><th>Branch</th><th>PR</th><th></th></tr>
                 </thead>
                 <tbody>
                   @for (f of w.features; track f.id) {
                     <tr>
                       <td><a [routerLink]="['/features', f.id]">{{ f.name }}</a></td>
                       <td>{{ f.project }}</td>
-                      <td><span class="badge">{{ f.status }}</span></td>
+                      <td>
+                        <span class="badge">{{ f.status }}</span>
+                        @if (f.running) {
+                          <span class="badge green" data-feature-running>Running</span>
+                        }
+                      </td>
                       <td class="mono small break">{{ f.branch }}</td>
                       <td>
                         @if (f.pullRequestUrl) {
                           <a [href]="f.pullRequestUrl" target="_blank" rel="noopener">Open</a>
                         }
                       </td>
+                      <td>
+                        @if (f.workingCopy && !f.running) {
+                          <button type="button" class="btn ghost small" data-release-copy (click)="release(f)">Release copy</button>
+                        }
+                      </td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="5" class="muted">No features yet. They are created when the Work Item is marked Ready.</td></tr>
+                    <tr><td colspan="6" class="muted">No features yet. They are created when the Work Item is marked Ready.</td></tr>
                   }
                 </tbody>
               </table>
@@ -139,6 +187,16 @@ import { MarkdownComponent } from '../../shared/markdown';
 export class WorkItemDetailComponent {
   private readonly api = inject(ApiService);
   private readonly dialogs = inject(DialogService);
+  private readonly featureActions = inject(FeatureActionsService);
+  protected readonly noProjects = 'Link at least one Project before marking this Work Item Ready.';
+  protected readonly projectOptions = signal<ProjectOption[]>([]);
+  protected readonly linksLocked = computed(() => {
+    const w = this.item();
+    return !w || w.status === 'Complete' || w.status === 'Canceled' || !!w.initRunning;
+  });
+  protected readonly lockReason = computed(() =>
+    this.item()?.initRunning ? 'WorkItem Init is running; wait for it to finish.' : null,
+  );
 
   readonly id = input.required<string>();
   protected readonly item = signal<WorkItemDetail | null>(null);
@@ -158,10 +216,18 @@ export class WorkItemDetailComponent {
   async load(): Promise<void> {
     try {
       this.item.set(await this.api.workItem(this.id()));
+      if (!this.projectOptions().length) {
+        const projects = await this.api.list<Project>('/api/projects').catch(() => [] as Project[]);
+        this.projectOptions.set((projects ?? []).map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)));
+      }
       this.error.set(null);
     } catch (e) {
       this.error.set(errorMessage(e));
     }
+  }
+
+  protected async rerunInit(): Promise<void> {
+    await this.run(() => this.api.rerunInit(this.id()));
   }
 
   protected async markReady(): Promise<void> {
@@ -188,6 +254,43 @@ export class WorkItemDetailComponent {
     if (reference && reference.trim()) {
       await this.run(() => this.api.importWorkItem(this.id(), reference.trim()));
       this.dialogs.info('Import started. The Work Item updates when the import agent finishes.');
+    }
+  }
+
+  protected async release(feature: ReleasableFeature): Promise<void> {
+    if (await this.featureActions.release(feature)) await this.load();
+  }
+
+  protected addLink(projectId: string, writes: boolean): Promise<void> {
+    const id = this.id();
+    return this.changeLinks((confirm) => this.api.addWorkItemProject(id, projectId, writes, confirm));
+  }
+
+  protected setWrites(projectId: string, writes: boolean): Promise<void> {
+    const id = this.id();
+    return this.changeLinks((confirm) => this.api.setWorkItemProjectWrites(id, projectId, writes, confirm));
+  }
+
+  protected removeLink(projectId: string): Promise<void> {
+    const id = this.id();
+    return this.changeLinks((confirm) => this.api.removeWorkItemProject(id, projectId, confirm));
+  }
+
+  /**
+   * Saves a Project list change. A change that would create or cancel Features comes back as a warning; the operator
+   * confirms, and it is sent again with confirm (CL-009).
+   */
+  private async changeLinks(send: (confirm: boolean) => Promise<unknown>): Promise<void> {
+    try {
+      await send(false);
+      await this.load();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && e.warning) {
+        const ok = await this.dialogs.confirm(e.warning, { title: 'Change the Project list', confirmLabel: 'Change it', danger: true });
+        if (ok) await this.run(() => send(true));
+        return;
+      }
+      this.dialogs.error(errorMessage(e));
     }
   }
 

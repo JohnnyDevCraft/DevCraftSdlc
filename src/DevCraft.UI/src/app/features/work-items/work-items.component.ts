@@ -49,7 +49,12 @@ import { ImportFromUrlModalComponent } from './import-from-url-modal.component';
                 <td class="nowrap"><a class="accent" [routerLink]="['/work-items', w.id]">{{ w.titleId }}</a></td>
                 <td><a [routerLink]="['/work-items', w.id]">{{ w.name }}</a></td>
                 <td>{{ w.system }}</td>
-                <td><span class="badge" [class.green]="w.status === 'Complete'" [class.warn]="w.status === 'Blocked'">{{ w.status }}</span></td>
+                <td class="nowrap">
+                  <span class="badge" [class.green]="w.status === 'Complete'" [class.warn]="w.status === 'Blocked'">{{ w.status }}</span>
+                  @if (w.activeRunLabel) {
+                    <span class="badge green running" data-running role="status">{{ w.activeRunLabel }}</span>
+                  }
+                </td>
                 <td>{{ w.automationLevel }}</td>
                 <td class="right">{{ w.featureCount }}</td>
                 <td class="nowrap muted small">{{ w.dateCreated | date: 'mediumDate' }}</td>
@@ -76,7 +81,8 @@ export class WorkItemsComponent {
     void this.load();
     inject(EventsService)
       .messages.pipe(
-        filter((e) => e.kind === 'workitem' || e.kind === 'feature' || e.kind === 'run'),
+        // Agents start and end inside an automation pass, which ends with a tick event (CL-006).
+        filter((e) => e.kind === 'workitem' || e.kind === 'feature' || e.kind === 'run' || e.kind === 'tick'),
         debounceTime(300),
         takeUntilDestroyed(inject(DestroyRef)),
       )

@@ -41,7 +41,10 @@ public class WorkItem
     public string TitleId => string.IsNullOrWhiteSpace(ExternalId) ? DisplayNumber : ExternalId!;
 }
 
-/// <summary>A Project a Work Item reads or writes (SA-13).</summary>
+/// <summary>
+/// One entry of a Work Item's Project list (SA-13, CL-001): Writes, or Reference Only (<see cref="Writes"/> false) for a
+/// Project the work reads and reviews but does not change. No Feature is created for a Reference Only link (CL-003).
+/// </summary>
 public class WorkItemProject
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -50,6 +53,12 @@ public class WorkItemProject
     public Guid ProjectId { get; set; }
     public Project Project { get; set; } = null!;
     public bool Writes { get; set; }
+
+    /// <summary>Who added the link (CL-001).</summary>
+    public ProjectLinkSource AddedBy { get; set; } = ProjectLinkSource.Operator;
+
+    /// <summary>The WorkItem Init agent switched this link from Writes to Reference Only (CL-004).</summary>
+    public bool ChangedByAgent { get; set; }
 }
 
 public class Project
@@ -402,6 +411,19 @@ public class TrelloWatcher
     public bool AutoReady { get; set; }
 
     public DateTime DateCreated { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>
+/// A Trello card that could not be imported because no label matched a Project (CL-008). DevCraft comments on the card
+/// once; the row is deleted when the card imports.
+/// </summary>
+public class TrelloCardFailure
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid WatcherId { get; set; }
+    public string CardId { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public DateTime CommentedAt { get; set; } = DateTime.UtcNow;
 }
 
 public class SchemaInfo

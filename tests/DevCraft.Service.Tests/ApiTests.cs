@@ -208,7 +208,7 @@ public class ApiTests : IClassFixture<ServiceFactory>
     {
         var health = await _factory.CreateClient().GetFromJsonAsync<JsonObject>("/api/health");
 
-        Assert.Equal("2.0.0-beta.4", health!["version"]!.GetValue<string>());
+        Assert.Equal("2.0.0-beta.5", health!["version"]!.GetValue<string>());
     }
 
     [Fact]
@@ -227,13 +227,213 @@ public class ApiTests : IClassFixture<ServiceFactory>
     public async Task MarkReady_FromUnapproved_Succeeds()
     {
         var client = _factory.Authorized();
-        var created = await (await client.PostAsJsonAsync("/api/workitems", new { name = "Ready me" })).Content.ReadFromJsonAsync<JsonObject>();
+        var (_, projectId) = SeedFeature(FeatureStatus.Discovery);
+        var created = await (await client.PostAsJsonAsync("/api/workitems", new { name = "Ready me", projects = new[] { new { projectId, writes = true } } }))
+            .Content.ReadFromJsonAsync<JsonObject>();
 
         var response = await client.PostAsync($"/api/workitems/{created!["id"]}/ready", null);
         var again = await client.PostAsync($"/api/workitems/{created["id"]}/ready", null);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task MarkReady_WithoutProjects_IsRefused()
+    {
+        var client = _factory.Authorized();
+        var created = await (await client.PostAsJsonAsync("/api/workitems", new { name = "No projects" })).Content.ReadFromJsonAsync<JsonObject>();
+
+        var response = await client.PostAsync($"/api/workitems/{created!["id"]}/ready", null);
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>();
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("Link at least one Project before marking this Work Item Ready.", body!["error"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task WorkItemProjects_AddSwitchRemove_RoundTrip()
+    {
+        var client = _factory.Authorized();
+        var (_, api) = SeedFeature(FeatureStatus.Discovery);
+        var (_, web) = SeedFeature(FeatureStatus.Discovery);
+        var created = await (await client.PostAsJsonAsync("/api/workitems", new { name = "Links" })).Content.ReadFromJsonAsync<JsonObject>();
+        var id = created!["id"]!.GetValue<Guid>();
+
+        (await client.PostAsJsonAsync($"/api/workitems/{id}/projects", new { projectId = api, writes = true })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/workitems/{id}/projects", new { projectId = web, writes = true })).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync($"/api/workitems/{id}/projects/{web}", new { writes = false })).EnsureSuccessStatusCode();
+        (await client.DeleteAsync($"/api/workitems/{id}/projects/{api}")).EnsureSuccessStatusCode();
+        var detail = await client.GetFromJsonAsync<JsonObject>($"/api/workitems/{id}");
+
+        var link = Assert.Single(detail!["projects"]!.AsArray())!;
+        Assert.Equal(web, link["projectId"]!.GetValue<Guid>());
+        Assert.False(link["writes"]!.GetValue<bool>());
+        Assert.Equal("Operator", link["addedBy"]!.GetValue<string>());
+        Assert.False(link["changedByAgent"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task WorkItemProjects_UnknownProject_IsRefused()
+    {
+        var client = _factory.Authorized();
+        var created = await (await client.PostAsJsonAsync("/api/workitems", new { name = "Bad link" })).Content.ReadFromJsonAsync<JsonObject>();
+
+        var response = await client.PostAsJsonAsync($"/api/workitems/{created!["id"]}/projects", new { projectId = Guid.NewGuid(), writes = true });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task CreateWorkItem_WithProjects_ThenUpdateChangesThem()
+    {
+        var client = _factory.Authorized();
+        var (_, api) = SeedFeature(FeatureStatus.Discovery);
+        var (_, web) = SeedFeature(FeatureStatus.Discovery);
+
+        var created = await (await client.PostAsJsonAsync("/api/workitems", new { name = "Form", projects = new[] { new { projectId = api, writes = true } } }))
+            .Content.ReadFromJsonAsync<JsonObject>();
+        var id = created!["id"]!.GetValue<Guid>();
+        (await client.PutAsJsonAsync($"/api/workitems/{id}", new { name = "Form", projects = new[] { new { projectId = web, writes = false } } })).EnsureSuccessStatusCode();
+        var detail = await client.GetFromJsonAsync<JsonObject>($"/api/workitems/{id}");
+
+        var link = Assert.Single(detail!["projects"]!.AsArray())!;
+        Assert.Equal(web, link["projectId"]!.GetValue<Guid>());
+    }
+
+    [Fact]
+    public async Task CreateWorkItem_WithUnknownProject_IsRejectedAndNothingCreated()
+    {
+        var client = _factory.Authorized();
+        var before = _factory.WithDb(db => db.WorkItems.Count());
+
+        var response = await client.PostAsJsonAsync("/api/workitems", new { name = "Bad", projects = new[] { new { projectId = Guid.NewGuid(), writes = true } } });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(before, _factory.WithDb(db => db.WorkItems.Count()));
+    }
+
+    [Fact]
+    public async Task RerunInit_OnlyWhileWaiting()
+    {
+        var client = _factory.Authorized();
+        var id = _factory.WithDb(db =>
+        {
+            var item = new WorkItem { Name = "Waiting", Number = (db.WorkItems.Max(w => (int?)w.Number) ?? 0) + 1, Status = WorkItemStatus.Ready };
+            db.WorkItems.Add(item);
+            db.SaveChanges();
+            return item.Id;
+        });
+
+        var refused = await client.PostAsync($"/api/workitems/{id}/rerun-init", null);
+        _factory.WithDb(db =>
+        {
+            db.WorkItems.Single(w => w.Id == id).InitPlan = "{\"features\":[]}";
+            return db.SaveChanges();
+        });
+        var accepted = await client.PostAsync($"/api/workitems/{id}/rerun-init", null);
+        var detail = await client.GetFromJsonAsync<JsonObject>($"/api/workitems/{id}");
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.False(detail!["waitingForRepoGroup"]!.GetValue<bool>());
+        Assert.False(detail["initRunning"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task ReleaseCopy_NoCopyOrUnknownFeature_IsRefused()
+    {
+        var client = _factory.Authorized();
+        var (featureId, _) = SeedFeature(FeatureStatus.Discovery);
+
+        var noCopy = await client.PostAsync($"/api/features/{featureId}/release-copy", null);
+        var unknown = await client.PostAsync($"/api/features/{Guid.NewGuid()}/make-safe-release", null);
+        var body = await noCopy.Content.ReadFromJsonAsync<JsonObject>();
+
+        Assert.Equal(HttpStatusCode.Conflict, noCopy.StatusCode);
+        Assert.Equal("This Feature holds no working copy.", body!["error"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.Conflict, unknown.StatusCode);
+    }
+
+    [Fact]
+    public async Task ReleaseCopy_FeatureWithoutBranch_ClearsCopy()
+    {
+        var client = _factory.Authorized();
+        var (featureId, projectId) = SeedFeature(FeatureStatus.Implementation);
+        _factory.WithDb(db =>
+        {
+            var group = new RepoGroup { Name = "G" + Guid.NewGuid().ToString("N")[..6], Path = Path.Combine(_factory.Root, "copies") };
+            var repo = new Repo { ProjectId = projectId, RepoGroup = group, FolderName = "p" };
+            db.Repos.Add(repo);
+            db.SaveChanges();
+            db.Features.Single(f => f.Id == featureId).RepoId = repo.Id;
+            return db.SaveChanges();
+        });
+
+        var response = await client.PostAsync($"/api/features/{featureId}/release-copy", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(_factory.WithDb(db => db.Features.Single(f => f.Id == featureId).RepoId));
+    }
+
+    [Fact]
+    public async Task WorkItemList_ReportsActiveInitRun()
+    {
+        var client = _factory.Authorized();
+        var id = _factory.WithDb(db =>
+        {
+            var item = new WorkItem { Name = "Running init", Number = (db.WorkItems.Max(w => (int?)w.Number) ?? 0) + 1, Status = WorkItemStatus.Ready };
+            db.WorkItems.Add(item);
+            db.AgentRuns.Add(new AgentRun { Kind = AgentRunKind.WorkInit, WorkItem = item });
+            db.SaveChanges();
+            return item.Id;
+        });
+
+        var list = await client.GetFromJsonAsync<JsonArray>("/api/workitems");
+        var detail = await client.GetFromJsonAsync<JsonObject>($"/api/workitems/{id}");
+
+        var row = list!.Single(i => i!["id"]!.GetValue<Guid>() == id)!;
+        Assert.Equal(1, row["activeRunCount"]!.GetValue<int>());
+        Assert.Equal("WorkItem Init running", row["activeRunLabel"]!.GetValue<string>());
+        Assert.Equal("WorkInit", detail!["activeRuns"]![0]!["kind"]!.GetValue<string>());
+        Assert.True(detail["initRunning"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task WorkItemDetail_ReportsFeatureRunsAndCountsThem()
+    {
+        var client = _factory.Authorized();
+        var (first, _) = SeedFeature(FeatureStatus.Research);
+        var workItemId = _factory.WithDb(db =>
+        {
+            var feature = db.Features.Single(f => f.Id == first);
+            var second = new Feature { Name = "Second", Status = FeatureStatus.Research, ProjectId = feature.ProjectId, WorkItemId = feature.WorkItemId };
+            db.Features.Add(second);
+            db.AgentRuns.Add(new AgentRun { Kind = AgentRunKind.StepAgent, FeatureId = first });
+            db.AgentRuns.Add(new AgentRun { Kind = AgentRunKind.StepAgent, Feature = second });
+            db.AgentRuns.Add(new AgentRun { Kind = AgentRunKind.StepAgent, FeatureId = first, EndedAt = DateTime.UtcNow });
+            db.SaveChanges();
+            return feature.WorkItemId;
+        });
+
+        var detail = await client.GetFromJsonAsync<JsonObject>($"/api/workitems/{workItemId}");
+
+        Assert.Equal("2 Feature agents running", detail!["activeRunLabel"]!.GetValue<string>());
+        Assert.All(detail["features"]!.AsArray(), f => Assert.True(f!["running"]!.GetValue<bool>()));
+        Assert.Equal(2, detail["activeRuns"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public async Task WorkItemDetail_NoRuns_HasNoLabel()
+    {
+        var client = _factory.Authorized();
+        var created = await (await client.PostAsJsonAsync("/api/workitems", new { name = "Idle" })).Content.ReadFromJsonAsync<JsonObject>();
+
+        var detail = await client.GetFromJsonAsync<JsonObject>($"/api/workitems/{created!["id"]}");
+
+        Assert.Null(detail!["activeRunLabel"]);
+        Assert.Empty(detail["activeRuns"]!.AsArray());
+        Assert.Empty(detail["waitReasons"]!.AsArray());
     }
 
     [Fact]

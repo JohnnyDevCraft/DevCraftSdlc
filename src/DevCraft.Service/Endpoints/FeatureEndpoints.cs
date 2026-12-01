@@ -170,7 +170,34 @@ public static class FeatureEndpoints
             return ApiResults.From(result);
         });
 
+        // Frees the Feature's working copy (AFC-10b); refused when work could be stranded.
+        features.MapPost("/{id:guid}/release-copy", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        {
+            var result = await coordinator.WithEngineAsync(
+                (_, db) => new WorkingCopyRelease(db, git, options.BaseBranch, SystemClock.Instance).ReleaseCopy(id), CancellationToken.None);
+            return Released(id, result, coordinator, events);
+        });
+
+        // Commits, pushes and switches the copy to the base branch, then frees it (AFC-10c).
+        features.MapPost("/{id:guid}/make-safe-release", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        {
+            var result = await coordinator.WithEngineAsync(
+                (_, db) => new WorkingCopyRelease(db, git, options.BaseBranch, SystemClock.Instance).MakeSafeAndRelease(id), CancellationToken.None);
+            return Released(id, result, coordinator, events);
+        });
+
         features.MapPost("/{id:guid}/images", UploadImage).DisableAntiforgery();
+    }
+
+    private static IResult Released(Guid id, WorkflowResult result, TickCoordinator coordinator, EventHub events)
+    {
+        if (result.Ok)
+        {
+            events.Publish("feature", id);
+            coordinator.Trigger();
+        }
+
+        return ApiResults.From(result);
     }
 
     private static async Task<IResult> Board(IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, bool? includeClosed)

@@ -300,7 +300,14 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
                 <td [class.warn-text]="w.autoReady">{{ w.autoReady ? 'Yes' : 'No' }}</td>
                 <td class="nowrap muted small">{{ w.lastRun ? (w.lastRun | date: 'medium') : 'Never' }}</td>
                 <td class="right">{{ w.lastImported }} / {{ w.totalImported }}</td>
-                <td class="error-text small">{{ w.lastError }}</td>
+                <td class="error-text small">
+                  {{ w.lastError }}
+                  @if (w.failedCards) {
+                    <span class="warn-text" data-failed-cards>
+                      {{ w.failedCards }} {{ w.failedCards === 1 ? 'card needs' : 'cards need' }} a label named after a Project.
+                    </span>
+                  }
+                </td>
                 <td class="right">
                   <button type="button" class="btn danger-ghost small" (click)="removeWatcher(w)" [disabled]="removing() === w.id">Remove</button>
                 </td>

@@ -207,6 +207,14 @@ export class ApiService {
     return this.post(`/api/features/${id}/cancel`);
   }
 
+  releaseCopy(id: string): Promise<unknown> {
+    return this.post(`/api/features/${id}/release-copy`);
+  }
+
+  makeSafeRelease(id: string): Promise<unknown> {
+    return this.post(`/api/features/${id}/make-safe-release`);
+  }
+
   exportFeature(id: string): Promise<string> {
     return this.request<string>('GET', `/api/features/${id}/export`, undefined, 'text');
   }
@@ -233,6 +241,22 @@ export class ApiService {
 
   updateWorkItem(id: string, body: WorkItemRequest): Promise<WorkItemSummary> {
     return this.put(`/api/workitems/${id}`, body);
+  }
+
+  addWorkItemProject(id: string, projectId: string, writes: boolean, confirm = false): Promise<unknown> {
+    return this.post(`/api/workitems/${id}/projects`, { projectId, writes, confirm });
+  }
+
+  setWorkItemProjectWrites(id: string, projectId: string, writes: boolean, confirm = false): Promise<unknown> {
+    return this.put(`/api/workitems/${id}/projects/${projectId}`, { writes, confirm });
+  }
+
+  removeWorkItemProject(id: string, projectId: string, confirm = false): Promise<unknown> {
+    return this.delete(`/api/workitems/${id}/projects/${projectId}${confirm ? '?confirm=true' : ''}`);
+  }
+
+  rerunInit(id: string): Promise<unknown> {
+    return this.post(`/api/workitems/${id}/rerun-init`);
   }
 
   markReady(id: string): Promise<unknown> {

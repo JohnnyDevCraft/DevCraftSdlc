@@ -75,6 +75,7 @@ export class FeatureCardComponent {
     complete: 'Complete',
     return: 'Return to Implementation',
     cancel: 'Cancel',
+    release: 'Release working copy',
   };
 
   protected buttonClass(a: FeatureAction): string {

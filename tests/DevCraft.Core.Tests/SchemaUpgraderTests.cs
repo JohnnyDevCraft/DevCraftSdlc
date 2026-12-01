@@ -41,8 +41,8 @@ public class SchemaUpgraderTests
 
         DatabaseInitializer.Initialize(context);
 
-        Assert.Equal(4, DatabaseInitializer.CurrentSchemaVersion);
-        Assert.Equal(4, context.SchemaInfo.Single().Version);
+        Assert.Equal(5, DatabaseInitializer.CurrentSchemaVersion);
+        Assert.Equal(5, context.SchemaInfo.Single().Version);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public class SchemaUpgraderTests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(4, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             Assert.Equal("notes/a.md", context.FeatureDocs.Single().FileName);
         }
     }
@@ -129,5 +129,139 @@ public class SchemaUpgraderTests
     public void FileType_IncludesWorkItemDossier()
     {
         Assert.True(Enum.IsDefined(FileType.WorkItemDossier));
+    }
+
+    private static Guid SeedHeldCopy(DevCraftDbContext context, AutomationLevel automation, string? branch = null, bool withRun = false)
+    {
+        var group = new RepoGroup { Name = "repos", Path = "/repos" };
+        var (project, _, feature) = Seed.Feature(context, FeatureStatus.Implementation, automation);
+        var repo = new Repo { Project = project, RepoGroup = group, FolderName = "p" };
+        context.Repos.Add(repo);
+        feature.Repo = repo;
+        feature.Branch = branch;
+        if (withRun)
+        {
+            context.AgentRuns.Add(new AgentRun { Kind = AgentRunKind.StepAgent, FeatureId = feature.Id, EndedAt = DateTime.UtcNow });
+        }
+
+        context.SchemaInfo.Add(new SchemaInfo { Id = 1, Version = 4 });
+        context.SaveChanges();
+        return feature.Id;
+    }
+
+    [Fact]
+    public void UpgradeFrom4_ReleasesCopyFromIdleFeature()
+    {
+        using var directory = new TestDirectory();
+        Guid id;
+        using (var context = directory.CreateContext())
+        {
+            id = SeedHeldCopy(context, AutomationLevel.None);
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            DatabaseInitializer.Initialize(context);
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            Assert.Null(context.Features.Single(f => f.Id == id).RepoId);
+        }
+    }
+
+    [Theory]
+    [InlineData(AutomationLevel.None, "feature/x", false)]
+    [InlineData(AutomationLevel.None, null, true)]
+    [InlineData(AutomationLevel.Full, null, false)]
+    public void UpgradeFrom4_KeepsCopyOnFeatureWithBranchRunOrAutomation(AutomationLevel automation, string? branch, bool withRun)
+    {
+        using var directory = new TestDirectory();
+        Guid id;
+        using (var context = directory.CreateContext())
+        {
+            id = SeedHeldCopy(context, automation, branch, withRun);
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            DatabaseInitializer.Initialize(context);
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            Assert.NotNull(context.Features.Single(f => f.Id == id).RepoId);
+        }
+    }
+
+    [Fact]
+    public void UpgradeFrom4_AddsAddedByAndChangedByAgent()
+    {
+        using var directory = new TestDirectory();
+        using (var context = directory.CreateContext())
+        {
+            context.Database.ExecuteSqlRaw("ALTER TABLE \"WorkItemProjects\" DROP COLUMN \"AddedBy\"");
+            context.Database.ExecuteSqlRaw("ALTER TABLE \"WorkItemProjects\" DROP COLUMN \"ChangedByAgent\"");
+            context.Database.ExecuteSqlRaw("DROP TABLE \"TrelloCardFailures\"");
+            context.SchemaInfo.Add(new SchemaInfo { Id = 1, Version = 4 });
+            context.SaveChanges();
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            DatabaseInitializer.Initialize(context);
+            Seed.Feature(context);
+            context.TrelloCardFailures.Add(new TrelloCardFailure { WatcherId = Guid.NewGuid(), CardId = "c1", Reason = "No label" });
+            context.SaveChanges();
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            var link = context.WorkItemProjects.Single();
+            Assert.Equal(ProjectLinkSource.Operator, link.AddedBy);
+            Assert.False(link.ChangedByAgent);
+            Assert.Equal("c1", context.TrelloCardFailures.Single().CardId);
+        }
+    }
+
+    [Fact]
+    public void UpgradeFrom4_MovesPlanProjectsIntoWorkItemProjects()
+    {
+        using var directory = new TestDirectory();
+        Guid itemId, api, web;
+        using (var context = directory.CreateContext())
+        {
+            var apiProject = new Project { Name = "Api", RemoteRepoUrl = "https://example.test/api" };
+            var webProject = new Project { Name = "Web", RemoteRepoUrl = "https://example.test/web" };
+            context.Projects.AddRange(apiProject, webProject);
+            context.SaveChanges();
+            (api, web) = (apiProject.Id, webProject.Id);
+            var item = new WorkItem { Name = "Waiting", Number = 1, Status = WorkItemStatus.Ready };
+            item.Projects.Add(new WorkItemProject { ProjectId = web, Writes = false });
+            item.InitPlan = "{\"projects\":[{\"projectId\":\"" + api + "\",\"writes\":true},{\"projectId\":\"" + web + "\",\"writes\":false}],"
+                            + "\"features\":[{\"projectId\":\"" + api + "\",\"name\":\"Login API\",\"description\":null,\"spec\":null}]}";
+            context.WorkItems.Add(item);
+            context.SchemaInfo.Add(new SchemaInfo { Id = 1, Version = 4 });
+            context.SaveChanges();
+            itemId = item.Id;
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            DatabaseInitializer.Initialize(context);
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            var links = context.WorkItemProjects.Where(p => p.WorkItemId == itemId).ToList();
+            Assert.Equal(2, links.Count);
+            var apiLink = links.Single(l => l.ProjectId == api);
+            Assert.True(apiLink.Writes);
+            Assert.Equal(ProjectLinkSource.Agent, apiLink.AddedBy);
+            Assert.Equal(ProjectLinkSource.Operator, links.Single(l => l.ProjectId == web).AddedBy);
+            var plan = context.WorkItems.Single(w => w.Id == itemId).InitPlan!;
+            Assert.DoesNotContain("\"projects\"", plan);
+            Assert.Contains("Login API", plan);
+        }
     }
 }
