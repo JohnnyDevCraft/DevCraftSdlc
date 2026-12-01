@@ -22,9 +22,14 @@ public sealed class WorkingCopyAllocator(DevCraftDbContext db, IGitInspector git
             return home;
         }
 
-        return path.StartsWith("~/", StringComparison.Ordinal) || path.StartsWith("~\\", StringComparison.Ordinal)
-            ? Path.Combine(home, path[2..])
-            : path;
+        if (!path.StartsWith("~/", StringComparison.Ordinal) && !path.StartsWith("~\\", StringComparison.Ordinal))
+        {
+            return path;
+        }
+
+        // On Windows a typed "~/Source/repos" must become C:\Users\me\Source\repos, not a mix of separators.
+        var rest = Path.DirectorySeparatorChar == '\\' ? path[2..].Replace('/', '\\') : path[2..];
+        return Path.Combine(home, rest);
     }
 
     public void Allocate(TickReport report)

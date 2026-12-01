@@ -183,5 +183,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          # GitHub never marks a pre-release as Latest, so the repository page and /releases/latest kept pointing at
+          # an old Version 1 alpha. Every tagged release, beta included, is published as a full release and Latest.
+          prerelease: false
+          make_latest: "true"
           files: release-assets/*
