@@ -1,0 +1,274 @@
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { ConnectionService } from './connection.service';
+import {
+  AgentListEntry,
+  AgentRequest,
+  AgentSystem,
+  AppConfig,
+  BoardResponse,
+  FeatureCard,
+  FeatureDetail,
+  FeatureDoc,
+  FileType,
+  ImageUploadResult,
+  LibraryKind,
+  ProjectLinks,
+  WorkItemDetail,
+  WorkItemRequest,
+  WorkItemSummary,
+} from './models';
+
+/** An API failure. A 409 rule violation carries `error` or `warning` from the service. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly error: string | null,
+    readonly warning: string | null,
+  ) {
+    super(warning ?? error ?? `Request failed (${status}).`);
+    this.name = 'ApiError';
+  }
+}
+
+export function errorMessage(e: unknown): string {
+  if (e instanceof ApiError) {
+    return e.message;
+  }
+  if (e instanceof Error) {
+    return e.message;
+  }
+  return String(e);
+}
+
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+@Injectable({ providedIn: 'root' })
+export class ApiService {
+  private readonly http = inject(HttpClient);
+  private readonly connection = inject(ConnectionService);
+
+  // ---- generic -------------------------------------------------------------------------------------------------
+
+  async request<T>(method: Method, path: string, body?: unknown, responseType: 'json' | 'text' = 'json'): Promise<T> {
+    const { baseUrl, token } = await this.connection.get();
+    let headers = new HttpHeaders();
+    if (token && path !== '/api/health') {
+      headers = headers.set('Authorization', `Bearer ${token}`);
+    }
+    try {
+      return (await firstValueFrom(
+        this.http.request(method, `${baseUrl}${path}`, { body, headers, responseType: responseType as 'json' }),
+      )) as T;
+    } catch (e) {
+      throw toApiError(e);
+    }
+  }
+
+  get<T>(path: string): Promise<T> {
+    return this.request<T>('GET', path);
+  }
+
+  post<T>(path: string, body: unknown = {}): Promise<T> {
+    return this.request<T>('POST', path, body);
+  }
+
+  put<T>(path: string, body: unknown): Promise<T> {
+    return this.request<T>('PUT', path, body);
+  }
+
+  delete<T>(path: string): Promise<T> {
+    return this.request<T>('DELETE', path);
+  }
+
+  list<T>(path: string): Promise<T[]> {
+    return this.get<T[]>(path);
+  }
+
+  create<T>(path: string, body: unknown): Promise<T> {
+    return this.post<T>(path, body);
+  }
+
+  update<T>(path: string, id: string, body: unknown): Promise<T> {
+    return this.put<T>(`${path}/${id}`, body);
+  }
+
+  remove(path: string, id: string): Promise<unknown> {
+    return this.delete(`${path}/${id}`);
+  }
+
+  // ---- service ---------------------------------------------------------------------------------------------------
+
+  health(): Promise<{ status: string; version: string | null; dataFolder: string; appConfig: string }> {
+    return this.get('/api/health');
+  }
+
+  settings(): Promise<AppConfig> {
+    return this.get('/api/settings');
+  }
+
+  saveSettings(config: AppConfig): Promise<{ ok: boolean; restartRequired: boolean }> {
+    return this.put('/api/settings', config);
+  }
+
+  tick(): Promise<unknown> {
+    return this.post('/api/loop/tick');
+  }
+
+  // ---- board & features ------------------------------------------------------------------------------------------
+
+  board(includeClosed: boolean): Promise<BoardResponse> {
+    return this.get(includeClosed ? '/api/board?includeClosed=true' : '/api/board');
+  }
+
+  features(filter: { workItemId?: string; projectId?: string } = {}): Promise<FeatureCard[]> {
+    const query = new URLSearchParams();
+    if (filter.workItemId) query.set('workItemId', filter.workItemId);
+    if (filter.projectId) query.set('projectId', filter.projectId);
+    const qs = query.toString();
+    return this.get(`/api/features${qs ? `?${qs}` : ''}`);
+  }
+
+  feature(id: string): Promise<FeatureDetail> {
+    return this.get(`/api/features/${id}`);
+  }
+
+  saveDoc(featureId: string, type: FileType, contents: string): Promise<FeatureDoc> {
+    return this.put(`/api/features/${featureId}/docs/${type}`, { contents });
+  }
+
+  addLog(featureId: string, comment: string): Promise<unknown> {
+    return this.post(`/api/features/${featureId}/log`, { comment });
+  }
+
+  runFeature(id: string): Promise<unknown> {
+    return this.post(`/api/features/${id}/run`);
+  }
+
+  unblockFeature(id: string, comment: string | null): Promise<unknown> {
+    return this.post(`/api/features/${id}/unblock`, { comment });
+  }
+
+  returnFeature(id: string, comment: string): Promise<unknown> {
+    return this.post(`/api/features/${id}/return`, { comment });
+  }
+
+  completeFeature(id: string, confirmed: boolean): Promise<unknown> {
+    return this.post(`/api/features/${id}/complete`, { confirmed });
+  }
+
+  cancelFeature(id: string): Promise<unknown> {
+    return this.post(`/api/features/${id}/cancel`);
+  }
+
+  exportFeature(id: string): Promise<string> {
+    return this.request<string>('GET', `/api/features/${id}/export`, undefined, 'text');
+  }
+
+  uploadImage(featureId: string, file: File): Promise<ImageUploadResult> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.post(`/api/features/${featureId}/images`, form);
+  }
+
+  // ---- work items ------------------------------------------------------------------------------------------------
+
+  workItems(): Promise<WorkItemSummary[]> {
+    return this.get('/api/workitems');
+  }
+
+  workItem(id: string): Promise<WorkItemDetail> {
+    return this.get(`/api/workitems/${id}`);
+  }
+
+  createWorkItem(body: WorkItemRequest): Promise<WorkItemSummary> {
+    return this.post('/api/workitems', body);
+  }
+
+  updateWorkItem(id: string, body: WorkItemRequest): Promise<WorkItemSummary> {
+    return this.put(`/api/workitems/${id}`, body);
+  }
+
+  markReady(id: string): Promise<unknown> {
+    return this.post(`/api/workitems/${id}/ready`);
+  }
+
+  cancelWorkItem(id: string): Promise<unknown> {
+    return this.post(`/api/workitems/${id}/cancel`);
+  }
+
+  importWorkItem(id: string, reference: string): Promise<unknown> {
+    return this.post(`/api/workitems/${id}/import`, { reference });
+  }
+
+  // ---- catalog ---------------------------------------------------------------------------------------------------
+
+  projectLinks(id: string): Promise<ProjectLinks> {
+    return this.get(`/api/projects/${id}/links`);
+  }
+
+  saveProjectLinks(id: string, links: ProjectLinks): Promise<unknown> {
+    return this.put(`/api/projects/${id}/links`, links);
+  }
+
+  libraryPath(kind: LibraryKind): string {
+    return `/api/library/${kind}`;
+  }
+
+  agentSystems(): Promise<AgentSystem[]> {
+    return this.get('/api/agent-systems');
+  }
+
+  saveAgentSystem(system: AgentSystem): Promise<unknown> {
+    return this.put(`/api/agent-systems/${system.id}`, system);
+  }
+
+  scanAgentSystems(): Promise<unknown> {
+    return this.post('/api/agent-systems/scan');
+  }
+
+  addModel(systemId: string, name: string, value: string): Promise<{ id: string }> {
+    return this.post(`/api/agent-systems/${systemId}/models`, { name: name || null, value });
+  }
+
+  addLevel(systemId: string, name: string, value: string): Promise<{ id: string }> {
+    return this.post(`/api/agent-systems/${systemId}/levels`, { name: name || null, value });
+  }
+
+  agents(kind: 'agents' | 'review-agents'): Promise<AgentListEntry[]> {
+    return this.get(`/api/${kind}`);
+  }
+
+  saveAgent(kind: 'agents' | 'review-agents', id: string | null, body: AgentRequest): Promise<{ id: string }> {
+    return id ? this.put(`/api/${kind}/${id}`, body) : this.post(`/api/${kind}`, body);
+  }
+
+  deleteAgent(kind: 'agents' | 'review-agents', id: string): Promise<unknown> {
+    return this.delete(`/api/${kind}/${id}`);
+  }
+}
+
+function toApiError(e: unknown): unknown {
+  if (e instanceof HttpErrorResponse) {
+    let body: unknown = e.error;
+    if (typeof body === 'string') {
+      try {
+        body = JSON.parse(body);
+      } catch {
+        // plain text body
+      }
+    }
+    const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+    const error = typeof record['error'] === 'string' ? (record['error'] as string) : null;
+    const warning = typeof record['warning'] === 'string' ? (record['warning'] as string) : null;
+    if (e.status === 0) {
+      return new ApiError(0, 'Cannot reach the Local DevCraft API. Is the service running?', null);
+    }
+    if (e.status === 401) {
+      return new ApiError(401, error ?? 'The API token was rejected. Check the token in Settings.', null);
+    }
+    return new ApiError(e.status, error ?? (warning ? null : e.message), warning);
+  }
+  return e;
+}

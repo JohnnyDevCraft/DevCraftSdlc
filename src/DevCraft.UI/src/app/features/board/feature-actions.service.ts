@@ -1,0 +1,90 @@
+import { Injectable, inject } from '@angular/core';
+import { ApiError, ApiService, errorMessage } from '../../core/api.service';
+import { DialogService } from '../../core/dialog.service';
+import { FeatureCard } from '../../core/models';
+
+export type FeatureAction = 'run' | 'unblock' | 'complete' | 'return' | 'cancel';
+
+/** Which operator actions a card offers (UI-9 to UI-17). */
+export function availableActions(card: FeatureCard): FeatureAction[] {
+  const actions: FeatureAction[] = [];
+  const open = card.status !== 'Complete' && card.status !== 'Canceled';
+  if (card.waitingForOperator && !card.isActive && open) actions.push('run');
+  if (card.status === 'Blocked') actions.push('unblock');
+  if (card.status === 'Approval') actions.push('complete', 'return');
+  if (open) actions.push('cancel');
+  return actions;
+}
+
+/** The dialog flows behind each card action. Resolves true when the action went through. */
+@Injectable({ providedIn: 'root' })
+export class FeatureActionsService {
+  private readonly api = inject(ApiService);
+  private readonly dialogs = inject(DialogService);
+
+  async perform(action: FeatureAction, card: FeatureCard): Promise<boolean> {
+    try {
+      switch (action) {
+        case 'run':
+          await this.api.runFeature(card.id);
+          this.dialogs.info(`Run requested for ${card.name}.`);
+          return true;
+        case 'unblock': {
+          const comment = await this.dialogs.prompt(`Unblock "${card.name}". Add an optional comment for the agent.`, {
+            title: 'Unblock',
+            confirmLabel: 'Unblock',
+            placeholder: 'What changed? (optional)',
+          });
+          if (comment === null) return false;
+          await this.api.unblockFeature(card.id, comment.trim() || null);
+          return true;
+        }
+        case 'return': {
+          const comment = await this.dialogs.prompt(`Return "${card.name}" to Implementation. Tell the agent what to change.`, {
+            title: 'Return to Implementation',
+            confirmLabel: 'Return',
+            required: true,
+            placeholder: 'What needs to change',
+          });
+          if (comment === null || !comment.trim()) return false;
+          await this.api.returnFeature(card.id, comment.trim());
+          return true;
+        }
+        case 'complete':
+          return await this.complete(card);
+        case 'cancel': {
+          const ok = await this.dialogs.confirm(`Cancel "${card.name}"? Any running agent is stopped.`, {
+            title: 'Cancel Feature',
+            confirmLabel: 'Cancel Feature',
+            danger: true,
+          });
+          if (!ok) return false;
+          await this.api.cancelFeature(card.id);
+          return true;
+        }
+      }
+    } catch (e) {
+      this.dialogs.error(errorMessage(e));
+      return false;
+    }
+  }
+
+  private async complete(card: FeatureCard): Promise<boolean> {
+    try {
+      await this.api.completeFeature(card.id, false);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && e.warning) {
+        const ok = await this.dialogs.confirm(`${e.warning}\n\nComplete "${card.name}" anyway?`, {
+          title: 'Pull request not merged',
+          confirmLabel: 'Complete anyway',
+          danger: true,
+        });
+        if (!ok) return false;
+        await this.api.completeFeature(card.id, true);
+        return true;
+      }
+      throw e;
+    }
+  }
+}
