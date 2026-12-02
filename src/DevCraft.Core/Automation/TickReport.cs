@@ -10,6 +10,12 @@ public sealed class TickReport
     public List<string> DirtyCopies { get; } = [];
     public List<string> OffBaseBranch { get; } = [];
     public List<string> ResetCopies { get; } = [];
+
+    /// <summary>Copies that could not be recycled; they stay quarantined. Not errors: they do not raise the log level (D8).</summary>
+    public List<CleanupFailure> CleanupFailures { get; } = [];
+
+    /// <summary>Copies that were Failed and are now verified back on their base branch.</summary>
+    public List<string> RecoveredCopies { get; } = [];
     public List<Guid> WaitingForRepoGroup { get; } = [];
     public List<Guid> NoAgent { get; } = [];
     public List<Guid> WaitingForSlot { get; } = [];
@@ -36,6 +42,11 @@ public sealed class TickReport
         if (WaitingForSlot.Count > 0)
         {
             parts.Add($"waiting for a slot {WaitingForSlot.Count}");
+        }
+
+        if (CleanupFailures.Count > 0)
+        {
+            parts.Add($"copies failing cleanup {CleanupFailures.Count}");
         }
 
         var text = "Automation pass: " + string.Join(", ", parts) + ".";

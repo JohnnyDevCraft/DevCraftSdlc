@@ -826,6 +826,71 @@ public class AutomationEngineTests
         Assert.False(failure.AuthRequired);
         Assert.Equal("WorkInit failed: No such work item.", h.Context.WorkItems.Single(w => w.Id == item.Id).LastError);
     }
+
+    private (Feature Done, Feature Waiting, Repo Repo) CompletedCopyWithWaitingWork(Harness h)
+    {
+        var done = h.AddFeature(FeatureStatus.Approval, AutomationLevel.None);
+        done.Branch = "john/feature/done";
+        h.Context.SaveChanges();
+        var repo = h.Context.Repos.Single(r => r.Id == done.RepoId);
+        h.Git.Branches[WorkingCopyAllocator.PathOf(repo)] = "john/feature/done";
+        var waitingItem = new WorkItem { Name = "Waiting", Number = 90, Status = WorkItemStatus.InProgress, AutomationLevel = AutomationLevel.Full };
+        waitingItem.Projects.Add(new WorkItemProject { ProjectId = done.ProjectId, Writes = true });
+        var waiting = new Feature { Name = "Waiting", Status = FeatureStatus.Discovery, ProjectId = done.ProjectId, WorkItem = waitingItem };
+        h.Context.Features.Add(waiting);
+        h.Context.SaveChanges();
+        new FeatureWorkflow(h.Context, h.Clock).CompleteFromApproval(done.Id, pullRequestMerged: true, confirmed: false);
+        return (done, waiting, repo);
+    }
+
+    [Fact]
+    public async Task Tick_CompletedFeature_RecyclesCopy_ThenAllocatesIt()
+    {
+        using var h = new Harness();
+        var (_, waiting, repo) = CompletedCopyWithWaitingWork(h);
+
+        await h.Engine().TickAsync();
+
+        Assert.Equal(RepoCleanupStatus.None, h.Context.Repos.Single(r => r.Id == repo.Id).CleanupStatus);
+        Assert.Equal(repo.Id, h.Context.Features.Single(f => f.Id == waiting.Id).RepoId);
+    }
+
+    [Fact]
+    public async Task Tick_FailedPull_CopyNotAllocated_NextTickEither()
+    {
+        using var h = new Harness();
+        var (_, waiting, repo) = CompletedCopyWithWaitingWork(h);
+        h.Git.ResetOutcomes[WorkingCopyAllocator.PathOf(repo)] = GitSyncOutcome.PullFailed;
+
+        var first = await h.Engine().TickAsync();
+        h.Clock.Advance(TimeSpan.FromMinutes(1));
+        var second = await h.Engine().TickAsync();
+
+        Assert.Equal(RepoCleanupStatus.Failed, h.Context.Repos.Single(r => r.Id == repo.Id).CleanupStatus);
+        Assert.Null(h.Context.Features.Single(f => f.Id == waiting.Id).RepoId);
+        Assert.Contains(second.WaitReasons[waiting.WorkItemId], b => b.Reason == CopyBlockReason.CleanupFailed);
+        Assert.Single(first.CleanupFailures);
+        Assert.Single(h.Log.Entries, e => e.Message.Contains("could not return", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Tick_SharedCopy_StaysReserved()
+    {
+        using var h = new Harness();
+        var first = h.AddFeature(FeatureStatus.Approval, AutomationLevel.None);
+        first.Branch = "john/feature/shared";
+        var sibling = new Feature { Name = "Sibling", Status = FeatureStatus.Approval, ProjectId = first.ProjectId, WorkItemId = first.WorkItemId, RepoId = first.RepoId };
+        h.Context.Features.Add(sibling);
+        h.Context.SaveChanges();
+        h.Git.Branches[WorkingCopyAllocator.PathOf(h.Context.Repos.Single())] = "john/feature/shared";
+        new FeatureWorkflow(h.Context, h.Clock).CompleteFromApproval(first.Id, true, false);
+
+        await h.Engine().TickAsync();
+
+        Assert.Empty(h.Git.Resets);
+        Assert.Equal(RepoCleanupStatus.None, h.Context.Repos.Single().CleanupStatus);
+        Assert.Equal(first.RepoId, h.Context.Features.Single(f => f.Id == sibling.Id).RepoId);
+    }
 }
 
 public class WorkingCopyAllocatorTests

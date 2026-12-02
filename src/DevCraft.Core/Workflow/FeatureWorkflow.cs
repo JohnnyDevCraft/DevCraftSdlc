@@ -126,6 +126,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : "Completed with an unmerged pull request.", LogAuthor.Operator);
         SetStatus(feature, FeatureStatus.Complete);
         feature.CompleteDate = clock.UtcNow;
+        MarkCopyForCleanup(feature);
         Save(feature);
         return WorkflowResult.Success;
     }
@@ -195,6 +196,28 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         };
         db.FeatureLogs.Add(log);
         return log;
+    }
+
+    /// <summary>
+    /// Marks the completing Feature's copy for recycling (D5), unless another open Feature still uses that copy: the last
+    /// one to complete marks it (D15). Saved with the status change.
+    /// </summary>
+    private void MarkCopyForCleanup(Feature feature)
+    {
+        if (feature.RepoId is not Guid repoId)
+        {
+            return;
+        }
+
+        var shared = db.Features.Any(f => f.Id != feature.Id && f.RepoId == repoId
+                                          && f.Status != FeatureStatus.Complete && f.Status != FeatureStatus.Canceled);
+        if (shared)
+        {
+            return;
+        }
+
+        var repo = db.Repos.Single(r => r.Id == repoId);
+        Automation.RepoCleanup.MarkPending(repo, feature.Id, clock.UtcNow);
     }
 
     private void SetStatus(Feature feature, FeatureStatus status)

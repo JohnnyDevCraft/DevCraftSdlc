@@ -46,12 +46,27 @@ public sealed class AutomationEngine(
     {
         var report = new TickReport { At = clock.UtcNow };
         Housekeeping(startup);
-        new RepoAvailability(db, git, options.BaseBranch).ResetReleasedCopies(report);
+        new RepoAvailability(db, git, options.BaseBranch, clock).ResetReleasedCopies(report);
+        LogCleanupChanges(report);
         AssignInitPlans(report);
         new WorkingCopyAllocator(db, git, options.BaseBranch).Allocate(report);
         await CreatePendingPullRequestsAsync(report, cancellationToken);
         StartEligibleRuns(report);
         return report;
+    }
+
+    /// <summary>Writes cleanup state changes to the service log once, not on every tick (D8).</summary>
+    private void LogCleanupChanges(TickReport report)
+    {
+        foreach (var failure in report.CleanupFailures.Where(f => f.Changed))
+        {
+            _log.Log(LogLevel.Warning, "Automation", "cleanup", $"Working copy {failure.Path} could not return to its base branch and is held back: {failure.Reason}");
+        }
+
+        foreach (var path in report.RecoveredCopies)
+        {
+            _log.Log(LogLevel.Information, "Automation", "cleanup", $"Working copy {path} is back on its base branch and available again.");
+        }
     }
 
     /// <summary>Starts an import run for a tracker Work Item (WI-7, CL-027). Counts against the agent limit.</summary>
