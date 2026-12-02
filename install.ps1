@@ -266,17 +266,26 @@ function Select-ReleaseTag($Releases) {
     return $selected
 }
 
+# Calls the GitHub API. A GITHUB_TOKEN, when set (as in CI), is sent so the request gets the authenticated rate limit.
+function Invoke-GitHubApi($Uri) {
+    if ($env:GITHUB_TOKEN) {
+        return Invoke-RestMethod $Uri -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN" }
+    }
+
+    return Invoke-RestMethod $Uri
+}
+
 function Get-ReleaseTag {
     if ($env:DEVCRAFT_VERSION) {
         return Get-NormalizedVersionTag $env:DEVCRAFT_VERSION
     }
 
-    $releases = @(Invoke-RestMethod "https://api.github.com/repos/$Repository/releases?per_page=100")
+    $releases = @(Invoke-GitHubApi "https://api.github.com/repos/$Repository/releases?per_page=100")
 
     # GitHub's release list can omit a release for a while (for example after its tag is re-pushed); the latest
     # release endpoint does not, so its tag is a candidate too. It is 404 when every release is a prerelease.
     try {
-        $releases += Invoke-RestMethod "https://api.github.com/repos/$Repository/releases/latest"
+        $releases += Invoke-GitHubApi "https://api.github.com/repos/$Repository/releases/latest"
     } catch {
     }
 
@@ -284,7 +293,7 @@ function Get-ReleaseTag {
 }
 
 function Get-AssetUrl($Rid, $ReleaseTag) {
-    $release = Invoke-RestMethod "https://api.github.com/repos/$Repository/releases/tags/$ReleaseTag"
+    $release = Invoke-GitHubApi "https://api.github.com/repos/$Repository/releases/tags/$ReleaseTag"
     $assetName = "DevCraft-$Rid.zip"
     $asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
 

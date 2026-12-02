@@ -136,6 +136,8 @@ jobs:
     env:
       DEVCRAFT_REPOSITORY: ${{ github.repository }}
       DEVCRAFT_NO_MODIFY_PATH: "1"
+      # Authenticated GitHub API calls: the shared runner IP often hits the anonymous rate limit.
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
