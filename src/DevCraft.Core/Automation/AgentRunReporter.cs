@@ -211,7 +211,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         workItem.AcceptanceCriteria = Prefer(result.AcceptanceCriteria, workItem.AcceptanceCriteria);
         ApplyPlannedList(workItem.Id, links, planned);
         workItem.InitPlan = WorkInitPlan.Of(result.Features).ToJson();
-        workItem.LastError = null;
+        workItem.ClearError();
         MarkReported(run, AgentRunOutcome.Completed);
         return WorkflowResult.Success;
     }
@@ -306,7 +306,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         item.AcceptanceCriteria = Prefer(result.AcceptanceCriteria, item.AcceptanceCriteria);
         item.RepoSteps = Prefer(result.ReproSteps, item.RepoSteps);
         item.Dossier = Prefer(result.Dossier, item.Dossier);
-        item.LastError = null;
+        item.ClearError();
         MarkReported(run, AgentRunOutcome.Completed);
         return WorkflowResult.Success;
     }
@@ -390,9 +390,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
 
         var item = db.WorkItems.Single(w => w.Id == run.WorkItemId);
-        item.LastError = authRequired
-            ? $"{run.Kind} failed: the tracker needs an interactive sign-in. {reason}"
-            : $"{run.Kind} failed: {reason}";
+        item.SetError(
+            authRequired
+                ? $"{run.Kind} failed: the tracker needs an interactive sign-in. {reason}"
+                : $"{run.Kind} failed: {reason}",
+            clock.UtcNow);
         if (authRequired && run.Kind == AgentRunKind.WorkInit)
         {
             run.Payload = WorkInitFailure.AuthRequiredPayload;

@@ -74,4 +74,22 @@ describe('ApiService', () => {
     s.flush({ profileFolder: '/p', peopleAdded: 2, logEntriesAdded: 0, summariesAdded: 0, skipped: 0, errors: [] });
     await expect(situation).resolves.toMatchObject({ peopleAdded: 2 });
   });
+
+  it('posts a dismiss with the lastErrorAt string unchanged', async () => {
+    const pending = api.dismissWorkItemError('w1', '2026-12-02T10:00:00.123456');
+    const request = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/workitems/w1/dismiss-error'));
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ errorAt: '2026-12-02T10:00:00.123456' });
+    request.flush({ ok: true });
+    await pending;
+  });
+
+  it('posts a dismiss of a legacy error with errorAt null', async () => {
+    const pending = api.dismissWorkItemError('w1', null);
+    const request = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/workitems/w1/dismiss-error'));
+    expect(request.request.body).toEqual({ errorAt: null });
+    request.flush({ ok: true });
+    await pending;
+  });
 });
+

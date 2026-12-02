@@ -79,6 +79,8 @@ public static class WorkItemEndpoints
                 item.DateCreated,
                 item.DateCompleted,
                 item.LastError,
+                item.LastErrorAt,
+                item.LastErrorDismissed,
                 waitingForRepoGroup = item.InitPlan != null,
                 initRunning = runs.Any(r => r.FeatureId == null && r.Kind == AgentRunKind.WorkInit),
                 initFailure = Core.Automation.WorkInitFailure.Last(db, item) is { } failure
@@ -97,10 +99,38 @@ public static class WorkItemEndpoints
                     f.Branch,
                     f.PullRequestUrl,
                     project = f.Project.Name,
+                    repoGroup = f.Repo?.RepoGroup?.Name,
                     workingCopy = f.Repo is null ? null : Core.Automation.WorkingCopyAllocator.PathOf(f.Repo),
                     running = running.Contains(f.Id),
                 }),
             });
+        });
+
+        // Hides the error shown on work item detail, only when it is still the current one (WI-4 R2.2, R2.3).
+        items.MapPost("/{id:guid}/dismiss-error", async (Guid id, DismissErrorRequest body, IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var item = await db.WorkItems.FirstOrDefaultAsync(w => w.Id == id);
+            if (item is null)
+            {
+                return ApiResults.NotFound("Work Item");
+            }
+
+            if (item.LastError is null)
+            {
+                return Results.Conflict(new { ok = false, error = "There is no error to dismiss." });
+            }
+
+            var errorAt = body.ErrorAt is { } at ? WorkItem.TruncateToMicroseconds(at) : (DateTime?)null;
+            if (errorAt?.Ticks != item.LastErrorAt?.Ticks)
+            {
+                return Results.Conflict(new { ok = false, error = "A newer error has been raised. Reload to see it." });
+            }
+
+            item.DismissError(SystemClock.Instance.UtcNow);
+            await db.SaveChangesAsync();
+            events.Publish("workitem", id);
+            return Results.Ok(new { ok = true });
         });
 
         items.MapPost("", async (WorkItemRequest body, IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>

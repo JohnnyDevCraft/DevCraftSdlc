@@ -38,10 +38,24 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
     @if (detail(); as d) {
       <div class="detail-grid">
         <aside class="detail-side">
-          <dc-feature-card [card]="d.card" (action)="act($event)" />
+          <dc-feature-card [card]="d.card" [showAssignment]="false" (action)="act($event)" />
           <section class="panel pad">
             <h2 class="label">Status</h2>
             <p class="accent">{{ d.card.status }}</p>
+            <h2 class="label">Repo group</h2>
+            @if (d.card.repoGroup) {
+              <p data-feature-assignment="repo-group">{{ d.card.repoGroup }}</p>
+            } @else if (d.waitingForRepoGroup) {
+              <p data-feature-assignment="repo-group"><span class="badge warn">Waiting for repo group</span></p>
+            } @else {
+              <p class="muted" data-feature-assignment="repo-group">Not assigned</p>
+            }
+            <h2 class="label">Branch</h2>
+            @if (d.card.branch) {
+              <p class="mono small break" data-feature-assignment="branch">{{ d.card.branch }}</p>
+            } @else {
+              <p class="muted" data-feature-assignment="branch">Not assigned</p>
+            }
             @if (d.card.pullRequestUrl) {
               <h2 class="label">Pull request</h2>
               <p><a [href]="d.card.pullRequestUrl" target="_blank" rel="noopener">{{ d.card.pullRequestUrl }}</a></p>

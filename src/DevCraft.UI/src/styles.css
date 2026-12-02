@@ -124,6 +124,12 @@ code,
 .nowrap {
   white-space: nowrap;
 }
+
+/* A table column only as wide as its content (for example an identifier); the other columns share the rest. */
+.shrink {
+  width: 1%;
+  white-space: nowrap;
+}
 .right {
   text-align: right;
 }
@@ -772,6 +778,10 @@ nav.tabs.panel {
 .kv dd {
   margin: 0;
   min-width: 0;
+}
+/* A dt/dd pair wrapped for a test hook or a shared condition stays in the grid. */
+.kv > .kv-pair {
+  display: contents;
 }
 .runs,
 .plain {

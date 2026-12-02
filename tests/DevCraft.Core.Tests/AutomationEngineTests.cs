@@ -162,14 +162,12 @@ public class AutomationEngineTests
         Assert.True(h.Context.AgentRuns.Single().Interactive);
     }
 
-    [Theory]
-    [InlineData(AutomationLevel.Full)]
-    [InlineData(AutomationLevel.Gated)]
-    public async Task Tick_AutomatedOrGatedRun_StaysInBackground(AutomationLevel automation)
+    [Fact]
+    public async Task Tick_FullRunRequested_StaysInBackground()
     {
         using var h = new Harness();
-        h.AddAgent(FeatureStatus.Research, gated: automation == AutomationLevel.Gated);
-        h.AddFeature(FeatureStatus.Research, automation);
+        h.AddAgent(FeatureStatus.Research);
+        h.AddFeature(FeatureStatus.Research, AutomationLevel.Full);
         h.Context.Features.Single().RunRequested = true;
         h.Context.SaveChanges();
 
@@ -177,6 +175,158 @@ public class AutomationEngineTests
 
         Assert.False(Assert.Single(h.Launcher.Launches).Interactive);
         Assert.False(h.Context.AgentRuns.Single().Interactive);
+    }
+
+    [Fact]
+    public async Task Tick_GatedAgentRunRequested_OpensInteractiveRun()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Research, gated: true);
+        h.AddFeature(FeatureStatus.Research, AutomationLevel.Gated);
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        Assert.True(Assert.Single(h.Launcher.Launches).Interactive);
+        Assert.True(h.Context.AgentRuns.Single().Interactive);
+        Assert.False(h.Context.Features.Single().RunRequested);
+    }
+
+    [Fact]
+    public async Task Tick_GatedUngatedAgent_RunsAutomaticallyInBackground()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Research);
+        h.AddFeature(FeatureStatus.Research, AutomationLevel.Gated);
+
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Launcher.Launches);
+        Assert.All(h.Launcher.Launches, l => Assert.False(l.Interactive));
+        Assert.All(h.Context.AgentRuns.ToList(), r => Assert.False(r.Interactive));
+    }
+
+    [Fact]
+    public async Task Tick_FullAutomatic_RunsInBackground()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Research);
+        h.AddFeature(FeatureStatus.Research, AutomationLevel.Full);
+
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Launcher.Launches);
+        Assert.All(h.Launcher.Launches, l => Assert.False(l.Interactive));
+        Assert.All(h.Context.AgentRuns.ToList(), r => Assert.False(r.Interactive));
+    }
+
+    [Fact]
+    public async Task Tick_FullBlocked_OneHeadlessBlockedRunPerBlock_FeatureStaysBlocked()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Blocked);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.Full);
+        new FeatureWorkflow(h.Context, h.Clock).Block(feature.Id, LogAuthor.Operator, "stuck");
+
+        await h.Engine().TickAsync();
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+
+        var run = Assert.Single(h.Context.AgentRuns.ToList());
+        Assert.Equal(AgentRunKind.Blocked, run.Kind);
+        Assert.False(run.Interactive);
+        Assert.All(h.Launcher.Launches, l => Assert.False(l.Interactive));
+        Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single().Status);
+    }
+
+    [Fact]
+    public async Task Tick_NoneBlocked_WithoutRun_StartsNothing()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Blocked);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.None);
+        new FeatureWorkflow(h.Context, h.Clock).Block(feature.Id, LogAuthor.Operator, "stuck");
+
+        await h.Engine().TickAsync();
+
+        Assert.Empty(h.Launcher.Launches);
+        Assert.Empty(h.Context.AgentRuns);
+    }
+
+    [Fact]
+    public async Task Tick_NoneBlocked_RunRequested_StartsInteractiveBlockedRun()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Blocked);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.None);
+        new FeatureWorkflow(h.Context, h.Clock).Block(feature.Id, LogAuthor.Operator, "stuck");
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        var run = Assert.Single(h.Context.AgentRuns.ToList());
+        Assert.Equal(AgentRunKind.Blocked, run.Kind);
+        Assert.True(run.Interactive);
+        Assert.True(Assert.Single(h.Launcher.Launches).Interactive);
+    }
+
+    [Fact]
+    public async Task Tick_NoneWithoutCopy_RunRequested_AllocatesAndOpensInteractiveRunInOneTick()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Planning);
+        var feature = h.AddFeature(FeatureStatus.Planning, AutomationLevel.None, withRepo: false);
+        h.AddRepo(feature.Project, h.Group, "copy");
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        var loaded = h.Context.Features.Single();
+        Assert.NotNull(loaded.RepoId);
+        var launch = Assert.Single(h.Launcher.Launches);
+        Assert.True(launch.Interactive);
+        Assert.Equal(Path.Combine(h.Group.Path, "copy"), launch.WorkingDirectory);
+    }
+
+    [Fact]
+    public async Task Tick_NoneWithoutCopy_NotRequested_GetsNoCopy()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Planning);
+        var feature = h.AddFeature(FeatureStatus.Planning, AutomationLevel.None, withRepo: false);
+        h.AddRepo(feature.Project, h.Group, "copy");
+
+        await h.Engine().TickAsync();
+
+        Assert.Null(h.Context.Features.Single().RepoId);
+        Assert.Empty(h.Launcher.Launches);
+    }
+
+    [Fact]
+    public async Task Tick_InteractiveLaunchFails_RunFailedFeatureBlockedWithTerminalReason_NoHeadlessStart()
+    {
+        using var h = new Harness();
+        h.Launcher.Fail = l => l.Interactive ? new InvalidOperationException("The interactive terminal could not be opened: gnome-terminal exited with code 1.") : null;
+        h.AddAgent(FeatureStatus.Planning);
+        h.AddFeature(FeatureStatus.Planning, AutomationLevel.None);
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+
+        var run = Assert.Single(h.Context.AgentRuns.ToList());
+        Assert.Equal(AgentRunOutcome.Failed, run.Outcome);
+        Assert.NotNull(run.EndedAt);
+        Assert.Empty(h.Launcher.Launches);
+        var loaded = h.Context.Features.Single();
+        Assert.Equal(FeatureStatus.Blocked, loaded.Status);
+        Assert.False(loaded.IsActive);
+        Assert.Contains(h.Context.FeatureLogs.ToList(), l => l.Content?.Contains("The interactive terminal could not be opened: gnome-terminal exited with code 1.") == true);
     }
 
     [Fact]
@@ -604,8 +754,10 @@ public class AutomationEngineTests
         Assert.Contains("ask the operator to complete it here", after);
         Assert.DoesNotContain("You are running unattended", after);
         Assert.Equal(
-            before.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Id = first.Id }).Replace(first.Id.ToString(), "RUN"), "SIGN-IN"),
-            after.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Interactive = true }), "SIGN-IN"));
+            before.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Id = first.Id }).Replace(first.Id.ToString(), "RUN"), "SIGN-IN")
+                .Replace(AgentPromptBuilder.SessionLine(new AgentRun()), "SESSION"),
+            after.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Interactive = true }), "SIGN-IN")
+                .Replace(AgentPromptBuilder.SessionLine(new AgentRun { Interactive = true }), "SESSION"));
 
         // The loop does not start a second, unattended Init while the interactive one is open.
         await h.Engine().TickAsync();
@@ -626,6 +778,36 @@ public class AutomationEngineTests
         var refused = h.Engine().StartWorkInitInteractive(bare.Id);
         Assert.False(refused.Ok);
         Assert.Equal(WorkItemWorkflow.NoProjects, refused.Error);
+    }
+
+    [Fact]
+    public async Task WorkInit_LaunchThrows_StampsLastErrorAt()
+    {
+        using var h = new Harness();
+        h.Launcher.Fail = _ => new InvalidOperationException("no shell");
+        var (item, _) = ReadyAdoItem(h);
+
+        await h.Engine().TickAsync();
+
+        var failed = h.Context.WorkItems.Single(w => w.Id == item.Id);
+        Assert.Contains("no shell", failed.LastError);
+        Assert.Equal(h.Clock.UtcNow, failed.LastErrorAt);
+    }
+
+    [Fact]
+    public async Task WorkInit_InteractiveStart_ClearsLastErrorAndTime()
+    {
+        using var h = new Harness();
+        var (item, _) = ReadyAdoItem(h);
+        await h.Engine().TickAsync();
+        new AgentRunReporter(h.Context, h.Clock).Fail(h.Context.AgentRuns.Single().Id, "Sign-in needed.", authRequired: true);
+        await h.Engine().TickAsync();
+
+        Assert.True(h.Engine().StartWorkInitInteractive(item.Id).Ok);
+
+        var refreshed = h.Context.WorkItems.Single(w => w.Id == item.Id);
+        Assert.Null(refreshed.LastError);
+        Assert.Null(refreshed.LastErrorAt);
     }
 
     [Fact]

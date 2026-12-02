@@ -10,8 +10,16 @@ internal sealed class FakeAgentLauncher : IAgentLauncher
     public HashSet<int> Alive { get; } = [];
     public List<int> Stopped { get; } = [];
 
+    /// <summary>When set and it returns an exception for a launch, Start throws it and records nothing.</summary>
+    public Func<AgentLaunch, Exception?>? Fail { get; set; }
+
     public int Start(AgentLaunch launch)
     {
+        if (Fail?.Invoke(launch) is { } failure)
+        {
+            throw failure;
+        }
+
         Launches.Add(launch);
         var pid = _nextPid++;
         Alive.Add(pid);

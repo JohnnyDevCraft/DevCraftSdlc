@@ -22,11 +22,11 @@ import { FeatureAction, availableActions } from './feature-actions.service';
         <dd>
           <a [routerLink]="['/work-items', c.workItem.id]"><span class="accent">{{ c.workItem.titleId }}</span> {{ c.workItem.name }}</a>
         </dd>
-        @if (c.branch) {
+        @if (showAssignment() && c.branch) {
           <dt class="label">Branch</dt>
           <dd class="mono small break">{{ c.branch }}</dd>
         }
-        @if (c.repoGroup) {
+        @if (showAssignment() && c.repoGroup) {
           <dt class="label">Repo Group</dt>
           <dd data-repo-group>{{ c.repoGroup }}</dd>
         }
@@ -65,6 +65,8 @@ import { FeatureAction, availableActions } from './feature-actions.service';
 })
 export class FeatureCardComponent {
   readonly card = input.required<FeatureCard>();
+  /** Show Branch and Repo Group. Feature detail turns it off and shows them in its Status panel (WI-4 R4.2). */
+  readonly showAssignment = input(true);
   readonly action = output<FeatureAction>();
 
   protected readonly actions = computed(() => availableActions(this.card()));

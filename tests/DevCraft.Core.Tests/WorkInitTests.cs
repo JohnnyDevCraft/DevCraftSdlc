@@ -371,4 +371,67 @@ public class WorkInitTests
         Assert.True(workflow.RerunInit(item.Id).Ok);
         Assert.Null(w.Db.WorkItems.Single(x => x.Id == item.Id).InitPlan);
     }
+
+    [Fact]
+    public void FailReport_StampsLastErrorAt()
+    {
+        using var w = new World();
+        var (item, run) = w.StartedInit();
+
+        new AgentRunReporter(w.Db, w.Clock).Fail(run.Id, "No such card.");
+
+        var failed = w.Db.WorkItems.Single(x => x.Id == item.Id);
+        Assert.Equal("WorkInit failed: No such card.", failed.LastError);
+        Assert.Equal(w.Clock.UtcNow, failed.LastErrorAt);
+    }
+
+    [Fact]
+    public void CompleteWorkInit_ClearsLastErrorAndTime()
+    {
+        using var w = new World();
+        var (item, run) = w.StartedInit();
+        w.Db.WorkItems.Single(x => x.Id == item.Id).SetError("earlier failure", w.Clock.UtcNow);
+        w.Db.SaveChanges();
+
+        Assert.True(Report(w, run, w.Plan()).Ok);
+
+        var done = w.Db.WorkItems.Single(x => x.Id == item.Id);
+        Assert.Null(done.LastError);
+        Assert.Null(done.LastErrorAt);
+    }
+
+    [Fact]
+    public void RerunInit_ClearsLastErrorAndTime()
+    {
+        using var w = new World();
+        var (item, run) = w.StartedInit();
+        Report(w, run, w.Plan());
+        w.Db.WorkItems.Single(x => x.Id == item.Id).SetError("earlier failure", w.Clock.UtcNow);
+        w.Db.SaveChanges();
+
+        Assert.True(new WorkItemWorkflow(w.Db, w.Clock).RerunInit(item.Id).Ok);
+
+        var rerun = w.Db.WorkItems.Single(x => x.Id == item.Id);
+        Assert.Null(rerun.LastError);
+        Assert.Null(rerun.LastErrorAt);
+    }
+
+    [Fact]
+    public async Task EditWhileWaiting_ClearsLastErrorAndTime()
+    {
+        using var w = new World();
+        var (item, run) = w.StartedInit();
+        Report(w, run, w.Plan());
+        w.Launcher.ExitAll();
+        w.Git.Dirty.Add(Path.Combine(w.Group.Path, "web"));
+        await w.Engine().TickAsync();
+        w.Db.WorkItems.Single(x => x.Id == item.Id).SetError("earlier failure", w.Clock.UtcNow);
+        w.Db.SaveChanges();
+
+        Assert.True(new WorkItemProjectWorkflow(w.Db, w.Clock).Remove(item.Id, w.Web.Id).Ok);
+
+        var edited = w.Db.WorkItems.Single(x => x.Id == item.Id);
+        Assert.Null(edited.LastError);
+        Assert.Null(edited.LastErrorAt);
+    }
 }

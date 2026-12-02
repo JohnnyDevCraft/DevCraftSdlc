@@ -130,7 +130,7 @@ public sealed class WorkItemProjectWorkflow(DevCraftDbContext db, IClock clock)
         if (item.Status == WorkItemStatus.Ready && item.InitPlan is not null)
         {
             item.InitPlan = null;
-            item.LastError = null;
+            item.ClearError();
         }
 
         foreach (var link in links.Where(l => requested.All(r => r.ProjectId != l.ProjectId)))

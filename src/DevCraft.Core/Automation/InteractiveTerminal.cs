@@ -5,7 +5,11 @@ namespace DevCraft.Core.Automation;
 /// <summary>Opens a script in a new console window the operator can type into (RT-12).</summary>
 public interface ITerminalOpener
 {
-    void Open(string scriptFile, string workingDirectory);
+    /// <summary>
+    /// Opens the window and returns the terminal program and arguments that opened it, for the service log (WI-4 R3.5).
+    /// Throws when no window could be opened; there is never a headless fallback.
+    /// </summary>
+    TerminalLaunch Open(string scriptFile, string workingDirectory);
 }
 
 public enum TerminalPlatform
@@ -148,18 +152,33 @@ public static class TerminalScripts
 /// <summary>
 /// Opens scripts in the operator's chosen terminal (<c>Terminal.Default</c>, R12). A missing selection or a failed
 /// launch falls back once to the platform default, with a Warning in the service log. On Linux the display variables
-/// are imported from the systemd user manager when the service lacks them.
+/// are imported from the systemd user manager when the service lacks them. A failure names the terminal command that
+/// was tried (WI-4 R3.5). <paramref name="platform"/>, <paramref name="probe"/> and <paramref name="start"/> replace
+/// the real platform, installed-terminal probe and process start in tests.
 /// </summary>
-public sealed class ProcessTerminalOpener(OperatorShell shell, Func<string?>? selected = null, Logging.IServiceActivityLog? log = null) : ITerminalOpener
+public sealed class ProcessTerminalOpener(
+    OperatorShell shell,
+    Func<string?>? selected = null,
+    Logging.IServiceActivityLog? log = null,
+    TerminalPlatform? platform = null,
+    TerminalProbe? probe = null,
+    Action<TerminalPlatform, TerminalLaunch, string>? start = null) : ITerminalOpener
 {
-    private readonly Logging.IServiceActivityLog _log = log ?? Logging.NullServiceActivityLog.Instance;
+    /// <summary>The start of every message about a terminal that did not open.</summary>
+    public const string CouldNotOpen = "The interactive terminal could not be opened:";
 
-    public void Open(string scriptFile, string workingDirectory)
+    private readonly Logging.IServiceActivityLog _log = log ?? Logging.NullServiceActivityLog.Instance;
+    private readonly Action<TerminalPlatform, TerminalLaunch, string> _start = start ?? Start;
+
+    /// <summary>The terminal command as one line for logs and messages: the program, then each argument.</summary>
+    public static string Describe(TerminalLaunch launch) => string.Join(' ', [launch.File, .. launch.Arguments]);
+
+    public TerminalLaunch Open(string scriptFile, string workingDirectory)
     {
-        var platform = TerminalCommand.Current;
-        var probe = TerminalProbe.System();
+        var current = platform ?? TerminalCommand.Current;
+        var terminals = probe ?? TerminalProbe.System();
         var choice = selected?.Invoke();
-        var launch = TerminalCommand.Resolve(platform, scriptFile, shell.Executable, choice, probe);
+        var launch = Resolve(current, scriptFile, choice, terminals);
         if (launch.Warning is not null)
         {
             Logging.ServiceActivityLogExtensions.Log(_log, Microsoft.Extensions.Logging.LogLevel.Warning, "Terminal", "resolve", launch.Warning);
@@ -167,15 +186,62 @@ public sealed class ProcessTerminalOpener(OperatorShell shell, Func<string?>? se
 
         try
         {
-            Start(platform, launch, workingDirectory);
+            _start(current, launch, workingDirectory);
+            return launch;
         }
         catch (Exception exception) when (!string.IsNullOrWhiteSpace(choice) && launch.Warning is null)
         {
+            var failed = $"The default terminal '{choice}' ({Describe(launch)}) failed to open ({exception.Message})";
+            TerminalLaunch fallback;
+            try
+            {
+                fallback = TerminalCommand.Resolve(current, scriptFile, shell.Executable, null, terminals);
+            }
+            catch (InvalidOperationException resolveError)
+            {
+                // Keep the reason the chosen terminal failed, in the log and in the error (R3.5).
+                var message = $"{failed}, and no platform default terminal was found: {resolveError.Message}";
+                Logging.ServiceActivityLogExtensions.Log(_log, Microsoft.Extensions.Logging.LogLevel.Warning, "Terminal", "launch", message, exception);
+                throw new InvalidOperationException($"{CouldNotOpen} {message}", exception);
+            }
+
             Logging.ServiceActivityLogExtensions.Log(_log, Microsoft.Extensions.Logging.LogLevel.Warning, "Terminal", "launch",
-                $"The default terminal '{choice}' failed to open ({exception.Message}); trying the platform default.", exception);
-            Start(platform, TerminalCommand.Resolve(platform, scriptFile, shell.Executable, null, probe), workingDirectory);
+                $"{failed}; trying the platform default ({Describe(fallback)}).", exception);
+            return StartOrExplain(current, fallback, workingDirectory);
+        }
+        catch (Exception exception)
+        {
+            throw Explain(launch, exception);
         }
     }
+
+    private TerminalLaunch Resolve(TerminalPlatform current, string scriptFile, string? choice, TerminalProbe terminals)
+    {
+        try
+        {
+            return TerminalCommand.Resolve(current, scriptFile, shell.Executable, choice, terminals);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new InvalidOperationException($"{CouldNotOpen} {exception.Message}", exception);
+        }
+    }
+
+    private TerminalLaunch StartOrExplain(TerminalPlatform current, TerminalLaunch launch, string workingDirectory)
+    {
+        try
+        {
+            _start(current, launch, workingDirectory);
+            return launch;
+        }
+        catch (Exception exception)
+        {
+            throw Explain(launch, exception);
+        }
+    }
+
+    private static InvalidOperationException Explain(TerminalLaunch launch, Exception exception) =>
+        new($"{CouldNotOpen} {Describe(launch)} failed: {exception.Message}", exception);
 
     private static void Start(TerminalPlatform platform, TerminalLaunch launch, string workingDirectory)
     {

@@ -37,7 +37,7 @@ public static class FeatureEndpoints
             return Results.Ok((await query.ToListAsync()).Select(f => Card(f, null, false)));
         });
 
-        features.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory) =>
+        features.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator) =>
         {
             await using var db = await factory.CreateDbContextAsync();
             var feature = await LoadFull(db, id);
@@ -46,9 +46,12 @@ public static class FeatureEndpoints
                 return ApiResults.NotFound("Feature");
             }
 
+            // The same Run rule and tick report as the board, so detail offers Run exactly when the board does (WI-4 R3.9).
+            var agents = await db.Agents.AsNoTracking().ToListAsync();
             return Results.Ok(new
             {
-                card = Card(feature, null, false),
+                card = Card(feature, coordinator.LastReport, WaitingForOperator(feature, agents)),
+                waitingForRepoGroup = feature.RepoId is null && feature.WorkItem.InitPlan != null,
                 feature.Description,
                 docs = feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new { d.Id, d.Type, d.FileName, d.Contents }),
                 logs = Logs(feature),
@@ -223,10 +226,13 @@ public static class FeatureEndpoints
         });
     }
 
-    /// <summary>A step that waits for the operator's Run (UI-9, UI-16).</summary>
+    /// <summary>
+    /// A step that waits for the operator's Run (UI-9, UI-16). A Feature with no working copy can be Run: the allocator
+    /// gives it a copy only after Run is pressed (AFC-10), so requiring a copy here meant Run never appeared (WI-4 R3.4).
+    /// </summary>
     private static bool WaitingForOperator(Feature feature, List<Agent> agents)
     {
-        if (feature.IsActive || feature.RunRequested || feature.RepoId is null || !FeatureLifecycle.IsOpen(feature.Status)
+        if (feature.IsActive || feature.RunRequested || !FeatureLifecycle.IsOpen(feature.Status)
             || feature.Status is FeatureStatus.Approval)
         {
             return false;
@@ -264,7 +270,10 @@ public static class FeatureEndpoints
         workingCopy = f.Repo is null ? null : WorkingCopyAllocator.PathOf(f.Repo),
         repoGroup = f.Repo?.RepoGroup?.Name,
         waitingForOperator,
-        waitingForCopy = report?.WaitingForCopy.Contains(f.Id) ?? (f.RepoId is null && FeatureLifecycle.IsOpen(f.Status)),
+        // Without a tick report, follow the allocator's rule: an idle None Feature waits for Run, not for a copy (WI-4 R3.9).
+        waitingForCopy = report?.WaitingForCopy.Contains(f.Id)
+                         ?? (f.RepoId is null && FeatureLifecycle.IsOpen(f.Status)
+                             && (f.RunRequested || f.WorkItem.AutomationLevel != AutomationLevel.None)),
         noAgent = report?.NoAgent.Contains(f.Id) ?? false,
         waitingForSlot = report?.WaitingForSlot.Contains(f.Id) ?? false,
     };
