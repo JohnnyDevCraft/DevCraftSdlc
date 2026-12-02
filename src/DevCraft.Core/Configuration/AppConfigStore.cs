@@ -25,14 +25,27 @@ public static class AppConfigStore
             return new AppConfig();
         }
 
-        return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Options) ?? new AppConfig();
+        return Normalize(JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Options) ?? new AppConfig());
+    }
+
+    /// <summary>Repairs values that have a fixed set of options, such as the situation scale (R9).</summary>
+    public static AppConfig Normalize(AppConfig config)
+    {
+        config.Situation ??= new SituationSettings();
+        config.Situation.Scale = SituationSettings.NormalizeScale(config.Situation.Scale);
+        config.Situation.SummaryAgent ??= new BuiltInAgentSettings();
+        config.Logging ??= new LoggingSettings();
+        config.Terminal ??= new TerminalSettings();
+        config.Assist ??= new AssistSettings();
+        config.Assist.LastAgent ??= new BuiltInAgentSettings();
+        return config;
     }
 
     public static void Save(string path, AppConfig config)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(config, Options));
+        File.WriteAllText(temp, JsonSerializer.Serialize(Normalize(config), Options));
         File.Move(temp, path, overwrite: true);
     }
 

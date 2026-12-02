@@ -57,6 +57,11 @@ public static class DevCraftCli
             AgentSelectionCommand.Run(context, console, CommandLocator.Exists);
         }
 
+        if (ServiceHint.ForCurrentUser() is { } hint)
+        {
+            console.WriteStatus(hint);
+        }
+
         StartupFlow startupFlow = new(
             console,
             new TerminalAiProjectScanner(),

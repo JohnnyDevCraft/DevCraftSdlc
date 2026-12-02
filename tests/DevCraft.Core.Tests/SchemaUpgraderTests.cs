@@ -41,8 +41,8 @@ public class SchemaUpgraderTests
 
         DatabaseInitializer.Initialize(context);
 
-        Assert.Equal(5, DatabaseInitializer.CurrentSchemaVersion);
-        Assert.Equal(5, context.SchemaInfo.Single().Version);
+        Assert.Equal(6, DatabaseInitializer.CurrentSchemaVersion);
+        Assert.Equal(6, context.SchemaInfo.Single().Version);
     }
 
     [Fact]
@@ -262,6 +262,61 @@ public class SchemaUpgraderTests
             var plan = context.WorkItems.Single(w => w.Id == itemId).InitPlan!;
             Assert.DoesNotContain("\"projects\"", plan);
             Assert.Contains("Login API", plan);
+        }
+    }
+
+    [Fact]
+    public void UpgradeFrom5_AddsBeta6Columns_AndKeepsRows()
+    {
+        using var directory = new TestDirectory();
+        using (var context = directory.CreateContext())
+        {
+            foreach (var table in new[] { "Skills", "Standards", "Architectures", "Governance", "ProjectTemplates" })
+            {
+                context.Database.ExecuteSqlRaw($"ALTER TABLE \"{table}\" DROP COLUMN \"Slug\"");
+                context.Database.ExecuteSqlRaw($"ALTER TABLE \"{table}\" DROP COLUMN \"Source\"");
+                context.Database.ExecuteSqlRaw($"ALTER TABLE \"{table}\" DROP COLUMN \"ImportedHash\"");
+            }
+
+            context.Database.ExecuteSqlRaw("ALTER TABLE \"LogSummaries\" DROP COLUMN \"CoveredFrom\"");
+            context.Database.ExecuteSqlRaw("ALTER TABLE \"LogSummaries\" DROP COLUMN \"CoveredTo\"");
+            context.Database.ExecuteSqlRaw("ALTER TABLE \"Repos\" DROP COLUMN \"Missing\"");
+            context.Database.ExecuteSqlRaw("ALTER TABLE \"SchemaInfo\" DROP COLUMN \"LibraryMarker\"");
+            context.Database.ExecuteSqlRaw("ALTER TABLE \"AgentSystems\" DROP COLUMN \"ResolvedPath\"");
+            context.Database.ExecuteSqlRaw("INSERT INTO \"Skills\" (\"Id\", \"Name\", \"Content\") VALUES ('11111111-1111-1111-1111-111111111111', 'Kept', 'body')");
+            context.Database.ExecuteSqlRaw("INSERT INTO \"SchemaInfo\" (\"Id\", \"Version\", \"CreatedAt\") VALUES (1, 5, '2026-12-01 00:00:00')");
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            DatabaseInitializer.Initialize(context);
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            var info = context.SchemaInfo.Single();
+            Assert.Equal(6, info.Version);
+            Assert.Null(info.LibraryMarker);
+            var skill = context.Skills.Single();
+            Assert.Equal("Kept", skill.Name);
+            Assert.Null(skill.Source);
+            Assert.Null(skill.ImportedHash);
+            Assert.Null(skill.Slug);
+            context.LogSummaries.Add(new LogSummary { Contents = "s", CoveredFrom = DateTime.UtcNow, CoveredTo = DateTime.UtcNow });
+            var project = new Project { Name = "P" };
+            context.Projects.Add(project);
+            context.Repos.Add(new Repo { Project = project, FolderName = "f", Missing = true });
+            context.AgentSystems.Add(new AgentSystem { Name = "Claude Code", Executable = "claude", ResolvedPath = "/usr/local/bin/claude" });
+            context.Standards.Add(new Standard { Name = "S", Slug = "s", Source = "bundled", ImportedHash = "abc" });
+            context.SaveChanges();
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            Assert.True(context.Repos.Single().Missing);
+            Assert.Equal("/usr/local/bin/claude", context.AgentSystems.Single().ResolvedPath);
+            Assert.Equal("bundled", context.Standards.Single().Source);
+            Assert.NotNull(context.LogSummaries.Single().CoveredFrom);
         }
     }
 }

@@ -128,7 +128,8 @@ public sealed class FirstRunService(
     IShellRunner shell,
     ServiceEnvironment environment,
     AutomationOptions options,
-    ILogger<FirstRunService> logger) : BackgroundService
+    ILogger<FirstRunService> logger,
+    DevCraft.Core.Logging.IServiceActivityLog log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -143,8 +144,13 @@ public sealed class FirstRunService(
             if (!await db.AgentSystems.AnyAsync(stoppingToken))
             {
                 var result = await new AgentSystemScanner(db, shell).ScanAsync(environment.DataFolder, stoppingToken);
-                logger.LogWarning("First start: found agent systems {Found}.", string.Join(", ", result.Found));
+                DevCraft.Core.Logging.ServiceActivityLogExtensions.Log(log, result.Found.Count == 0 ? LogLevel.Warning : LogLevel.Information, "Agents", "first-run-scan",
+                    $"First start agent scan. Found: {(result.Found.Count == 0 ? "none" : string.Join(", ", result.Found))}. Missing: {(result.Missing.Count == 0 ? "none" : string.Join(", ", result.Missing))}.");
             }
+
+            var version = System.Reflection.CustomAttributeExtensions
+                .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(FirstRunService).Assembly)?.InformationalVersion ?? "unknown";
+            DevCraft.Core.Library.BundledLibraryImport.Run(db, DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder(), version, log);
 
             Endpoints.BuiltInDefaults.Apply(db, environment, options);
             var seeded = DefaultAgentSeeder.Seed(db, options.BuiltInAgents);

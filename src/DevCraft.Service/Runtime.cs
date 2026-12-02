@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using DevCraft.Core;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Data;
+using DevCraft.Core.Logging;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Service;
@@ -106,8 +107,15 @@ public sealed class TickCoordinator(
     IGitInspector git,
     PullRequestService pullRequests,
     EventHub events,
-    ILogger<TickCoordinator> logger)
+    ILogger<TickCoordinator> logger,
+    IServiceActivityLog log,
+    IShellRunner shell)
 {
+    /// <summary>The fewest minutes between automatic agent rescans when the built-in agent does not resolve (TASK-018).</summary>
+    public static readonly TimeSpan RescanInterval = TimeSpan.FromMinutes(10);
+
+    private DateTime _lastRescan = DateTime.MinValue;
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Channel<bool> _requests = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
@@ -124,8 +132,18 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options));
-            LastReport = await engine.TickAsync(startup, cancellationToken);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options), log);
+            var report = await engine.TickAsync(startup, cancellationToken);
+            log.Log(report.LogLevel, "Automation", "tick", report.Summary());
+            if (report.RescanAgents && DateTime.UtcNow - _lastRescan >= RescanInterval)
+            {
+                _lastRescan = DateTime.UtcNow;
+                var scan = await new AgentSystemScanner(db, shell).ScanAsync(options.DataFolder, cancellationToken);
+                log.Log(LogLevel.Warning, "Agents", "rescan",
+                    $"Rescanned agent systems because the built-in agent did not resolve. Found: {Join(scan.Found)}. Missing: {Join(scan.Missing)}.");
+            }
+
+            LastReport = report;
             events.Publish("tick");
             return LastReport;
         }
@@ -140,6 +158,8 @@ public sealed class TickCoordinator(
         }
     }
 
+    private static string Join(IReadOnlyCollection<string> names) => names.Count == 0 ? "none" : string.Join(", ", names);
+
     /// <summary>Runs work that needs the engine (import, cancel) under the same lock as the loop.</summary>
     public async Task<T> WithEngineAsync<T>(Func<AutomationEngine, DevCraftDbContext, T> action, CancellationToken cancellationToken)
     {
@@ -147,12 +167,41 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options));
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options), log);
             return action(engine, db);
         }
         finally
         {
             _gate.Release();
+        }
+    }
+}
+
+/// <summary>Writes every API change (POST, PUT, PATCH, DELETE) with its status and duration to the service log (TASK-014).</summary>
+public sealed class MutationLogMiddleware(RequestDelegate next, IServiceActivityLog log)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        var method = context.Request.Method;
+        if (HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method)
+            || !context.Request.Path.StartsWithSegments("/api"))
+        {
+            await next(context);
+            return;
+        }
+
+        var label = $"{method} {context.Request.Path}";
+        using var scope = log.Begin("Api", method.ToLowerInvariant(), label);
+        try
+        {
+            await next(context);
+            var status = context.Response.StatusCode;
+            scope.Complete($"{label} -> {status}", status >= 500 ? LogLevel.Error : status >= 400 ? LogLevel.Warning : LogLevel.Information);
+        }
+        catch (Exception exception)
+        {
+            scope.Fail(exception, $"{label} failed: {exception.Message}");
+            throw;
         }
     }
 }

@@ -107,4 +107,12 @@ describe('Projects', () => {
     await settle(fixture);
     expect(importButton(element)!.disabled).toBe(false);
   });
+
+  it('shows the AI Assistance button on the project detail', async () => {
+    const { fixture, element } = await render();
+    expect(element.querySelector('[data-ai-assist]')).toBeNull();
+    (element.querySelector('.list-item') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(element.querySelector('form h2 [data-ai-assist]')).toBeTruthy();
+  });
 });

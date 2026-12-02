@@ -7,6 +7,20 @@ public sealed class DesktopAgentInstructionsBuilderTests
     private const string ConnectionString = "mongodb://user:secret@localhost:27017/DevCraft";
 
     [Fact]
+    public void Cli_UsesSharedPreamble()
+    {
+        using TestDirectory root = new();
+        WriteConfiguration(root.Path, "disabled");
+        var context = new DevCraft.Core.Automation.PreambleContext(root.Path, "http://127.0.0.1:6000", "/data/api-token");
+
+        string text = DesktopAgentInstructionsBuilder.Build(root.Path, context);
+
+        Assert.Equal(DevCraft.Core.Automation.DevCraftAgentPreamble.DesktopInstructions(context), text);
+        Assert.Contains("http://127.0.0.1:6000", text);
+        Assert.Contains("TOKEN=$(cat '/data/api-token')", text);
+    }
+
+    [Fact]
     public void BuildNamesSoulFileBeforeAnyOtherFile()
     {
         using TestDirectory root = new();

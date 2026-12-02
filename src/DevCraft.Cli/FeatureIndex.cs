@@ -1,3 +1,5 @@
+using DevCraft.Core.Git;
+
 namespace DevCraft.Cli;
 
 // The project's feature list for the current working copy. projects.json indexes every feature of every

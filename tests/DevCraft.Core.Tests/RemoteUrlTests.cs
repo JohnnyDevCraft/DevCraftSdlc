@@ -1,6 +1,6 @@
-using DevCraft.Cli;
+using DevCraft.Core.Git;
 
-namespace DevCraft.Cli.Tests;
+namespace DevCraft.Core.Tests;
 
 public sealed class RemoteUrlTests
 {

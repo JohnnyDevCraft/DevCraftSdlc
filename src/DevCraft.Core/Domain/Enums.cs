@@ -96,6 +96,9 @@ public enum AgentRunKind
     Import,
     Review,
     Blocked,
+
+    /// <summary>A Situation summary at one level (R5, CL-008).</summary>
+    Summary,
 }
 
 public enum AgentRunOutcome

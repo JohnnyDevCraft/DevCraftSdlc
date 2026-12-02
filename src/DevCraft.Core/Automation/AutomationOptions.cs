@@ -23,6 +23,15 @@ public sealed class AutomationOptions
     /// <summary>Contents of <c>soul.md</c>, given to every agent run (RT-10).</summary>
     public string Soul { get; set; } = "";
 
+    /// <summary>The API token file agents read at call time; prompts never contain the token itself (CL-002).</summary>
+    public string ApiTokenFile => Path.Combine(DataFolder, "api-token");
+
+    /// <summary>The profile folder (<c>~/.DevCraft</c>) holding soul.md and DevCraft-API.md.</summary>
+    public string ProfileFolder { get; set; } = Library.V1LibraryImporter.DefaultProfileFolder();
+
+    /// <summary>The shared preamble's inputs (R2.5).</summary>
+    public PreambleContext Preamble => new(ProfileFolder, ApiBaseUrl, ApiTokenFile);
+
     public string PromptFolder => Path.Combine(DataFolder, "prompts");
     public string RunLogFolder => Path.Combine(DataFolder, "runs");
     public string WorkFolder => Path.Combine(DataFolder, "work");

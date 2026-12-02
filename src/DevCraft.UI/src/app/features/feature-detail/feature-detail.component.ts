@@ -12,10 +12,11 @@ import { MarkdownComponent } from '../../shared/markdown';
 import { FeatureCardComponent } from '../board/feature-card.component';
 import { FeatureAction, FeatureActionsService } from '../board/feature-actions.service';
 import { LogEntryFormComponent } from './log-entry-form.component';
+import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component';
 
 @Component({
   selector: 'dc-feature-detail',
-  imports: [DatePipe, FormsModule, RouterLink, MarkdownComponent, FeatureCardComponent, LogEntryFormComponent],
+  imports: [DatePipe, FormsModule, RouterLink, MarkdownComponent, FeatureCardComponent, LogEntryFormComponent, AiAssistButtonComponent],
   template: `
     <header class="page-head">
       <div>
@@ -23,6 +24,9 @@ import { LogEntryFormComponent } from './log-entry-form.component';
         <h1>{{ detail()?.card?.name ?? 'Feature' }}</h1>
       </div>
       <span class="spacer"></span>
+      @if (detail()?.card; as card) {
+        <dc-ai-assist-button targetType="Feature" [targetId]="card.id" [label]="card.name" />
+      }
       <button type="button" class="btn ghost small" (click)="exportMarkdown()">Export</button>
       <button type="button" class="btn ghost small" (click)="load()">Refresh</button>
     </header>

@@ -147,4 +147,9 @@ describe('FeatureDetail', () => {
     expect(tab(element, 'research/vendors.md').getAttribute('aria-selected')).toBe('true');
     expect(hasEdit(element)).toBe(false);
   });
+
+  it('shows the AI Assistance button in the header', async () => {
+    const { element } = await render([spec]);
+    expect(element.querySelector('.page-head [data-ai-assist]')).toBeTruthy();
+  });
 });

@@ -4,6 +4,7 @@ import { DialogService } from '../../core/dialog.service';
 import { LibraryItem, Project, ProjectImportResult, ProjectLinks } from '../../core/models';
 import { FieldDef, FieldFormComponent } from '../../shared/field-form.component';
 import { LinkPickerComponent } from '../../shared/link-picker.component';
+import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component';
 
 const FIELDS: FieldDef[] = [
   { key: 'name', label: 'Name', type: 'text', required: true },
@@ -40,7 +41,7 @@ const EMPTY_LINKS: ProjectLinks = { standardIds: [], architectureIds: [], govern
 
 @Component({
   selector: 'dc-projects',
-  imports: [FieldFormComponent, LinkPickerComponent],
+  imports: [FieldFormComponent, LinkPickerComponent, AiAssistButtonComponent],
   template: `
     <header class="page-head">
       <div>
@@ -105,7 +106,12 @@ const EMPTY_LINKS: ProjectLinks = { standardIds: [], architectureIds: [], govern
       </nav>
       @if (model(); as m) {
         <form class="panel pad" (submit)="$event.preventDefault(); save()">
-          <h2 class="label accent">{{ m['id'] ? 'Edit project' : 'New project' }}</h2>
+          <h2 class="label accent">
+            {{ m['id'] ? 'Edit project' : 'New project' }}
+            @if (m['id']) {
+              <dc-ai-assist-button targetType="Project" [targetId]="$any(m['id'])" [label]="$any(m['name'])" />
+            }
+          </h2>
           <dc-field-form [fields]="fields" [model]="m" />
           <div class="links-grid">
             <dc-link-picker label="Standards" [items]="standards()" [(selected)]="standardIds" />

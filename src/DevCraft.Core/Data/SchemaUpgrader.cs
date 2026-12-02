@@ -66,8 +66,24 @@ public static class SchemaUpgrader
             ("WorkItemProjects", "AddedBy", AddShortTextColumnNotNull(provider, "WorkItemProjects", "AddedBy", "Operator")),
             ("WorkItemProjects", "ChangedByAgent", AddBoolColumn(provider, "WorkItemProjects", "ChangedByAgent")),
         ],
+        // Version 6 (2.0.0-beta.6): library source tracking (CL-006), summary covered range (R5.5), missing repos
+        // (CL-014), the automatic library import marker (CL-007), resolved agent paths (R10) and run payloads (R5).
+        5 => LibraryColumns(provider).Concat(
+        [
+            ("LogSummaries", "CoveredFrom", AddDateColumn(provider, "LogSummaries", "CoveredFrom")),
+            ("LogSummaries", "CoveredTo", AddDateColumn(provider, "LogSummaries", "CoveredTo")),
+            ("Repos", "Missing", AddBoolColumn(provider, "Repos", "Missing")),
+            ("SchemaInfo", "LibraryMarker", AddColumn(provider, "SchemaInfo", "LibraryMarker")),
+            ("AgentSystems", "ResolvedPath", AddColumn(provider, "AgentSystems", "ResolvedPath")),
+            ("AgentRuns", "Payload", AddColumn(provider, "AgentRuns", "Payload")),
+        ]),
         _ => [],
     };
+
+    private static IEnumerable<(string Table, string Column, string Sql)> LibraryColumns(string provider) =>
+        from table in new[] { "Skills", "Standards", "Architectures", "Governance", "ProjectTemplates" }
+        from column in new[] { "Slug", "Source", "ImportedHash" }
+        select (table, column, AddColumn(provider, table, column));
 
     private static IEnumerable<string> TablesFrom(int version) => version switch
     {
@@ -162,6 +178,21 @@ public static class SchemaUpgrader
         }
 
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NOT NULL DEFAULT 0";
+    }
+
+    private static string AddDateColumn(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] datetime2 NULL";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` datetime(6) NULL";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";
     }
 
     private static string AddColumn(string provider, string table, string column)

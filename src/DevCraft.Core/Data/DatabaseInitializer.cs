@@ -10,30 +10,31 @@ namespace DevCraft.Core.Data;
 /// </summary>
 public static class DatabaseInitializer
 {
-    public const int CurrentSchemaVersion = 5;
+    public const int CurrentSchemaVersion = 6;
 
     public static void Initialize(DevCraftDbContext context)
     {
         context.Database.EnsureCreated();
-        var info = context.SchemaInfo.SingleOrDefault();
-        if (info is null)
+
+        // Only Version is read before upgrading: columns added by later versions do not exist yet in older databases.
+        var version = context.SchemaInfo.Select(s => (int?)s.Version).SingleOrDefault();
+        if (version is null)
         {
             context.SchemaInfo.Add(new SchemaInfo { Id = 1, Version = CurrentSchemaVersion });
             context.SaveChanges();
             return;
         }
 
-        if (info.Version > CurrentSchemaVersion)
+        if (version > CurrentSchemaVersion)
         {
             throw new InvalidOperationException(
-                $"The database schema version {info.Version} is newer than this DevCraft ({CurrentSchemaVersion}). Upgrade DevCraft.");
+                $"The database schema version {version} is newer than this DevCraft ({CurrentSchemaVersion}). Upgrade DevCraft.");
         }
 
-        if (info.Version < CurrentSchemaVersion)
+        if (version < CurrentSchemaVersion)
         {
-            SchemaUpgrader.Upgrade(context, info.Version);
-            info.Version = CurrentSchemaVersion;
-            context.SaveChanges();
+            SchemaUpgrader.Upgrade(context, version.Value);
+            context.SchemaInfo.ExecuteUpdate(s => s.SetProperty(i => i.Version, CurrentSchemaVersion));
         }
     }
 

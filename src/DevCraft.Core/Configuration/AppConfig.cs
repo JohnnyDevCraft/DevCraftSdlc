@@ -23,6 +23,9 @@ public class AppConfig
     public GitSettings Git { get; set; } = new();
     public ShellSettings Shell { get; set; } = new();
     public SituationSettings Situation { get; set; } = new();
+    public LoggingSettings Logging { get; set; } = new();
+    public TerminalSettings Terminal { get; set; } = new();
+    public AssistSettings Assist { get; set; } = new();
 
     /// <summary>Trello lists the service watches for new cards (WI-13).</summary>
 
@@ -76,6 +79,41 @@ public class ShellSettings
 
 public class SituationSettings
 {
+    public const string Weeks = "weeks";
+    public const string Sprint = "sprint";
+
     public bool Enabled { get; set; } = true;
-    public string Scale { get; set; } = "weeks";
+
+    /// <summary><c>weeks</c> or <c>sprint</c>; anything else is read as <c>weeks</c> (R9).</summary>
+    public string Scale { get; set; } = Weeks;
+
+    /// <summary>Agent that writes summaries; empty values fall back to <see cref="AppConfig.BuiltInAgents"/> (CL-009).</summary>
+    public BuiltInAgentSettings SummaryAgent { get; set; } = new();
+
+    public static string NormalizeScale(string? scale) =>
+        string.Equals(scale?.Trim(), Sprint, StringComparison.OrdinalIgnoreCase) ? Sprint : Weeks;
+}
+
+/// <summary>The service log under <c>&lt;data&gt;/logs</c> (R6, CL-011, ANALYSIS-008).</summary>
+public class LoggingSettings
+{
+    public int RetentionDays { get; set; } = 14;
+    public int MaxFileSizeMb { get; set; } = 50;
+
+    /// <summary>Lowest level written: Trace, Debug, Information, Warning, Error or Critical.</summary>
+    public string MinimumLevel { get; set; } = "Debug";
+}
+
+/// <summary>Terminal application opened for interactive agent sessions (R12).</summary>
+public class TerminalSettings
+{
+    /// <summary>Terminal catalog id; empty means the platform default.</summary>
+    public string Default { get; set; } = "";
+}
+
+/// <summary>AI Assistance wizard settings (R11).</summary>
+public class AssistSettings
+{
+    /// <summary>The last agent chosen in the wizard (CL-017).</summary>
+    public BuiltInAgentSettings LastAgent { get; set; } = new();
 }

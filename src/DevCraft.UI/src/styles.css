@@ -975,6 +975,33 @@ nav.tabs.panel {
 .modal h2 {
   color: var(--green);
 }
+.modal.wide {
+  width: min(1100px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+}
+.log-output {
+  max-height: 320px;
+  overflow: auto;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono, monospace);
+  font-size: 12px;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 4px;
+}
+.sort-head {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+tr.clickable {
+  cursor: pointer;
+}
 .dialog-message {
   white-space: pre-line;
 }
@@ -1057,4 +1084,44 @@ details.collapsible[open] > summary {
 }
 .agent-prompt {
   min-height: 320px;
+}
+
+/* AI Assistance quick action (R11.1) */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent, currentColor);
+  cursor: pointer;
+}
+.icon-btn:hover,
+.icon-btn:focus-visible {
+  border-color: var(--border, currentColor);
+  background: var(--surface-2, rgba(127, 127, 127, 0.12));
+}
+
+/* Desktop Agent Instructions page (R2.1) */
+.sticky-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg, inherit);
+}
+pre.instructions {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

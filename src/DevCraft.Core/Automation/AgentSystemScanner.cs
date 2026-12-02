@@ -54,13 +54,16 @@ public sealed partial class AgentSystemScanner(DevCraftDbContext db, IShellRunne
 
             var version = await RunAsync($"{known.Executable} --version", workingDirectory, cancellationToken);
             var help = await RunAsync($"{known.Executable} --help", workingDirectory, cancellationToken);
-            var (models, levels) = ParseHelp(help.Output + "\n" + help.Error);
+            var helpText = help.Output + "\n" + help.Error;
+            var (models, levels) = ParseHelp(helpText);
             if (models.Count == 0)
             {
                 models = [.. known.Models];
             }
 
-            if (levels.Count == 0)
+            // Fallback levels only when the help is unreadable or still advertises the thinking-level option; an older
+            // CLI without it must not be sent that flag (R10.1(e)).
+            if (levels.Count == 0 && (string.IsNullOrWhiteSpace(helpText) || Advertises(helpText, known.ThinkingLevelArg)))
             {
                 levels = [.. known.ThinkingLevels];
             }
@@ -84,6 +87,7 @@ public sealed partial class AgentSystemScanner(DevCraftDbContext db, IShellRunne
             }
 
             system.Active = true;
+            system.ResolvedPath = FirstLine(locate.Output);
             system.Version = FirstLine(version.Output);
             Sync(system, models, levels);
             found.Add(known.Name);
@@ -91,6 +95,19 @@ public sealed partial class AgentSystemScanner(DevCraftDbContext db, IShellRunne
 
         db.SaveChanges();
         return new AgentScanResult(found, missing);
+    }
+
+    /// <summary>True when the help text mentions the dedicated option a thinking-level argument starts with.</summary>
+    private static bool Advertises(string help, string argumentTemplate)
+    {
+        // A config override such as Codex's `-c key={value}` is not listed as its own option; trust it.
+        if (argumentTemplate.Contains("{value}", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var option = argumentTemplate.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        return option is not null && System.Text.RegularExpressions.Regex.IsMatch(help, $@"(^|[\s,]){System.Text.RegularExpressions.Regex.Escape(option)}([\s,=<]|$)", System.Text.RegularExpressions.RegexOptions.Multiline);
     }
 
     /// <summary>Reads thinking levels from a parenthesised list after <c>--effort</c>, and quoted model aliases after <c>--model</c>.</summary>

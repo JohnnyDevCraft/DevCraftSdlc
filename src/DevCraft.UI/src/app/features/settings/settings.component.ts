@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { filter } from 'rxjs';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { ConnectionService } from '../../core/connection.service';
@@ -14,16 +15,18 @@ import {
   ServiceResult,
   SituationImportResult,
   ServiceState,
+  TerminalsResponse,
   ServiceVerb,
   TrelloWatcherView,
 } from '../../core/models';
 import { activeLevels, activeModels, activeSystems } from '../../shared/agent-choice';
 import { FolderInputComponent } from '../../shared/folder-input.component';
+import { ServiceLogModalComponent } from './service-log-modal.component';
 import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component';
 
 @Component({
   selector: 'dc-settings',
-  imports: [FormsModule, DatePipe, TrelloWatcherWizardComponent, FolderInputComponent],
+  imports: [FormsModule, DatePipe, RouterLink, TrelloWatcherWizardComponent, FolderInputComponent, ServiceLogModalComponent],
   template: `
     <header class="page-head">
       <div>
@@ -53,6 +56,10 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
         } @else {
           <p class="muted">Service control is available in the desktop app. In the browser, start the service with <code>devcraft service start</code>.</p>
         }
+        <div class="actions left">
+          <a class="btn ghost small" routerLink="/settings/agent-instructions" data-agent-instructions>Desktop Agent Instructions</a>
+          <button type="button" class="btn ghost small" (click)="logOpen.set(true)">Service log</button>
+        </div>
         <p class="muted small">
           Connected to <span class="mono">{{ connection.current()?.baseUrl ?? '…' }}</span>
           @if (health()) {
@@ -234,6 +241,57 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
               }
             </select>
           </label>
+          <div class="field wide actions left">
+            <button type="button" class="btn ghost small" (click)="rescanAgents()" [disabled]="scanning()">{{ scanning() ? 'Scanning…' : 'Rescan agents' }}</button>
+            @if (scanResult()) {
+              <span class="small muted" role="status">{{ scanResult() }}</span>
+            }
+          </div>
+        </fieldset>
+
+        <fieldset class="form-grid" data-section="summary-agent">
+          <legend class="label accent">Summary agent</legend>
+          <p class="muted small field wide help">Writes Situation summaries. Leave it empty to use the WorkItem Init agent above.</p>
+          <label class="field">
+            <span class="label">Agent system</span>
+            <select name="saSystem" (change)="changeSaSystem(selectValue($event))">
+              <option value="" [selected]="!saSystem()">(built-in agent default)</option>
+              @if (saSystem() && !saSystemEntry()) {
+                <option [value]="saSystem()" selected>{{ saSystem() }} (not active)</option>
+              }
+              @for (s of biSystems(); track s.id) {
+                <option [value]="s.name" [selected]="s.name === saSystem()">{{ s.name }}</option>
+              }
+            </select>
+          </label>
+          <label class="field">
+            <span class="label">Model</span>
+            <select name="saModel" (change)="saModel.set(selectValue($event))" [disabled]="!saSystem()">
+              @if (!saModel()) {
+                <option value="" selected>(choose)</option>
+              } @else if (!saModelKnown()) {
+                <option [value]="saModel()" selected>{{ saModel() }} (not active)</option>
+              }
+              @for (m of saModels(); track m.id) {
+                <option [value]="m.value" [selected]="m.value === saModel()">{{ m.name }}</option>
+              }
+            </select>
+          </label>
+          <label class="field">
+            <span class="label">Thinking level</span>
+            <select name="saLevel" (change)="saLevel.set(selectValue($event))" [disabled]="!saSystem()">
+              <option value="" [selected]="!saLevel()">(default)</option>
+              @if (saLevel() && !saLevelKnown()) {
+                <option [value]="saLevel()" selected>{{ saLevel() }} (not active)</option>
+              }
+              @for (t of saLevels(); track t.id) {
+                <option [value]="t.value" [selected]="t.value === saLevel()">{{ t.name }}</option>
+              }
+            </select>
+          </label>
+          <div class="field wide actions left">
+            <button type="button" class="btn ghost small" (click)="clearSummaryAgent()" [disabled]="!saSystem()">Use built-in agent default</button>
+          </div>
         </fieldset>
 
         <fieldset class="form-grid">
@@ -245,8 +303,29 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
 
         <fieldset class="form-grid">
           <legend class="label accent">Shell &amp; situation</legend>
+          <label class="field">
+            <span class="label">Default terminal</span>
+            <select name="terminal" (change)="terminal.set(selectValue($event))">
+              <option value="" [selected]="!terminal()">(platform default{{ terminals()?.default ? ': ' + terminalName(terminals()!.default!) : '' }})</option>
+              @if (terminal() && !terminalAvailable()) {
+                <option [value]="terminal()" selected>{{ terminal() }} (not found)</option>
+              }
+              @for (t of availableTerminals(); track t.id) {
+                <option [value]="t.id" [selected]="t.id === terminal()">{{ t.name }}</option>
+              }
+            </select>
+          </label>
+          <div class="field actions left">
+            <button type="button" class="btn ghost small" (click)="loadTerminals()">Rescan terminals</button>
+          </div>
           <label class="field"><span class="label">Shell executable</span><input name="shell" [(ngModel)]="c.shell.executable" placeholder="(default: $SHELL)" /></label>
-          <label class="field"><span class="label">Situation scale</span><input name="scale" [(ngModel)]="c.situation.scale" /></label>
+          <label class="field">
+            <span class="label">Situation scale</span>
+            <select name="scale" [(ngModel)]="c.situation.scale">
+              <option value="sprint">Sprint</option>
+              <option value="weeks">Weeks</option>
+            </select>
+          </label>
           <label class="field check"><input type="checkbox" name="situationEnabled" [(ngModel)]="c.situation.enabled" /><span class="label">Situational awareness enabled</span></label>
         </fieldset>
 
@@ -320,6 +399,10 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
       </div>
     </section>
 
+    @if (logOpen()) {
+      <dc-service-log-modal (closed)="logOpen.set(false)" />
+    }
+
     @if (wizardOpen()) {
       <dc-trello-watcher-wizard (closed)="wizardOpen.set(false)" (created)="watcherAdded()" />
     }
@@ -365,12 +448,32 @@ export class SettingsComponent {
   protected readonly biModelKnown = computed(() => this.biModels().some((m) => m.value === this.biModel()));
   protected readonly biLevelKnown = computed(() => this.biLevels().some((t) => t.value === this.biLevel()));
 
+  // Summary agent (situation.summaryAgent; empty means the built-in agents)
+  protected readonly saSystem = signal('');
+  protected readonly saModel = signal('');
+  protected readonly saLevel = signal('');
+  protected readonly saSystemEntry = computed(() => this.biSystems().find((s) => s.name === this.saSystem()) ?? null);
+  protected readonly saModels = computed(() => activeModels(this.saSystemEntry()));
+  protected readonly saLevels = computed(() => activeLevels(this.saSystemEntry()));
+  protected readonly saModelKnown = computed(() => this.saModels().some((m) => m.value === this.saModel()));
+  protected readonly saLevelKnown = computed(() => this.saLevels().some((t) => t.value === this.saLevel()));
+
+  // Default terminal for interactive sessions (terminal.default; empty means the platform default)
+  protected readonly terminals = signal<TerminalsResponse | null>(null);
+  protected readonly terminal = signal('');
+  protected readonly availableTerminals = computed(() => (this.terminals()?.terminals ?? []).filter((t) => t.available));
+  protected readonly terminalAvailable = computed(() => this.availableTerminals().some((t) => t.id === this.terminal()));
+
   // Trello watchers (stored by the service, not in AppConfig.json)
   protected readonly watchers = signal<TrelloWatcherView[]>([]);
   protected readonly watcherError = signal<string | null>(null);
   protected readonly polling = signal(false);
   protected readonly removing = signal<string | null>(null);
   protected readonly wizardOpen = signal(false);
+
+  protected readonly logOpen = signal(false);
+  protected readonly scanning = signal(false);
+  protected readonly scanResult = signal<string | null>(null);
 
   constructor() {
     void this.load();
@@ -408,6 +511,11 @@ export class SettingsComponent {
       this.biSystem.set(config.builtInAgents?.system ?? '');
       this.biModel.set(config.builtInAgents?.model ?? '');
       this.biLevel.set(config.builtInAgents?.thinkingLevel ?? '');
+      this.terminal.set(config.terminal?.default ?? '');
+      this.saSystem.set(config.situation?.summaryAgent?.system ?? '');
+      this.saModel.set(config.situation?.summaryAgent?.model ?? '');
+      this.saLevel.set(config.situation?.summaryAgent?.thinkingLevel ?? '');
+      if (config.situation) config.situation.scale = config.situation.scale === 'sprint' ? 'sprint' : 'weeks';
       this.health.set(health ? `${health.status}${health.version ? ` v${health.version}` : ''}` : null);
       this.config.set(config);
       this.featureTypes.set((config.featureTypes ?? []).join(', '));
@@ -421,6 +529,7 @@ export class SettingsComponent {
       this.loadError.set(errorMessage(e));
     }
     void this.loadWatchers();
+    void this.loadTerminals();
   }
 
   protected async save(): Promise<void> {
@@ -437,6 +546,13 @@ export class SettingsComponent {
     }
     config.git.branchVariables = variables;
     config.builtInAgents = { ...config.builtInAgents, system: this.biSystem(), model: this.biModel(), thinkingLevel: this.biLevel() };
+    config.terminal = { ...config.terminal, default: this.terminal() };
+    config.situation = {
+      ...config.situation,
+      summaryAgent: this.saSystem()
+        ? { system: this.saSystem(), model: this.saModel(), thinkingLevel: this.saLevel() }
+        : { system: '', model: '', thinkingLevel: '' },
+    };
     delete config['trelloWatchers'];
     this.busy.set(true);
     try {
@@ -459,6 +575,45 @@ export class SettingsComponent {
     this.biSystem.set(name);
     this.biModel.set(this.biModels()[0]?.value ?? '');
     this.biLevel.set('');
+  }
+
+  /** Finds installed agent CLIs again and refreshes their paths, models and thinking levels (R10, TASK-018). */
+  protected async rescanAgents(): Promise<void> {
+    this.scanning.set(true);
+    try {
+      const result = await this.api.scanAgentSystems();
+      const found = result.found.length ? result.found.join(', ') : 'none';
+      const missing = result.missing.length ? ` · Missing: ${result.missing.join(', ')}` : '';
+      this.scanResult.set(`Found: ${found}${missing}`);
+      this.systems.set(await this.api.agentSystems());
+    } catch (e) {
+      this.scanResult.set(null);
+      this.dialogs.error(errorMessage(e));
+    } finally {
+      this.scanning.set(false);
+    }
+  }
+
+  protected async loadTerminals(): Promise<void> {
+    try {
+      this.terminals.set(await this.api.terminals());
+    } catch {
+      this.terminals.set(null);
+    }
+  }
+
+  protected terminalName(id: string): string {
+    return this.terminals()?.terminals.find((t) => t.id === id)?.name ?? id;
+  }
+
+  protected changeSaSystem(name: string): void {
+    this.saSystem.set(name);
+    this.saModel.set(name ? (this.saModels()[0]?.value ?? '') : '');
+    this.saLevel.set('');
+  }
+
+  protected clearSummaryAgent(): void {
+    this.changeSaSystem('');
   }
 
   protected async loadWatchers(): Promise<void> {

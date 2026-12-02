@@ -157,6 +157,31 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         _ => "Do the work this status needs.",
     };
 
+    /// <summary>
+    /// The Summary agent prompt (R5.3): links to the sources only, never their contents (ANALYSIS-003), so the agent
+    /// reads what it needs through the API.
+    /// </summary>
+    public string BuildSummary(AgentRun run, SummaryType level, SummaryType? sourceLevel, IReadOnlyList<(Guid Id, DateTime Date, string Path)> sources)
+    {
+        var text = Header(run, options.DataFolder);
+        text.AppendLine($"You are the DevCraft **Situation Summary** agent. Write one **{level}** summary.").AppendLine();
+        var what = sourceLevel is null ? "situational awareness log entries" : $"{sourceLevel} summaries";
+        text.AppendLine($"## Sources ({sources.Count} {what})").AppendLine();
+        text.AppendLine($"Read each one with `GET {options.ApiBaseUrl}<path>` before you write. Summarize only these records.").AppendLine();
+        foreach (var (id, date, path) in sources)
+        {
+            text.AppendLine($"- `{id}` ({date:yyyy-MM-dd}): `{path}`");
+        }
+
+        text.AppendLine().AppendLine("## What to write").AppendLine();
+        text.AppendLine($"A Markdown {level} summary for the operator: the main themes, decisions, people and outcomes, risks and open items, and anything to follow up. Keep it factual and concise; do not invent anything the sources do not say.").AppendLine();
+        text.AppendLine("## Reporting").AppendLine();
+        text.AppendLine($"When done, `POST /api/runs/{run.Id}/summary` with `{{ \"contents\": \"<the Markdown summary>\" }}`. DevCraft creates the summary and links the sources above to it.");
+        text.AppendLine($"If you cannot write it, `POST /api/runs/{run.Id}/fail` with `{{ \"reason\": \"...\" }}`. If you exit without reporting, nothing is changed.").AppendLine();
+        Endpoints(text, run);
+        return text.ToString();
+    }
+
     private StringBuilder Header(AgentRun run, string workingDirectory)
     {
         var text = new StringBuilder();
@@ -241,10 +266,9 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     private void Endpoints(StringBuilder text, AgentRun run)
     {
         text.AppendLine("## Local DevCraft API").AppendLine();
-        text.AppendLine($"- Base URL: `{options.ApiBaseUrl}`");
-        text.AppendLine($"- Every call needs the header `Authorization: Bearer {options.ApiToken}`.");
-        text.AppendLine($"- Example: `curl -s -H \"Authorization: Bearer {options.ApiToken}\" {options.ApiBaseUrl}/api/runs/{run.Id}`");
-        text.AppendLine($"- POST example: `curl -s -X POST -H \"Authorization: Bearer {options.ApiToken}\" -H \"Content-Type: application/json\" -d @body.json {options.ApiBaseUrl}/api/runs/{run.Id}/complete`");
+        text.AppendLine(DevCraftAgentPreamble.ApiAccess(options.Preamble)).AppendLine();
+        text.AppendLine($"- Example: `curl -s -H \"Authorization: Bearer $TOKEN\" {options.ApiBaseUrl}/api/runs/{run.Id}`");
+        text.AppendLine($"- POST example: `curl -s -X POST -H \"Authorization: Bearer $TOKEN\" -H \"Content-Type: application/json\" -d @body.json {options.ApiBaseUrl}/api/runs/{run.Id}/complete`");
         text.AppendLine($"- `{{runId}}` is `{run.Id}`.");
     }
 }
