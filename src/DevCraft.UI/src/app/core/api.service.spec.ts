@@ -108,10 +108,10 @@ describe('ApiService', () => {
   });
 
   it('posts a reset with confirmed', async () => {
-    const pending = api.resetRepo('r1', true);
+    const pending = api.resetRepo('r1', true, ['f1']);
     const request = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/repos/r1/reset'));
     expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ confirmed: true });
+    expect(request.request.body).toEqual({ confirmed: true, expectedFeatureIds: ['f1'] });
     request.flush({ ok: true });
     await pending;
   });

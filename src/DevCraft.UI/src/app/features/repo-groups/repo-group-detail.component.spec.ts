@@ -138,6 +138,20 @@ describe('RepoGroupDetailComponent', () => {
     expect(element.querySelector('dc-repo-detail-dialog [role="dialog"]')?.textContent).toContain('/src/api');
   });
 
+  it('keeps the open dialog on the fresh row after a reload', async () => {
+    const { element, fixture, api } = await render(details([row({ cleanupStatus: 'Failed', cleanupError: 'diverged' })]));
+    (element.querySelector('[data-repo-row="api"] [data-open-repo]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    api.repoGroupDetails.mockResolvedValue(details([row({ cleanupStatus: 'None', cleanupError: null })]));
+
+    await fixture.componentInstance.load();
+    fixture.detectChanges();
+
+    const dialog = element.querySelector('dc-repo-detail-dialog [role="dialog"]')!.textContent!;
+    expect(dialog).not.toContain('diverged');
+    expect(element.querySelector('dc-repo-detail-dialog [data-retry]')).toBeNull();
+  });
+
   it('reloads when a repo or feature event arrives', async () => {
     const { api, messages } = await render(details([row()]));
 

@@ -78,8 +78,46 @@ describe('RepoDetailDialogComponent', () => {
     await click('[data-reset]');
     await click('[data-confirm-reset]');
 
-    expect(api.resetRepo).toHaveBeenCalledWith('r1', true);
+    expect(api.resetRepo).toHaveBeenCalledWith('r1', true, ['f1']);
     expect(element.querySelector('[data-result]')?.textContent).toContain('back on main');
+  });
+
+  it('confirmed Reset sends no holders when the preview listed none', async () => {
+    const { api, click } = await render(row(), preview({ holders: [holder({ kind: 'ReadOnly', featureId: null })], effects: [] }));
+
+    await click('[data-reset]');
+    await click('[data-confirm-reset]');
+
+    expect(api.resetRepo).toHaveBeenCalledWith('r1', true, []);
+  });
+
+  it('when the holders changed since the preview, reloads it and asks again', async () => {
+    const warning = 'The Features holding /src/api changed since the preview. Reset /src/api to main? Billing (WI-9, Research): release the copy.';
+    const { element, api, click } = await render(row(), preview({ holders: [], effects: [] }), () => Promise.reject(new ApiError(409, null, warning)));
+    api.repoResetPreview
+      .mockResolvedValueOnce(preview({ holders: [], effects: [] }))
+      .mockResolvedValueOnce(preview({ holders: [holder({ featureId: 'f9', featureName: 'Billing' })], effects: ['Billing (WI-9, Research): release the copy.'] }));
+
+    await click('[data-reset]');
+    await click('[data-confirm-reset]');
+
+    expect(api.repoResetPreview).toHaveBeenCalledTimes(2);
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain('changed since the preview');
+    expect(element.querySelector('[data-reset-confirm]')?.textContent).toContain('Billing (WI-9, Research)');
+    expect(element.querySelector('[data-result]')).toBeNull();
+  });
+
+  it('tells the group view to reload after Reset or Retry, so the dialog shows fresh state', async () => {
+    const { fixture, click } = await render(row({ cleanupStatus: 'Failed', cleanupError: 'diverged' }));
+    const changed = vi.fn();
+    fixture.componentInstance.changed.subscribe(changed);
+
+    await click('[data-retry]');
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    await click('[data-reset]');
+    await click('[data-confirm-reset]');
+    expect(changed).toHaveBeenCalledTimes(2);
   });
 
   it('shows a pull failure returned by the server', async () => {

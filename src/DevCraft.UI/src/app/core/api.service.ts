@@ -379,8 +379,9 @@ export class ApiService {
   }
 
   /** Reset Repository. Unconfirmed, the service answers 409 with a warning describing the effects. */
-  resetRepo(id: string, confirmed: boolean): Promise<{ ok: boolean }> {
-    return this.post(`/api/repos/${id}/reset`, { confirmed });
+  resetRepo(id: string, confirmed: boolean, expectedFeatureIds?: string[]): Promise<{ ok: boolean }> {
+    // The holders the operator saw; the service asks again (409 warning) when they changed since the preview.
+    return this.post(`/api/repos/${id}/reset`, expectedFeatureIds ? { confirmed, expectedFeatureIds } : { confirmed });
   }
 
   /** Runs the verified reset again for a copy whose cleanup failed. */

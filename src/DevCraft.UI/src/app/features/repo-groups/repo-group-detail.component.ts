@@ -129,7 +129,7 @@ import { RepoDetailDialogComponent } from './repo-detail-dialog.component';
     }
 
     @if (selected(); as s) {
-      <dc-repo-detail-dialog [row]="s" (closed)="dialogClosed($event)" />
+      <dc-repo-detail-dialog [row]="s" (changed)="load()" (closed)="dialogClosed($event)" />
     }
   `,
 })
@@ -159,8 +159,12 @@ export class RepoGroupDetailComponent {
 
   async load(): Promise<void> {
     try {
-      this.details.set(await this.api.repoGroupDetails(this.id()));
+      const details = await this.api.repoGroupDetails(this.id());
+      this.details.set(details);
       this.error.set(null);
+      // Keep an open dialog on the fresh row, so it shows the state after a Reset, Retry or tick.
+      const open = this.selected();
+      if (open) this.selected.set(details.repos.find((r) => r.repoId === open.repoId) ?? open);
     } catch (e) {
       this.error.set(errorMessage(e));
     }

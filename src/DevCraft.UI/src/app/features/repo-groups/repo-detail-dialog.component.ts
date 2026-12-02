@@ -1,11 +1,12 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiService, errorMessage } from '../../core/api.service';
+import { ApiError, ApiService, errorMessage } from '../../core/api.service';
 import { CopyHolder, RepoDetailRow, RepoResetPreview } from '../../core/models';
 
 /**
  * One working copy: live state, holders and cleanup state, with Reset Repository and Retry cleanup (WI-6 Req 28).
- * Reset always loads the preview first and shows what would happen; with blockers it cannot be confirmed.
+ * Reset always loads the preview first and shows what would happen; with blockers it cannot be confirmed. The confirm
+ * sends the holders the preview listed, so if a tick changed them meanwhile the service asks again with the new effects.
  */
 @Component({
   selector: 'dc-repo-detail-dialog',
@@ -125,12 +126,14 @@ export class RepoDetailDialogComponent {
   readonly row = input.required<RepoDetailRow>();
   /** Emits true when something changed, so the group view reloads. */
   readonly closed = output<boolean>();
+  /** Emits after each Reset or Retry, so the group view reloads and passes this dialog the fresh row. */
+  readonly changed = output<void>();
 
   protected readonly preview = signal<RepoResetPreview | null>(null);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly result = signal<string | null>(null);
-  private changed = false;
+  private touched = false;
 
   /** Retry has no confirmation, so it never touches held work (D20); the service refuses it the same way. */
   protected readonly retryBlocked = computed(() => {
@@ -149,15 +152,24 @@ export class RepoDetailDialogComponent {
 
   protected async confirmReset(): Promise<void> {
     const p = this.preview();
+    const expected = (p?.holders ?? []).filter((h) => h.kind === 'Writes' && h.featureId).map((h) => h.featureId as string);
     await this.run(async () => {
       try {
-        await this.api.resetRepo(this.row().repoId, true);
+        await this.api.resetRepo(this.row().repoId, true, expected);
         this.result.set(`${p?.path ?? this.row().path} is back on ${p?.baseBranch ?? 'its base branch'} and up to date.`);
-      } finally {
-        // A failed reset can still have blocked Features and quarantined the copy.
-        this.changed = true;
         this.preview.set(null);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409 && e.warning) {
+          // The holders changed since the preview; nothing was done. Show the current effects and ask again.
+          this.preview.set(await this.api.repoResetPreview(this.row().repoId));
+        } else {
+          // A failed reset can still have blocked Features and quarantined the copy.
+          this.preview.set(null);
+          this.markChanged();
+        }
+        throw e;
       }
+      this.markChanged();
     });
   }
 
@@ -167,13 +179,18 @@ export class RepoDetailDialogComponent {
         await this.api.retryRepoCleanup(this.row().repoId);
         this.result.set(`${this.row().path} is back on its base branch and available again.`);
       } finally {
-        this.changed = true;
+        this.markChanged();
       }
     });
   }
 
   protected close(): void {
-    if (!this.busy()) this.closed.emit(this.changed);
+    if (!this.busy()) this.closed.emit(this.touched);
+  }
+
+  private markChanged(): void {
+    this.touched = true;
+    this.changed.emit();
   }
 
   private async run(action: () => Promise<void>): Promise<void> {
