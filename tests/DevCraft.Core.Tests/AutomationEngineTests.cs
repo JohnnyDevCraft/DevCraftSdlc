@@ -532,6 +532,118 @@ public class AutomationEngineTests
         Assert.True(report.RescanAgents);
         Assert.Contains(h.Log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Message.Contains("Missing Agent"));
     }
+
+    private static (WorkItem Item, Project Project) ReadyAdoItem(Harness h, bool ready = true)
+    {
+        h.Options.BuiltInAgents = new BuiltInAgentChoice("Claude Code", "opus", null);
+        var item = new WorkItemWorkflow(h.Context, h.Clock).Create(new WorkItem { Name = "New", System = WorkItemSystem.ADO, ExternalId = "42", AutomationLevel = AutomationLevel.Full });
+        var project = new Project { Name = "Api", RemoteRepoUrl = "https://example.test/api" };
+        h.Context.Projects.Add(project);
+        h.Context.SaveChanges();
+        new WorkItemProjectWorkflow(h.Context, h.Clock).Add(item.Id, project.Id, writes: true);
+        if (ready)
+        {
+            Assert.True(new WorkItemWorkflow(h.Context, h.Clock).MarkReady(item.Id).Ok);
+        }
+
+        return (item, project);
+    }
+
+    [Fact]
+    public async Task WorkInit_Unattended_PromptSaysFailFastWithAuthRequired()
+    {
+        using var h = new Harness();
+        var (item, _) = ReadyAdoItem(h);
+
+        await h.Engine().TickAsync();
+
+        var launch = Assert.Single(h.Launcher.Launches);
+        Assert.False(launch.Interactive);
+        var prompt = File.ReadAllText(launch.PromptFile);
+        Assert.Contains("You are running unattended", prompt);
+        Assert.Contains("\"authRequired\": true", prompt);
+        Assert.Contains($"/api/runs/{h.Context.AgentRuns.Single().Id}/fail", prompt);
+    }
+
+    [Fact]
+    public async Task WorkInit_FailWithAuthRequired_ThenInteractiveRerun_OpensTerminalWithSamePrompt()
+    {
+        using var h = new Harness();
+        var (item, _) = ReadyAdoItem(h);
+        await h.Engine().TickAsync();
+        var first = h.Context.AgentRuns.Single();
+
+        Assert.True(new AgentRunReporter(h.Context, h.Clock).Fail(first.Id, "The Azure DevOps MCP needs a browser login.", authRequired: true).Ok);
+        await h.Engine().TickAsync();
+
+        var failed = h.Context.WorkItems.Single(w => w.Id == item.Id);
+        Assert.Equal(WorkItemStatus.Unapproved, failed.Status);
+        Assert.Contains("interactive sign-in", failed.LastError);
+        var failure = WorkInitFailure.Last(h.Context, failed);
+        Assert.NotNull(failure);
+        Assert.True(failure.AuthRequired);
+
+        var result = h.Engine().StartWorkInitInteractive(item.Id);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal(2, h.Launcher.Launches.Count);
+        var unattended = h.Launcher.Launches[0];
+        var interactive = h.Launcher.Launches[1];
+        Assert.True(interactive.Interactive);
+        var run = h.Context.AgentRuns.Single(r => r.Id != first.Id);
+        Assert.True(run.Interactive);
+        Assert.Equal(AgentRunKind.WorkInit, run.Kind);
+        var refreshed = h.Context.WorkItems.Single(w => w.Id == item.Id);
+        Assert.Equal(WorkItemStatus.Ready, refreshed.Status);
+        Assert.Null(refreshed.LastError);
+        Assert.Null(WorkInitFailure.Last(h.Context, refreshed));
+
+        // The same prompt, apart from the run ID and the sign-in paragraph.
+        var before = File.ReadAllText(unattended.PromptFile).Replace(first.Id.ToString(), "RUN");
+        var after = File.ReadAllText(interactive.PromptFile).Replace(run.Id.ToString(), "RUN");
+        Assert.Contains("ask the operator to complete it here", after);
+        Assert.DoesNotContain("You are running unattended", after);
+        Assert.Equal(
+            before.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Id = first.Id }).Replace(first.Id.ToString(), "RUN"), "SIGN-IN"),
+            after.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Interactive = true }), "SIGN-IN"));
+
+        // The loop does not start a second, unattended Init while the interactive one is open.
+        await h.Engine().TickAsync();
+        Assert.Equal(2, h.Launcher.Launches.Count);
+    }
+
+    [Fact]
+    public async Task WorkInit_Interactive_RefusedWhileRunningOrWithoutProjects()
+    {
+        using var h = new Harness();
+        var (item, _) = ReadyAdoItem(h);
+        await h.Engine().TickAsync();
+
+        Assert.False(h.Engine().StartWorkInitInteractive(item.Id).Ok);
+        Assert.Single(h.Launcher.Launches);
+
+        var bare = new WorkItemWorkflow(h.Context, h.Clock).Create(new WorkItem { Name = "Bare", System = WorkItemSystem.ADO });
+        var refused = h.Engine().StartWorkInitInteractive(bare.Id);
+        Assert.False(refused.Ok);
+        Assert.Equal(WorkItemWorkflow.NoProjects, refused.Error);
+    }
+
+    [Fact]
+    public async Task WorkInit_PlainFailure_OffersRerunWithoutAuthFlag()
+    {
+        using var h = new Harness();
+        var (item, _) = ReadyAdoItem(h);
+        await h.Engine().TickAsync();
+        var run = h.Context.AgentRuns.Single();
+
+        new AgentRunReporter(h.Context, h.Clock).Fail(run.Id, "No such work item.");
+        await h.Engine().TickAsync();
+
+        var failure = WorkInitFailure.Last(h.Context, h.Context.WorkItems.Single(w => w.Id == item.Id));
+        Assert.NotNull(failure);
+        Assert.False(failure.AuthRequired);
+        Assert.Equal("WorkInit failed: No such work item.", h.Context.WorkItems.Single(w => w.Id == item.Id).LastError);
+    }
 }
 
 public class WorkingCopyAllocatorTests

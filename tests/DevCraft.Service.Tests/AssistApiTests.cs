@@ -190,3 +190,29 @@ public class AssistApiTests : IClassFixture<ServiceFactory>
         Assert.Contains(page.Items, e => e.Category == "Assist" && e.Level == Microsoft.Extensions.Logging.LogLevel.Error);
     }
 }
+
+[Collection("Service")]
+public class AgentInstructionsMcpApiTests : IClassFixture<ServiceFactory>
+{
+    private readonly ServiceFactory _factory;
+
+    public AgentInstructionsMcpApiTests(ServiceFactory factory)
+    {
+        _factory = factory;
+        _factory.CreateClient().Dispose();
+    }
+
+    [Fact]
+    public async Task Get_IncludesMcpServerConfig_AndPromptsUseTheMcpTools()
+    {
+        var body = await _factory.Authorized().GetFromJsonAsync<JsonObject>("/api/agent-instructions");
+
+        var mcp = body!["mcp"]!;
+        Assert.Equal("mcp", mcp["arguments"]!.AsArray().Last()!.GetValue<string>());
+        Assert.Contains("\"devcraft\"", mcp["json"]!.GetValue<string>());
+        Assert.StartsWith("[mcp_servers.devcraft]", mcp["codexToml"]!.GetValue<string>());
+        Assert.DoesNotContain(_factory.Token, mcp.ToJsonString());
+        Assert.Contains(DevCraft.Core.Mcp.DevCraftMcpServer.RequestTool, body["text"]!.GetValue<string>());
+        Assert.True(File.Exists(Path.Combine(_factory.DataFolder, "mcp", "devcraft-mcp.json")));
+    }
+}

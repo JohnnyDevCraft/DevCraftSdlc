@@ -33,16 +33,22 @@ function item(extra: Partial<WorkItemDetail> = {}): WorkItemDetail {
   };
 }
 
+let lastFixture: { detectChanges(): void; whenStable(): Promise<unknown> };
+let lastApi: { initInteractive: ReturnType<typeof vi.fn>; workItem: ReturnType<typeof vi.fn> };
+
 async function render(detail: WorkItemDetail) {
   const api = {
     workItem: vi.fn().mockResolvedValue(detail),
     list: vi.fn().mockResolvedValue([{ id: 'p1', name: 'Api' }, { id: 'p2', name: 'Web' }]),
+    initInteractive: vi.fn().mockResolvedValue({}),
   };
+  lastApi = api;
   await TestBed.configureTestingModule({
     imports: [WorkItemDetailComponent],
     providers: [provideRouter([]), { provide: ApiService, useValue: api }, { provide: EventsService, useValue: { messages: new Subject() } }],
   }).compileComponents();
   const fixture = TestBed.createComponent(WorkItemDetailComponent);
+  lastFixture = fixture;
   fixture.componentRef.setInput('id', 'w1');
   fixture.detectChanges();
   for (let i = 0; i < 3; i++) {
@@ -55,6 +61,24 @@ async function render(detail: WorkItemDetail) {
 }
 
 describe('WorkItemDetail', () => {
+  it('offers Run Init interactively after a sign-in failure', async () => {
+    const element = await render(
+      item({ lastError: 'WorkInit failed: the tracker needs an interactive sign-in.', initFailure: { runId: 'r1', authRequired: true, interactive: false } }),
+    );
+
+    const panel = element.querySelector('[data-init-failure]');
+    expect(panel?.textContent).toContain('sign in');
+    (element.querySelector('[data-init-interactive]') as HTMLButtonElement).click();
+    expect(lastApi.initInteractive).toHaveBeenCalledWith('w1');
+  });
+
+  it('hides Run Init interactively while Init runs or when it has not failed', async () => {
+    expect((await render(item())).querySelector('[data-init-interactive]')).toBeNull();
+    TestBed.resetTestingModule();
+    const running = await render(item({ initRunning: true, initFailure: { runId: 'r1', authRequired: false, interactive: false } }));
+    expect(running.querySelector('[data-init-interactive]')).toBeNull();
+  });
+
   it('shows the repo group wait notice', async () => {
     const element = await render(item({ waitingForRepoGroup: true }));
 
@@ -196,5 +220,21 @@ describe('WorkItemDetail', () => {
   it('shows the AI Assistance button in the header', async () => {
     const element = await render(item({}));
     expect(element.querySelector('.page-head [data-ai-assist]')).toBeTruthy();
+  });
+
+  it('Refresh reloads the Work Item and shows the new status', async () => {
+    const element = await render(item({ status: 'Ready' }));
+    lastApi.workItem.mockResolvedValue(item({ status: 'InProgress' }));
+
+    expect(element.textContent).toContain('Ready');
+
+    (element.querySelector('[data-refresh]') as HTMLButtonElement).click();
+    for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r));
+    await lastFixture.whenStable();
+    lastFixture.detectChanges();
+
+    expect(lastApi.workItem).toHaveBeenCalledTimes(2);
+    expect(element.textContent).toContain('InProgress');
+    expect(element.querySelector('[data-refresh]')?.textContent?.trim()).toBe('Refresh');
   });
 });

@@ -81,6 +81,9 @@ public static class WorkItemEndpoints
                 item.LastError,
                 waitingForRepoGroup = item.InitPlan != null,
                 initRunning = runs.Any(r => r.FeatureId == null && r.Kind == AgentRunKind.WorkInit),
+                initFailure = Core.Automation.WorkInitFailure.Last(db, item) is { } failure
+                    ? new { failure.RunId, failure.AuthRequired, failure.Interactive }
+                    : null,
                 activeRunLabel = ActiveRunLabel(runs),
                 activeRuns = runs.Select(r => new { r.Id, kind = r.Kind.ToString(), r.StartedAt, r.FeatureId, r.FeatureName }),
                 waitReasons,
@@ -248,7 +251,22 @@ public static class WorkItemEndpoints
             events.Publish("workitem", id);
             return ApiResults.From(result);
         });
+
+        MapInteractiveInit(items);
     }
+
+    /// <summary>Opens WorkItem Init in the operator's default terminal, with the unattended run's prompt.</summary>
+    private static void MapInteractiveInit(RouteGroupBuilder items) =>
+        items.MapPost("/{id:guid}/init-interactive", async (Guid id, EventHub events, TickCoordinator coordinator) =>
+        {
+            var result = await coordinator.WithEngineAsync((engine, _) => engine.StartWorkInitInteractive(id), CancellationToken.None);
+            if (result.Ok)
+            {
+                events.Publish("workitem", id);
+            }
+
+            return ApiResults.From(result);
+        });
 
     /// <summary>A Project list change may rerun Init or create Features, so the loop runs soon after (CL-007, CL-009).</summary>
     private static IResult Linked(Guid id, WorkflowResult result, EventHub events, TickCoordinator coordinator)

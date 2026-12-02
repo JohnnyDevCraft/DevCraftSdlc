@@ -369,7 +369,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
     }
 
     /// <summary>A Work Init, import or Summary run that could not do its job; nothing is changed (WI-11, R5.4).</summary>
-    public WorkflowResult Fail(Guid runId, string reason)
+    public WorkflowResult Fail(Guid runId, string reason, bool authRequired = false)
     {
         var summaryRun = db.AgentRuns.FirstOrDefault(r => r.Id == runId && r.Kind == AgentRunKind.Summary);
         if (summaryRun is not null)
@@ -390,7 +390,14 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
 
         var item = db.WorkItems.Single(w => w.Id == run.WorkItemId);
-        item.LastError = $"{run.Kind} failed: {reason}";
+        item.LastError = authRequired
+            ? $"{run.Kind} failed: the tracker needs an interactive sign-in. {reason}"
+            : $"{run.Kind} failed: {reason}";
+        if (authRequired && run.Kind == AgentRunKind.WorkInit)
+        {
+            run.Payload = WorkInitFailure.AuthRequiredPayload;
+        }
+
         if (run.Kind == AgentRunKind.WorkInit && item.Status == WorkItemStatus.Ready)
         {
             item.Status = WorkItemStatus.Unapproved;

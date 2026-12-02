@@ -18,8 +18,18 @@ public static class AssistEndpoints
 
     public static void Map(WebApplication app)
     {
-        app.MapGet("/api/agent-instructions", (ServiceEnvironment environment) =>
-            Results.Ok(new { text = DevCraftAgentPreamble.DesktopInstructions(Preamble(environment)) }));
+        app.MapGet("/api/agent-instructions", (ServiceEnvironment environment, DevCraft.Core.Mcp.McpLaunch mcp) =>
+            Results.Ok(new
+            {
+                text = DevCraftAgentPreamble.DesktopInstructions(Preamble(environment)),
+                mcp = new
+                {
+                    mcp.Command,
+                    mcp.Arguments,
+                    json = DevCraft.Core.Mcp.McpLaunch.ConfigJson(mcp.Command, mcp.Arguments),
+                    codexToml = DevCraft.Core.Mcp.McpLaunch.CodexToml(mcp.Command, mcp.Arguments),
+                },
+            }));
 
         app.MapPost("/api/assist/launch", async (AssistLaunchRequest request, ServiceEnvironment environment,
             IDbContextFactory<DevCraftDbContext> factory, IAssistLauncher launcher, IServiceActivityLog log) =>

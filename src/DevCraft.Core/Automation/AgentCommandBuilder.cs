@@ -5,9 +5,10 @@ namespace DevCraft.Core.Automation;
 /// <summary>Builds the shell command line that runs an agent with its prompt file on stdin (research R-6).</summary>
 public static class AgentCommandBuilder
 {
-    public static string Build(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell, bool windows)
+    public static string Build(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell, bool windows, Mcp.McpLaunch? mcp = null)
     {
         var parts = new List<string> { ExecutableToken(system, shell, windows) };
+        AddMcp(parts, system, mcp, shell);
         if (!string.IsNullOrWhiteSpace(system.Arguments))
         {
             parts.Add(system.Arguments.Trim());
@@ -25,14 +26,16 @@ public static class AgentCommandBuilder
     /// The command for an interactive session (RT-13): the system's interactive arguments, the model and thinking
     /// level, and a short opening message that points the agent at the prompt file.
     /// </summary>
-    public static string BuildInteractive(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell)
+    public static string BuildInteractive(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell, Mcp.McpLaunch? mcp = null)
     {
         var arguments = !string.IsNullOrWhiteSpace(system.InteractiveArguments)
             ? system.InteractiveArguments.Trim()
             : AgentSystemScanner.KnownSystems.FirstOrDefault(k => string.Equals(k.Executable, Path.GetFileNameWithoutExtension(system.Executable), StringComparison.OrdinalIgnoreCase))?.InteractiveArguments
               ?? throw new InvalidOperationException($"{system.Name} has no interactive arguments. Set them on the agent system to run it in a console window.");
 
-        var parts = new List<string> { ExecutableToken(system, shell, OperatingSystem.IsWindows()), arguments };
+        var parts = new List<string> { ExecutableToken(system, shell, OperatingSystem.IsWindows()) };
+        AddMcp(parts, system, mcp, shell);
+        parts.Add(arguments);
         AddValue(parts, system.ModelArg, model, shell);
         AddValue(parts, system.ThinkingLevelArg, thinkingLevel, shell);
         parts.Add(shell.Quote(OpeningMessage(promptFile)));
@@ -55,6 +58,15 @@ public static class AgentCommandBuilder
 
         var quoted = shell.Quote(system.ResolvedPath);
         return windows ? $"& {quoted}" : quoted;
+    }
+
+    /// <summary>The DevCraft MCP server for systems that take one on the command line, right after the executable.</summary>
+    private static void AddMcp(List<string> parts, AgentSystem system, Mcp.McpLaunch? mcp, IShellRunner shell)
+    {
+        if (mcp?.AgentArguments(system, shell) is { Length: > 0 } arguments)
+        {
+            parts.Add(arguments);
+        }
     }
 
     private static void AddValue(List<string> parts, string argument, string? value, IShellRunner shell)

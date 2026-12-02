@@ -40,6 +40,7 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
           <button type="button" class="btn ghost small" (click)="importFromTracker()">Import from tracker</button>
         }
         <a class="btn ghost small" [routerLink]="['/work-items', w.id, 'edit']">Edit</a>
+        <button type="button" class="btn ghost small" data-refresh [disabled]="refreshing()" (click)="refresh()">{{ refreshing() ? 'Refreshing…' : 'Refresh' }}</button>
         @if (w.status !== 'Complete' && w.status !== 'Canceled') {
           <button type="button" class="btn danger-ghost small" (click)="cancel()">Cancel</button>
         }
@@ -73,6 +74,24 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
 
       @if (w.lastError) {
         <p class="error-text panel pad" role="alert"><span class="label">Last error</span><br />{{ w.lastError }}</p>
+      }
+
+      @if (w.initFailure && !w.initRunning) {
+        <div class="panel pad" data-init-failure>
+          <p>
+            @if (w.initFailure.authRequired) {
+              WorkItem Init stopped because the tracker needs you to sign in, which an unattended run cannot do.
+            } @else {
+              WorkItem Init failed.
+            }
+            Run it in your default terminal with the same prompt, and answer the agent there.
+          </p>
+          <p class="actions">
+            <button type="button" class="btn primary small" data-init-interactive (click)="initInteractive()">
+              Run Init interactively
+            </button>
+          </p>
+        </div>
       }
 
       <div class="detail-grid">
@@ -203,6 +222,7 @@ export class WorkItemDetailComponent {
   readonly id = input.required<string>();
   protected readonly item = signal<WorkItemDetail | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly refreshing = signal(false);
   protected readonly canImport = computed(() => ['ADO', 'Jira', 'Trello'].includes(this.item()?.system ?? ''));
 
   constructor() {
@@ -213,6 +233,16 @@ export class WorkItemDetailComponent {
     inject(EventsService)
       .messages.pipe(debounceTime(300), takeUntilDestroyed(inject(DestroyRef)))
       .subscribe(() => void this.load());
+  }
+
+  /** Reloads on request, so status changes show without waiting for a server event. */
+  protected async refresh(): Promise<void> {
+    this.refreshing.set(true);
+    try {
+      await this.load();
+    } finally {
+      this.refreshing.set(false);
+    }
   }
 
   async load(): Promise<void> {
@@ -230,6 +260,10 @@ export class WorkItemDetailComponent {
 
   protected async rerunInit(): Promise<void> {
     await this.run(() => this.api.rerunInit(this.id()));
+  }
+
+  protected async initInteractive(): Promise<void> {
+    await this.run(() => this.api.initInteractive(this.id()));
   }
 
   protected async markReady(): Promise<void> {

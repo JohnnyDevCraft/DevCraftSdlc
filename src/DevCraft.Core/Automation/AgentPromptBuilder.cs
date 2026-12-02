@@ -124,9 +124,24 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         text.AppendLine("`{ \"dossier\": \"...\", \"description\": \"...\", \"reproSteps\": \"...\", \"acceptanceCriteria\": \"...\", \"projects\": [ { \"projectId\": \"...\", \"writes\": false } ], \"features\": [ { \"projectId\": \"...\", \"name\": \"...\", \"description\": \"...\", \"spec\": \"...\" } ] }`");
         text.AppendLine("(omit `dossier` for ad hoc and custom URL items; `projects` lists every Project in the final list with its `writes` value).").AppendLine();
         text.AppendLine($"If the Work Item cannot be understood or the tracker cannot be read, call `POST /api/runs/{run.Id}/fail` with `{{ \"reason\": \"...\" }}` instead. You must make exactly one of these calls.").AppendLine();
+        if (workItem.System is not (WorkItemSystem.AdHoc or WorkItemSystem.CustomUrl))
+        {
+            text.AppendLine(TrackerSignIn(run)).AppendLine();
+        }
+
         Endpoints(text, run);
         return text.ToString();
     }
+
+    /// <summary>
+    /// How to handle a tracker that needs an interactive sign-in. An unattended run fails at once with
+    /// <c>authRequired</c> so the operator can rerun it interactively; an interactive run asks the operator.
+    /// </summary>
+    public static string TrackerSignIn(AgentRun run) => run.Interactive
+        ? "The operator is in this session with you. If the tracker or one of its tools needs a sign-in (a browser login, a device code, a prompt), ask the operator to complete it here, then continue."
+        : $$"""
+          You are running unattended: no one can answer prompts or complete a browser sign-in. Prefer command-line tools and REST calls that use existing credentials over tools that open a login. If reading the tracker needs an interactive sign-in, do not wait for it: call `POST /api/runs/{{run.Id}}/fail` at once with `{ "reason": "...", "authRequired": true }`, naming the tool and the sign-in it asked for. The operator can then rerun Init interactively.
+          """.ReplaceLineEndings("\n").Trim();
 
     public string BuildImport(WorkItem workItem, AgentRun run, string skill, string reference, string workingDirectory)
     {
@@ -267,8 +282,9 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     {
         text.AppendLine("## Local DevCraft API").AppendLine();
         text.AppendLine(DevCraftAgentPreamble.ApiAccess(options.Preamble)).AppendLine();
-        text.AppendLine($"- Example: `curl -s -H \"Authorization: Bearer $TOKEN\" {options.ApiBaseUrl}/api/runs/{run.Id}`");
-        text.AppendLine($"- POST example: `curl -s -X POST -H \"Authorization: Bearer $TOKEN\" -H \"Content-Type: application/json\" -d @body.json {options.ApiBaseUrl}/api/runs/{run.Id}/complete`");
+        text.AppendLine($"- Example: `{Mcp.DevCraftMcpServer.RequestTool}` with `{{ \"method\": \"GET\", \"path\": \"/api/runs/{run.Id}\" }}`");
+        text.AppendLine($"- POST example: `{Mcp.DevCraftMcpServer.RequestTool}` with `{{ \"method\": \"POST\", \"path\": \"/api/runs/{run.Id}/complete\", \"body\": {{ ... }} }}`");
+        text.AppendLine($"- curl fallback: `curl -s -X POST -H \"Authorization: Bearer $TOKEN\" -H \"Content-Type: application/json\" -d @body.json {options.ApiBaseUrl}/api/runs/{run.Id}/complete`");
         text.AppendLine($"- `{{runId}}` is `{run.Id}`.");
     }
 }

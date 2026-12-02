@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ConnectionService } from './connection.service';
 import {
+  AgentInstructions,
   AgentListEntry,
   AgentRequest,
   AgentScanResult,
@@ -264,6 +265,11 @@ export class ApiService {
     return this.delete(`/api/workitems/${id}/projects/${projectId}${confirm ? '?confirm=true' : ''}`);
   }
 
+  /** Opens WorkItem Init in the operator's default terminal. */
+  initInteractive(id: string): Promise<unknown> {
+    return this.post(`/api/workitems/${id}/init-interactive`);
+  }
+
   rerunInit(id: string): Promise<unknown> {
     return this.post(`/api/workitems/${id}/rerun-init`);
   }
@@ -350,7 +356,7 @@ export class ApiService {
   }
 
   /** The Desktop Agent Instructions text, from the shared preamble (R2). */
-  agentInstructions(): Promise<{ text: string }> {
+  agentInstructions(): Promise<AgentInstructions> {
     return this.get('/api/agent-instructions');
   }
 

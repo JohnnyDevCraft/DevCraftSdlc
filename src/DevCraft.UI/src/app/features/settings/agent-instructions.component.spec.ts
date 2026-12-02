@@ -5,8 +5,15 @@ import { ApiService } from '../../core/api.service';
 
 const TEXT = 'Start by reading /home/me/.DevCraft/soul.md\nDevCraft API: http://127.0.0.1:5517';
 
-async function render() {
-  const api = { agentInstructions: vi.fn().mockResolvedValue({ text: TEXT }) };
+const MCP = {
+  command: '/home/me/.DevCraft/devcraft-service',
+  arguments: ['mcp'],
+  json: '{ "mcpServers": { "devcraft": { "command": "/home/me/.DevCraft/devcraft-service", "args": ["mcp"] } } }',
+  codexToml: '[mcp_servers.devcraft]\ncommand = "/home/me/.DevCraft/devcraft-service"\nargs = ["mcp"]\n',
+};
+
+async function render(mcp: typeof MCP | undefined = undefined) {
+  const api = { agentInstructions: vi.fn().mockResolvedValue({ text: TEXT, mcp }) };
   await TestBed.configureTestingModule({
     imports: [AgentInstructionsComponent],
     providers: [provideRouter([]), { provide: ApiService, useValue: api }],
@@ -56,5 +63,23 @@ describe('AgentInstructions', () => {
     (element.querySelector('[data-copy]') as HTMLButtonElement).click();
     await settle(fixture);
     expect(writeClipboard).toHaveBeenCalledWith(TEXT);
+  });
+
+  it('shows the MCP server config and copies it', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { fixture, element } = await render(MCP);
+    expect(element.querySelector('[data-mcp-json]')?.textContent).toBe(MCP.json);
+    expect(element.querySelector('[data-mcp-toml]')?.textContent).toBe(MCP.codexToml);
+    (element.querySelector('[data-copy-mcp-toml]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(writeText).toHaveBeenCalledWith(MCP.codexToml);
+    expect(element.querySelector('[data-copy-mcp-toml]')?.textContent).toContain('Copied');
+    expect(element.querySelector('[data-copy]')?.textContent).not.toContain('Copied');
+  });
+
+  it('hides the MCP section when the service does not report one', async () => {
+    const { element } = await render();
+    expect(element.querySelector('[data-mcp]')).toBeNull();
   });
 });

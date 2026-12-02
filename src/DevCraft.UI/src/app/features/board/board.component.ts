@@ -28,7 +28,7 @@ export function orderColumns(response: BoardResponse | null, includeClosed: bool
         <input type="checkbox" [checked]="includeClosed()" (change)="toggleClosed()" />
         <span class="label">Show Complete &amp; Canceled</span>
       </label>
-      <button type="button" class="btn ghost small" (click)="load()">Refresh</button>
+      <button type="button" class="btn ghost small" data-refresh [disabled]="refreshing()" (click)="refresh()">{{ refreshing() ? 'Refreshing…' : 'Refresh' }}</button>
     </header>
 
     @if (error()) {
@@ -72,6 +72,7 @@ export class BoardComponent {
   protected readonly includeClosed = signal(false);
   private readonly response = signal<BoardResponse | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly refreshing = signal(false);
 
   protected readonly columns = computed(() => orderColumns(this.response(), this.includeClosed()));
   protected readonly errors = computed(() => {
@@ -82,6 +83,16 @@ export class BoardComponent {
   constructor() {
     void this.load();
     this.events.messages.pipe(debounceTime(250), takeUntilDestroyed(inject(DestroyRef))).subscribe(() => void this.load());
+  }
+
+  /** Reloads on request, so status changes show without waiting for a server event. */
+  protected async refresh(): Promise<void> {
+    this.refreshing.set(true);
+    try {
+      await this.load();
+    } finally {
+      this.refreshing.set(false);
+    }
   }
 
   async load(): Promise<void> {
