@@ -140,6 +140,8 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
             }
             else
             {
+                // Keep the Feature so the retry knows this copy may still be on the Feature's branch.
+                feature.Repo!.CleanupFeatureId = feature.Id;
                 Fail(feature.Repo!, path, RecoveryFor(result, target, path), report);
             }
         }

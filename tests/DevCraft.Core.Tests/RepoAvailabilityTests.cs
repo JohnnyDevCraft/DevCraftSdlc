@@ -648,4 +648,27 @@ public class RepoAvailabilityTests
         Assert.Empty(report.ResetCopies);
         Assert.Single(report.CleanupFailures);
     }
+
+    [Fact]
+    public void ResetReleasedCopies_LegacyCheckoutFailsOnce_RecoversAfterBackoff()
+    {
+        using var w = new World();
+        var feature = w.AddFeature(w.Api, w.GroupA, FeatureStatus.Complete, 72, "john/feature/wi-72");
+        var path = Path.Combine("/a", "api");
+        w.Git.Branches[path] = "john/feature/wi-72";
+        w.Git.ResetOutcomes[path] = GitSyncOutcome.CheckoutFailed;
+        w.Availability().ResetReleasedCopies(new TickReport());
+        var failed = w.Db.Repos.Single(r => r.Id == w.RepoOf(w.GroupA, w.Api).Id);
+        Assert.Equal(RepoCleanupStatus.Failed, failed.CleanupStatus);
+        Assert.Equal(feature.Id, failed.CleanupFeatureId);
+
+        w.Git.ResetOutcomes.Remove(path);
+        w.Clock.Advance(RepoCleanup.RetryBackoff);
+        var report = new TickReport();
+        w.Availability().ResetReleasedCopies(report);
+
+        Assert.Equal(2, w.Git.Resets.Count);
+        Assert.Equal(RepoCleanupStatus.None, w.Db.Repos.Single(r => r.Id == failed.Id).CleanupStatus);
+        Assert.Contains(path, report.RecoveredCopies);
+    }
 }
