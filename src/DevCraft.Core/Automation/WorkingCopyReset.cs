@@ -17,6 +17,12 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
     private readonly RepoAvailability _availability = new(db, git, baseBranch, clock);
     private readonly FeatureWorkflow _features = new(db, clock);
 
+    /// <summary>Cleanup failures and recoveries from the last command, for the same service-log lines a tick writes (Req 13).</summary>
+    public TickReport Report { get; } = new();
+
+    /// <summary>True when the last command changed state (runs, Features or cleanup state); a refusal changes nothing.</summary>
+    public bool Changed { get; private set; }
+
     /// <summary>Read-only: never clones, fetches or changes anything (D17).</summary>
     public RepoResetPreview? Preview(Guid repoId)
     {
@@ -24,7 +30,11 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
         return repo is null ? null : Build(repo);
     }
 
-    public WorkflowResult Reset(Guid repoId, bool confirmed)
+    /// <param name="expectedFeatureIds">
+    /// The holding Features the operator saw in the preview. When given and the Features holding the copy now differ, the
+    /// reset is not run and the operator is asked to confirm again with the current effects.
+    /// </param>
+    public WorkflowResult Reset(Guid repoId, bool confirmed, IReadOnlyCollection<Guid>? expectedFeatureIds = null)
     {
         var repo = Load(repoId);
         if (repo is null)
@@ -38,14 +48,22 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
             return WorkflowResult.Fail("Reset Repository is not possible: " + string.Join(" ", preview.Blockers));
         }
 
+        var effects = preview.Effects.Count == 0 ? "No Feature holds it." : string.Join(" ", preview.Effects);
         if (!confirmed)
         {
-            var effects = preview.Effects.Count == 0 ? "No Feature holds it." : string.Join(" ", preview.Effects);
             return WorkflowResult.NeedsConfirmation($"Reset {preview.Path} to {preview.BaseBranch}? {effects}");
         }
 
         var path = preview.Path;
         var writers = preview.Holders.Where(h => h.Kind == CopyHolderKind.Writes && h.FeatureId is not null).ToList();
+        if (expectedFeatureIds is not null && !writers.Select(w => w.FeatureId!.Value).ToHashSet().SetEquals(expectedFeatureIds))
+        {
+            return WorkflowResult.NeedsConfirmation(
+                $"The Features holding {path} changed since the preview. Reset {path} to {preview.BaseBranch}? {effects}");
+        }
+
+        var wasFailed = repo.CleanupStatus == RepoCleanupStatus.Failed;
+        Changed = true;
         foreach (var writer in writers.Where(w => w.IsActive))
         {
             stopRuns(writer.FeatureId!.Value);
@@ -63,6 +81,7 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
             }
 
             RepoCleanup.MarkFailed(repo, message, clock.UtcNow);
+            Report.CleanupFailures.Add(new CleanupFailure(path, message, !wasFailed));
             db.SaveChanges();
             return WorkflowResult.Fail(message);
         }
@@ -79,11 +98,18 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
         {
             var reason = RepoAvailability.RecoveryFor(result, preview.BaseBranch, path);
             RepoCleanup.MarkFailed(repo, reason, clock.UtcNow);
+            Report.CleanupFailures.Add(new CleanupFailure(path, reason, !wasFailed));
             db.SaveChanges();
             return WorkflowResult.Fail(reason);
         }
 
+        if (wasFailed)
+        {
+            Report.RecoveredCopies.Add(path);
+        }
+
         RepoCleanup.Clear(repo);
+        Report.ResetCopies.Add(path);
         db.SaveChanges();
         return WorkflowResult.Success;
     }
@@ -117,7 +143,8 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
             return WorkflowResult.Fail($"Repo Group path for {path} is not a full path; set it in Repo Groups.");
         }
 
-        var recycled = _availability.Recycle(repo, new TickReport());
+        Changed = true;
+        var recycled = _availability.Recycle(repo, Report);
         db.SaveChanges();
         return recycled ? WorkflowResult.Success : WorkflowResult.Fail(repo.CleanupError ?? "The copy could not return to its base branch.");
     }

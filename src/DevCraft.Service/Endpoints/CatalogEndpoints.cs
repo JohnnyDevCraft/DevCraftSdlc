@@ -31,7 +31,8 @@ public static class CatalogEndpoints
 
     public sealed record ValueRequest(string? Name, string? Value);
 
-    public sealed record ResetRequest(bool Confirmed);
+    /// <summary>Reset Repository. <paramref name="ExpectedFeatureIds"/> are the holders the operator saw in the preview.</summary>
+    public sealed record ResetRequest(bool Confirmed, Guid[]? ExpectedFeatureIds = null);
 
     public static void Map(WebApplication app)
     {
@@ -199,36 +200,56 @@ public static class CatalogEndpoints
         });
         app.MapPost("/api/repos/{id:guid}/reset", async (Guid id, ResetRequest? body, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
         {
-            var result = await coordinator.WithEngineAsync((engine, db) => db.Repos.Any(r => r.Id == id)
-                ? new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, featureId => engine.StopRuns(featureId, null)).Reset(id, body?.Confirmed == true)
-                : null, CancellationToken.None);
-            return RepoChanged(id, result, coordinator, events);
+            var outcome = await coordinator.WithEngineAsync((engine, db) =>
+            {
+                if (!db.Repos.Any(r => r.Id == id))
+                {
+                    return null;
+                }
+
+                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, featureId => engine.StopRuns(featureId, null));
+                var result = reset.Reset(id, body?.Confirmed == true, body?.ExpectedFeatureIds);
+                engine.LogCleanupChanges(reset.Report);
+                return new RepoCommandOutcome(result, reset.Changed);
+            }, CancellationToken.None);
+            return RepoChanged(id, outcome, coordinator, events);
         });
         app.MapPost("/api/repos/{id:guid}/cleanup/retry", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
         {
-            var result = await coordinator.WithEngineAsync((_, db) => db.Repos.Any(r => r.Id == id)
-                ? new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { }).Retry(id)
-                : null, CancellationToken.None);
-            return RepoChanged(id, result, coordinator, events);
+            var outcome = await coordinator.WithEngineAsync((engine, db) =>
+            {
+                if (!db.Repos.Any(r => r.Id == id))
+                {
+                    return null;
+                }
+
+                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { });
+                var result = reset.Retry(id);
+                engine.LogCleanupChanges(reset.Report);
+                return new RepoCommandOutcome(result, reset.Changed);
+            }, CancellationToken.None);
+            return RepoChanged(id, outcome, coordinator, events);
         });
     }
 
-    private static IResult RepoChanged(Guid id, DevCraft.Core.Workflow.WorkflowResult? result, TickCoordinator coordinator, EventHub events)
+    private sealed record RepoCommandOutcome(DevCraft.Core.Workflow.WorkflowResult Result, bool Changed);
+
+    private static IResult RepoChanged(Guid id, RepoCommandOutcome? outcome, TickCoordinator coordinator, EventHub events)
     {
-        if (result is null)
+        if (outcome is null)
         {
             return ApiResults.NotFound(nameof(Repo));
         }
 
-        if (result.Warning is null)
+        if (outcome.Changed)
         {
-            // A refusal changes nothing, but a failed reset still changes state (Features blocked, copy quarantined).
+            // Refusals and confirmation requests change nothing; a failed reset still can (Features blocked, copy quarantined).
             events.Publish("repo", id);
             events.Publish("feature");
             coordinator.Trigger();
         }
 
-        return ApiResults.From(result);
+        return ApiResults.From(outcome.Result);
     }
 
     private static void MapProjects(WebApplication app)

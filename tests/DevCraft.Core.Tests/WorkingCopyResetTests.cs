@@ -408,4 +408,87 @@ public class WorkingCopyResetTests : IDisposable
         Assert.Null(_db.AgentRuns.Single(r => r.Id == review.Id).EndedAt);
         Assert.Empty(_git.Resets);
     }
+
+    [Fact]
+    public void Reset_ConfirmedWithStaleHolders_NeedsConfirmationAndChangesNothing()
+    {
+        _git.Branches[_apiPath] = "main";
+        // The operator confirmed a preview with no holders; a tick then gave the copy to Feature 20.
+        AddFeature(_api, _apiCopy, 20);
+        var reset = Reset();
+
+        var result = reset.Reset(_apiCopy.Id, confirmed: true, expectedFeatureIds: []);
+
+        Assert.NotNull(result.Warning);
+        Assert.Contains("changed", result.Warning);
+        Assert.Contains("Feature 20", result.Warning);
+        Assert.Empty(_git.Resets);
+        Assert.Equal(_apiCopy.Id, _db.Features.Single().RepoId);
+        Assert.False(reset.Changed);
+    }
+
+    [Fact]
+    public void Reset_ConfirmedWithMatchingHolders_Resets()
+    {
+        _git.Branches[_apiPath] = "main";
+        var feature = AddFeature(_api, _apiCopy, 21);
+
+        var result = Reset().Reset(_apiCopy.Id, confirmed: true, expectedFeatureIds: [feature.Id]);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Single(_git.Resets);
+        Assert.Equal(FeatureStatus.Blocked, _db.Features.Single().Status);
+    }
+
+    [Fact]
+    public void Reset_RefusedByBlocker_ReportsNoChange()
+    {
+        _git.Dirty.Add(_apiPath);
+        var reset = Reset();
+
+        var result = reset.Reset(_apiCopy.Id, confirmed: true);
+
+        Assert.NotNull(result.Error);
+        Assert.False(reset.Changed);
+    }
+
+    [Fact]
+    public void Reset_PullFails_ReportsChangeAndCleanupFailure()
+    {
+        _git.Branches[_apiPath] = "main";
+        _git.ResetOutcomes[_apiPath] = GitSyncOutcome.PullFailed;
+        var reset = Reset();
+
+        reset.Reset(_apiCopy.Id, confirmed: true);
+
+        Assert.True(reset.Changed);
+        var failure = Assert.Single(reset.Report.CleanupFailures);
+        Assert.Equal(_apiPath, failure.Path);
+        Assert.True(failure.Changed);
+    }
+
+    [Fact]
+    public void Retry_FailedCopyNowFixed_ReportsRecovery()
+    {
+        _git.Branches[_apiPath] = "main";
+        RepoCleanup.MarkFailed(_apiCopy, "pull failed", _clock.UtcNow);
+        _db.SaveChanges();
+        var reset = Reset();
+
+        var result = reset.Retry(_apiCopy.Id);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.True(reset.Changed);
+        Assert.Equal([_apiPath], reset.Report.RecoveredCopies);
+    }
+
+    [Fact]
+    public void Retry_NothingToRetry_ReportsNoChange()
+    {
+        var reset = Reset();
+
+        reset.Retry(_apiCopy.Id);
+
+        Assert.False(reset.Changed);
+    }
 }

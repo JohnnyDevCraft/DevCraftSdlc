@@ -55,8 +55,11 @@ public sealed class AutomationEngine(
         return report;
     }
 
-    /// <summary>Writes cleanup state changes to the service log once, not on every tick (D8).</summary>
-    private void LogCleanupChanges(TickReport report)
+    /// <summary>
+    /// Writes cleanup state changes to the service log once, not on every tick (D8). The operator's Reset and Retry call it
+    /// too, so their failures and recoveries read the same as the loop's.
+    /// </summary>
+    public void LogCleanupChanges(TickReport report)
     {
         foreach (var failure in report.CleanupFailures.Where(f => f.Changed))
         {

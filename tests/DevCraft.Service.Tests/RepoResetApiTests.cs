@@ -168,4 +168,49 @@ public class RepoResetApiTests : IClassFixture<ServiceFactory>, IDisposable
         Assert.Equal("Blocked", detail["card"]!["status"]!.GetValue<string>());
         Assert.Null(detail["card"]!["workingCopy"]);
     }
+
+    [Fact]
+    public async Task Reset_ConfirmedWithStaleHolders_Returns409WarningAndKeepsHolder()
+    {
+        var copy = SeedCopy();
+        var featureId = SeedFeature(copy, withOpenRun: false);
+
+        // The preview the operator confirmed listed no holders.
+        var response = await _factory.Authorized().PostAsJsonAsync($"/api/repos/{copy.RepoId}/reset", new { confirmed = true, expectedFeatureIds = Array.Empty<Guid>() });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Contains("changed since the preview", body["warning"]!.GetValue<string>());
+        Assert.Contains("Reset me", body["warning"]!.GetValue<string>());
+        Assert.Equal(copy.RepoId, _factory.WithDb(db => db.Features.Single(f => f.Id == featureId).RepoId));
+    }
+
+    [Fact]
+    public async Task Reset_ConfirmedWithMatchingHolders_Resets()
+    {
+        var copy = SeedCopy();
+        var featureId = SeedFeature(copy, withOpenRun: false);
+
+        var response = await _factory.Authorized().PostAsJsonAsync($"/api/repos/{copy.RepoId}/reset", new { confirmed = true, expectedFeatureIds = new[] { featureId } });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(_factory.WithDb(db => db.Features.Single(f => f.Id == featureId).RepoId));
+    }
+
+    [Fact]
+    public async Task Retry_Recovered_WritesCleanupLineToServiceLog()
+    {
+        var copy = SeedCopy();
+        _sandbox.Must(copy.Path, "commit", "--allow-empty", "-m", "Local only");
+        var client = _factory.Authorized();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/repos/{copy.RepoId}/reset", new { confirmed = true })).StatusCode);
+        _sandbox.Must(copy.Path, "push", "origin", "main");
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/repos/{copy.RepoId}/cleanup/retry", null)).StatusCode);
+
+        var failed = await client.GetFromJsonAsync<JsonObject>("/api/service-log?level=Warning&contains=" + Uri.EscapeDataString(copy.Path + " could not return"));
+        Assert.True(failed!["total"]!.GetValue<int>() >= 1);
+        var recovered = await client.GetFromJsonAsync<JsonObject>("/api/service-log?contains=" + Uri.EscapeDataString(copy.Path + " is back on its base branch"));
+        Assert.True(recovered!["total"]!.GetValue<int>() >= 1);
+    }
 }
