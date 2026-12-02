@@ -67,4 +67,24 @@ describe('WorkItems', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr [data-ai-assist]').length).toBe(1);
   });
+
+  it('Refresh reloads the list and shows the new status', async () => {
+    const api = { workItems: vi.fn().mockResolvedValueOnce([summary({ status: 'Ready' })]).mockResolvedValue([summary({ status: 'InProgress' })]) };
+    await TestBed.configureTestingModule({
+      imports: [WorkItemsComponent],
+      providers: [provideRouter([]), { provide: ApiService, useValue: api }, { provide: EventsService, useValue: { messages: new Subject<ServiceEvent>() } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(WorkItemsComponent);
+    await new Promise((r) => setTimeout(r));
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('tbody')?.textContent).toContain('Ready');
+
+    (element.querySelector('[data-refresh]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.workItems).toHaveBeenCalledTimes(2);
+    expect(element.querySelector('tbody')?.textContent).toContain('InProgress');
+  });
 });

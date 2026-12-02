@@ -21,12 +21,15 @@ public static class DevCraftAgentPreamble
         Rules: ask the operator before changing settings or agents, deleting anything, or starting, stopping or approving automation. Never copy the token anywhere. Write Feature code only in its Implementation state.
         """.ReplaceLineEndings("\n").Trim();
 
-    /// <summary>How to reach the local DevCraft API: base URL, token file (POSIX and PowerShell), and the reference file.</summary>
+    /// <summary>
+    /// How to reach the local DevCraft API: through the DevCraft MCP tools, or with curl and the token file (POSIX and
+    /// PowerShell) when those tools are missing; and the reference file.
+    /// </summary>
     public static string ApiAccess(PreambleContext context) => $"""
-        DevCraft API: {context.ApiBaseUrl}. Send `Authorization: Bearer $TOKEN`, reading the token from the file at call time:
+        DevCraft API: {context.ApiBaseUrl}. Use the DevCraft MCP tools `{Mcp.DevCraftMcpServer.RequestTool}` (method, path, body) and `{Mcp.DevCraftMcpServer.ReferenceTool}`. Without them, use curl with `Authorization: Bearer $TOKEN`, reading the token at call time:
         - macOS/Linux: `TOKEN=$(cat '{context.TokenFile}')`
-        - Windows PowerShell: `$TOKEN = (Get-Content -Raw '{context.TokenFile}').Trim()`
-        Read {context.ApiReferencePath} before calling it: endpoints, examples, approvals.
+        - PowerShell: `$TOKEN = (Get-Content -Raw '{context.TokenFile}').Trim()`
+        Read the reference first (the tool, or {context.ApiReferencePath}): endpoints, examples, approvals.
         """.ReplaceLineEndings("\n").Trim();
 
     /// <summary>
@@ -44,18 +47,18 @@ public static class DevCraftAgentPreamble
         var featuresDirectory = Path.Combine(profileDirectory, "features");
         return $"""
             DevCraft (dormant):
-            Read these files now so you know DevCraft, but do NOT apply any of their rules yet:
+            Read these files now, but do NOT apply any of their rules yet:
             - {Path.Combine(profileDirectory, "DevCraft.md")}: the DevCraft operating rules.
             - {Path.Combine(profileDirectory, "initialized.md")}: how DevCraft is organized.
-            - {Path.Combine(profileDirectory, "configure.json")}: the catalog of skills, standards, architectures, templates, project types and feature storage types. Each entry has a Path relative to {profileDirectory}.
+            - {Path.Combine(profileDirectory, "configure.json")}: the catalog of library items and feature storage types. Each entry has a Path relative to {profileDirectory}.
 
-            Until the operator says "Activate DevCraft", behave as an ordinary assistant with the identity and any situational awareness above. A repository that contains a .devcraft folder does not activate DevCraft.
+            Until the operator says "Activate DevCraft", act as an ordinary assistant with the identity and situational awareness above. A repository that contains a .devcraft folder does not activate DevCraft.
 
-            When the operator says "Activate DevCraft", apply the DevCraft rules for the rest of this thread only. Then find feature information this way:
+            When the operator says "Activate DevCraft", apply the DevCraft rules for the rest of this thread only, and find features this way:
             1. In the repository, read .devcraft/AGENT.md and .devcraft/configure.json. Use ProjectKey and SelectedFeatureStorage. Its Features list holds only repo-central features.
-            2. Open {Path.Combine(featuresDirectory, "projects.json")} and find the project whose "id" equals ProjectKey. That file indexes every feature of the project, whatever its storage type: "slug", "folder-name", "storage-type", "status", "work-item-id", "work-item-title", "external-reference" (the work item URL) and "branch".
+            2. Open {Path.Combine(featuresDirectory, "projects.json")} and find the project whose "id" equals ProjectKey. That file indexes every feature of the project, whatever its storage type: "folder-name", "storage-type", "status", "work-item-id" and "branch".
             3. Read {Path.Combine(profileDirectory, "feature-storage", "<storage-type>.md")} for where that storage type keeps artifacts.
-            4. System-central artifacts are in the profile's features/<folder-name> (spec.md first); repo-central ones in the repository's .devcraft/features/<folder-name>.
+            4. Artifacts: system-central in the profile's features/<folder-name> (spec.md first), repo-central in .devcraft/features/<folder-name>.
             5. To change a feature's status, edit only its "status", re-reading the file first; other sessions may write it.
             """;
     }

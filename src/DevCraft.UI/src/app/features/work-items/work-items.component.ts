@@ -21,7 +21,7 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
       <span class="spacer"></span>
       <a class="btn primary small" routerLink="/work-items/new">New Work Item</a>
       <button type="button" class="btn ghost small" (click)="importing.set(true)">Import from URL</button>
-      <button type="button" class="btn ghost small" (click)="load()">Refresh</button>
+      <button type="button" class="btn ghost small" data-refresh [disabled]="refreshing()" (click)="refresh()">{{ refreshing() ? 'Refreshing…' : 'Refresh' }}</button>
     </header>
     @if (error()) {
       <p class="error-text panel pad" role="alert">{{ error() }}</p>
@@ -78,6 +78,7 @@ export class WorkItemsComponent {
   private readonly api = inject(ApiService);
   protected readonly items = signal<WorkItemSummary[]>([]);
   protected readonly error = signal<string | null>(null);
+  protected readonly refreshing = signal(false);
   protected readonly importing = signal(false);
 
   constructor() {
@@ -90,6 +91,16 @@ export class WorkItemsComponent {
         takeUntilDestroyed(inject(DestroyRef)),
       )
       .subscribe(() => void this.load());
+  }
+
+  /** Reloads on request, so status changes show without waiting for a server event. */
+  protected async refresh(): Promise<void> {
+    this.refreshing.set(true);
+    try {
+      await this.load();
+    } finally {
+      this.refreshing.set(false);
+    }
   }
 
   async load(): Promise<void> {

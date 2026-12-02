@@ -13,7 +13,8 @@ public sealed class ShellAgentLauncher(
     OperatorShell shell,
     ITerminalOpener? terminal = null,
     TimeSpan? windowWait = null,
-    IServiceActivityLog? log = null) : IAgentLauncher
+    IServiceActivityLog? log = null,
+    Mcp.McpLaunch? mcp = null) : IAgentLauncher
 {
     /// <summary>First output line of a headless run: the PATH the agent's shell sees (R10.3).</summary>
     public const string PathMarker = "DEVCRAFT_PATH=";
@@ -36,7 +37,7 @@ public sealed class ShellAgentLauncher(
         }
 
         var windows = OperatingSystem.IsWindows();
-        var agentCommand = AgentCommandBuilder.Build(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, windows);
+        var agentCommand = AgentCommandBuilder.Build(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, windows, mcp);
         var command = windows
             ? $"Write-Output \"{PathMarker}$env:PATH\"; {agentCommand}"
             : $"echo \"{PathMarker}$PATH\"; {agentCommand}";
@@ -125,7 +126,7 @@ public sealed class ShellAgentLauncher(
         var exitFile = Path.ChangeExtension(script, ".exit");
         File.Delete(pidFile);
         File.Delete(exitFile);
-        var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell);
+        var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, mcp);
         var windows = platform == TerminalPlatform.Windows;
         File.WriteAllText(script, windows
             ? TerminalScripts.Windows(shell, command, launch.WorkingDirectory, pidFile, exitFile)

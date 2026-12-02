@@ -56,6 +56,23 @@ assert_true "beta 8 sorts after beta 7" version_greater "v1.0.0-beta.8" "v1.0.0-
 assert_true "beta 17 sorts after beta 16" version_greater "v1.0.0-beta.17" "v1.0.0-beta.16"
 assert_true "alpha 12 sorts after alpha 9" version_greater "v1.0.0-alpha.12" "v1.0.0-alpha.9"
 
+# The release list can omit the newest release; the latest-release endpoint fills the gap.
+download() {
+    case "$1" in
+        */releases/latest) printf '{\n  "tag_name": "v2.0.0-beta.6",\n  "draft": false\n}\n' > "$2" ;;
+        *) printf '[\n  { "tag_name": "v2.0.0-beta.5", "draft": false },\n  { "tag_name": "v2.0.0-beta.4", "draft": false }\n]\n' > "$2" ;;
+    esac
+}
+assert_equal "v2.0.0-beta.6" "$(resolve_release_tag)" "uses the latest-release tag when the list omits it"
+
+download() {
+    case "$1" in
+        */releases/latest) return 22 ;;
+        *) printf '[\n  { "tag_name": "v2.0.0-beta.5", "draft": false }\n]\n' > "$2" ;;
+    esac
+}
+assert_equal "v2.0.0-beta.5" "$(resolve_release_tag)" "falls back to the list when there is no latest release"
+
 DEVCRAFT_VERSION="1.0.0-alpha.12"
 export DEVCRAFT_VERSION
 assert_equal "v1.0.0-alpha.12" "$(resolve_release_tag)" "honors explicit version override"

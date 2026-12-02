@@ -514,19 +514,73 @@ public sealed class AutomationEngine(
                 continue;
             }
 
-            candidates.Add((item.DateCreated, null, () =>
-            {
-                var run = new AgentRun { Kind = AgentRunKind.WorkInit, WorkItemId = item.Id, StartedAt = clock.UtcNow };
-                var workingDirectory = WorkItemFolder(item);
-                var skillName = DossierSkillName(item.System);
-                var skill = skillName is null ? null : db.Skills.FirstOrDefault(s => s.Name == skillName)?.Content;
-                var projects = db.Projects.OrderBy(p => p.Name).ToList();
-                var copies = db.Repos.Where(r => r.RepoGroupId != null).GroupBy(r => r.ProjectId).ToDictionary(g => g.Key, g => g.Count());
-                var links = db.WorkItemProjects.Include(p => p.Project).Where(p => p.WorkItemId == item.Id).ToList();
-                var prompt = prompts.BuildWorkInit(item, run, projects, workingDirectory, skill, copies, links);
-                return Launch(run, system!, choice!.Model, choice.ThinkingLevel, workingDirectory, prompt, null, null);
-            }));
+            candidates.Add((item.DateCreated, null, () => LaunchWorkInit(item, system!, choice!, interactive: false)));
         }
+    }
+
+    /// <summary>
+    /// Reruns WorkItem Init in the operator's default terminal, with the same prompt as the unattended run, so the
+    /// operator can complete a tracker sign-in the unattended run could not. The run is tracked like any other: the
+    /// agent still reports through the API. An Unapproved Work Item is marked Ready with the run.
+    /// </summary>
+    public WorkflowResult StartWorkInitInteractive(Guid workItemId)
+    {
+        var item = db.WorkItems.FirstOrDefault(w => w.Id == workItemId);
+        if (item is null)
+        {
+            return WorkflowResult.Fail("Work Item not found.");
+        }
+
+        if (item.Status is not (WorkItemStatus.Unapproved or WorkItemStatus.Ready))
+        {
+            return WorkflowResult.Fail("WorkItem Init runs only for Unapproved or Ready Work Items.");
+        }
+
+        if (item.InitPlan != null)
+        {
+            return WorkflowResult.Fail("WorkItem Init already finished; its plan is waiting for a Repo Group.");
+        }
+
+        // A run that already reported is finished, even before the loop closes it.
+        if (db.AgentRuns.Any(r => r.WorkItemId == item.Id && r.Kind == AgentRunKind.WorkInit && r.EndedAt == null && !r.Reported))
+        {
+            return WorkflowResult.Fail("WorkItem Init is already running for this Work Item.");
+        }
+
+        if (!db.WorkItemProjects.Any(p => p.WorkItemId == item.Id))
+        {
+            return WorkflowResult.Fail(Workflow.WorkItemWorkflow.NoProjects);
+        }
+
+        if (OpenRunCount() >= options.MaxConcurrentAgents)
+        {
+            return WorkflowResult.Fail("The agent limit is reached. Try again when a run finishes.");
+        }
+
+        if (!TryResolveBuiltIn(out var system, out var choice, out var error))
+        {
+            return WorkflowResult.Fail(error!);
+        }
+
+        // Saved with the run, so the loop never sees a Ready item without its open Init run.
+        item.Status = WorkItemStatus.Ready;
+        item.LastError = null;
+        return LaunchWorkInit(item, system!, choice!, interactive: true)
+            ? WorkflowResult.Success
+            : WorkflowResult.Fail(item.LastError ?? "The WorkItem Init agent could not be started.");
+    }
+
+    private bool LaunchWorkInit(WorkItem item, AgentSystem system, BuiltInAgentChoice choice, bool interactive)
+    {
+        var run = new AgentRun { Kind = AgentRunKind.WorkInit, WorkItemId = item.Id, StartedAt = clock.UtcNow, Interactive = interactive };
+        var workingDirectory = WorkItemFolder(item);
+        var skillName = DossierSkillName(item.System);
+        var skill = skillName is null ? null : db.Skills.FirstOrDefault(s => s.Name == skillName)?.Content;
+        var projects = db.Projects.OrderBy(p => p.Name).ToList();
+        var copies = db.Repos.Where(r => r.RepoGroupId != null).GroupBy(r => r.ProjectId).ToDictionary(g => g.Key, g => g.Count());
+        var links = db.WorkItemProjects.Include(p => p.Project).Where(p => p.WorkItemId == item.Id).ToList();
+        var prompt = prompts.BuildWorkInit(item, run, projects, workingDirectory, skill, copies, links);
+        return Launch(run, system, choice.Model, choice.ThinkingLevel, workingDirectory, prompt, null, null);
     }
 
     private void AddFeatureCandidates(List<(DateTime, Guid?, Func<bool>)> candidates, TickReport report)

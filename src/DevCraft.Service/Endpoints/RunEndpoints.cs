@@ -18,7 +18,7 @@ public static class RunEndpoints
         List<WorkInitProject>? Projects,
         List<WorkInitFeature>? Features);
 
-    public sealed record FailRequest(string? Reason);
+    public sealed record FailRequest(string? Reason, bool? AuthRequired = null);
 
     public static void Map(WebApplication app)
     {
@@ -66,7 +66,7 @@ public static class RunEndpoints
             reporter.Run(r => r.CompleteImport(id, body)));
 
         runs.MapPost("/{id:guid}/fail", (Guid id, FailRequest body, Reporter reporter) =>
-            reporter.Run(r => r.Fail(id, body.Reason ?? "No reason given.")));
+            reporter.Run(r => r.Fail(id, body.Reason ?? "No reason given.", body.AuthRequired == true)));
     }
 
     /// <summary>Runs a reporter call, then notifies the board and wakes the loop.</summary>

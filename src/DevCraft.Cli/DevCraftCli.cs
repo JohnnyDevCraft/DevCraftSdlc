@@ -4,6 +4,13 @@ public static class DevCraftCli
 {
     public static void Run(string[] args)
     {
+        // `devcraft mcp`: the DevCraft MCP server for desktop AI apps. Nothing else may write to stdout in this mode.
+        if (args.Length > 0 && args[0].Equals("mcp", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = DevCraft.Core.Mcp.DevCraftMcpServer.RunStdioAsync(args.Skip(1).ToList()).GetAwaiter().GetResult();
+            return;
+        }
+
         if (args.Length > 0 && args[0].Equals("service", StringComparison.OrdinalIgnoreCase))
         {
             Environment.ExitCode = V2Commands.Service(args.Skip(1).ToList(), Console.Out);

@@ -7,7 +7,15 @@ using DevCraft.Service;
 using DevCraft.Service.Endpoints;
 using Microsoft.Extensions.FileProviders;
 
+// `devcraft-service mcp`: the DevCraft MCP server on stdin/stdout. Nothing else may write to stdout in this mode.
+if (args.Length > 0 && args[0].Equals("mcp", StringComparison.OrdinalIgnoreCase))
+{
+    return await DevCraft.Core.Mcp.DevCraftMcpServer.RunStdioAsync(args[1..]);
+}
+
 var environment = new ServiceEnvironment();
+var (mcpCommand, mcpArguments) = DevCraft.Core.Mcp.McpLaunch.Self();
+var mcpLaunch = DevCraft.Core.Mcp.McpLaunch.Write(environment.DataFolder, mcpCommand, mcpArguments);
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.ListenLocalhost(environment.Config.Api.Port));
 builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
@@ -31,7 +39,9 @@ builder.Services.AddSingleton<ILoggerProvider>(sp => new ServiceLogLoggerProvide
 builder.Services.AddSingleton(sp => new ShellAgentLauncher(
     sp.GetRequiredService<OperatorShell>(),
     new ProcessTerminalOpener(sp.GetRequiredService<OperatorShell>(), () => environment.Config.Terminal.Default, sp.GetRequiredService<IServiceActivityLog>()),
-    log: sp.GetRequiredService<IServiceActivityLog>()));
+    log: sp.GetRequiredService<IServiceActivityLog>(),
+    mcp: mcpLaunch));
+builder.Services.AddSingleton(mcpLaunch);
 builder.Services.AddSingleton<IAgentLauncher>(sp => sp.GetRequiredService<ShellAgentLauncher>());
 builder.Services.AddSingleton<IAssistLauncher>(sp => new ShellAssistLauncher(sp.GetRequiredService<ShellAgentLauncher>()));
 builder.Services.AddSingleton<IGitInspector, GitInspector>();
@@ -66,6 +76,20 @@ var coordinator = app.Services.GetRequiredService<TickCoordinator>();
 launcher.Exited += _ => coordinator.Trigger();
 
 app.UseCors();
+// API data changes all the time (statuses, runs); the UI must never get a cached copy.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Task.CompletedTask;
+        });
+    }
+
+    await next(context);
+});
 app.UseMiddleware<TokenAuthMiddleware>();
 app.UseMiddleware<MutationLogMiddleware>();
 app.UseStaticFiles(new StaticFileOptions
@@ -124,5 +148,6 @@ AssistEndpoints.Map(app);
 AssistEndpoints.WriteApiReference(endpointSources, environment, app.Services.GetRequiredService<IServiceActivityLog>());
 
 app.Run();
+return 0;
 
 public partial class Program;

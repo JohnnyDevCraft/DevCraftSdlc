@@ -203,6 +203,8 @@ export interface WorkItemDetail extends Omit<WorkItemSummary, 'featureCount'> {
   waitingForRepoGroup: boolean;
   /** A WorkItem Init run is open; the Project list is locked (ANALYSIS-005). */
   initRunning?: boolean;
+  /** The last WorkItem Init run failed; it can be rerun interactively. */
+  initFailure?: { runId: string; authRequired: boolean; interactive: boolean } | null;
   activeRunLabel?: string | null;
   activeRuns?: { id: string; kind: string; startedAt: string; featureId: string | null; featureName: string | null }[];
   /** Why the Work Item waits for a Repo Group, from the last automation pass (AFC-6). */
@@ -673,4 +675,10 @@ export interface AssistLaunchRequest {
   model: string;
   thinkingLevel: string;
   question: string;
+}
+
+/** Desktop Agent Instructions, and how to connect the DevCraft MCP server. */
+export interface AgentInstructions {
+  text: string;
+  mcp?: { command: string; arguments: string[]; json: string; codexToml: string };
 }

@@ -119,4 +119,18 @@ describe('BoardComponent', () => {
     expect(element.querySelector('[data-card-id]')).toBeTruthy();
     expect(element.querySelector('[data-ai-assist]')).toBeNull();
   });
+
+  it('Refresh reloads the board and shows a moved card in its new column', async () => {
+    const { fixture, element, api } = await render([card('a', 'Research')]);
+    api.board.mockResolvedValue(boardWith([card('a', 'Implementation')]));
+
+    (element.querySelector('[data-refresh]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.board).toHaveBeenCalledTimes(2);
+    expect(element.querySelector('[data-column="Implementation"] [data-card-id="a"]')).toBeTruthy();
+    expect(element.querySelector('[data-column="Research"] [data-card-id="a"]')).toBeNull();
+    expect(element.querySelector('[data-refresh]')?.textContent?.trim()).toBe('Refresh');
+  });
 });
