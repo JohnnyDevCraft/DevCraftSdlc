@@ -6,13 +6,12 @@ namespace DevCraft.Core.Tests;
 /// <summary>The launch-mode table of WI-4 R3.1 and R3.2.</summary>
 public class LaunchModesTests
 {
-    public static TheoryData<AutomationLevel, bool, bool, AgentRunKind, bool> Matrix()
+    public static TheoryData<AutomationLevel, bool, bool, bool> Matrix()
     {
-        var data = new TheoryData<AutomationLevel, bool, bool, AgentRunKind, bool>();
+        var data = new TheoryData<AutomationLevel, bool, bool, bool>();
         foreach (var level in new[] { AutomationLevel.None, AutomationLevel.Gated, AutomationLevel.Full })
         foreach (var gated in new[] { false, true })
         foreach (var requested in new[] { false, true })
-        foreach (var kind in new[] { AgentRunKind.StepAgent, AgentRunKind.Blocked })
         {
             var expected = level switch
             {
@@ -20,7 +19,7 @@ public class LaunchModesTests
                 AutomationLevel.Gated => gated && requested,
                 _ => false,
             };
-            data.Add(level, gated, requested, kind, expected);
+            data.Add(level, gated, requested, expected);
         }
 
         return data;
@@ -28,14 +27,14 @@ public class LaunchModesTests
 
     [Theory]
     [MemberData(nameof(Matrix))]
-    public void Interactive_FollowsTheLaunchModeTable(AutomationLevel level, bool agentGated, bool runRequested, AgentRunKind kind, bool expected)
+    public void Interactive_FollowsTheLaunchModeTable(AutomationLevel level, bool agentGated, bool runRequested, bool expected)
     {
-        Assert.Equal(expected, LaunchModes.Interactive(level, agentGated, runRequested, kind));
+        Assert.Equal(expected, LaunchModes.Interactive(level, agentGated, runRequested));
     }
 
     [Fact]
-    public void Interactive_FullIsNeverInteractive_EvenWhenRequestedAndBlocked()
+    public void Interactive_FullIsNeverInteractive_EvenWhenRequested()
     {
-        Assert.False(LaunchModes.Interactive(AutomationLevel.Full, agentGated: true, runRequested: true, AgentRunKind.Blocked));
+        Assert.False(LaunchModes.Interactive(AutomationLevel.Full, agentGated: true, runRequested: true));
     }
 }

@@ -650,7 +650,7 @@ public sealed class AutomationEngine(
             AgentId = agent.Id,
             Status = feature.Status,
             StartedAt = clock.UtcNow,
-            Interactive = LaunchModes.Interactive(feature.WorkItem.AutomationLevel, agent.Gated, requested, kind),
+            Interactive = LaunchModes.Interactive(feature.WorkItem.AutomationLevel, agent.Gated, requested),
         };
         var workingDirectory = WorkingCopyAllocator.PathOf(feature.Repo!);
         string prompt;
