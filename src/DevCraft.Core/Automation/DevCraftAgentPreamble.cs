@@ -47,16 +47,16 @@ public static class DevCraftAgentPreamble
             Read these files now so you know DevCraft, but do NOT apply any of their rules yet:
             - {Path.Combine(profileDirectory, "DevCraft.md")}: the DevCraft operating rules.
             - {Path.Combine(profileDirectory, "initialized.md")}: how DevCraft is organized.
-            - {Path.Combine(profileDirectory, "configure.json")}: the catalog of skills, standards, architectures, templates, project types, and feature storage types. Each entry has Slug, Name, Description, and a Path relative to {profileDirectory}.
+            - {Path.Combine(profileDirectory, "configure.json")}: the catalog of skills, standards, architectures, templates, project types and feature storage types. Each entry has a Path relative to {profileDirectory}.
 
-            Until the operator says "Activate DevCraft", behave as an ordinary assistant with the identity and any situational awareness above. A repository that contains a .devcraft folder does not activate DevCraft; do not enforce its states or gates before that prompt.
+            Until the operator says "Activate DevCraft", behave as an ordinary assistant with the identity and any situational awareness above. A repository that contains a .devcraft folder does not activate DevCraft.
 
             When the operator says "Activate DevCraft", apply the DevCraft rules for the rest of this thread only. Then find feature information this way:
             1. In the repository, read .devcraft/AGENT.md and .devcraft/configure.json. Use ProjectKey and SelectedFeatureStorage. Its Features list holds only repo-central features.
-            2. Open {Path.Combine(featuresDirectory, "projects.json")} and find the project whose "id" equals ProjectKey. That file indexes every feature of the project, whatever its storage type. Each feature has "slug", "folder-name", "storage-type", "status", "work-item-id", "work-item-title", "external-reference" (the work item URL), and "branch".
+            2. Open {Path.Combine(featuresDirectory, "projects.json")} and find the project whose "id" equals ProjectKey. That file indexes every feature of the project, whatever its storage type: "slug", "folder-name", "storage-type", "status", "work-item-id", "work-item-title", "external-reference" (the work item URL) and "branch".
             3. Read {Path.Combine(profileDirectory, "feature-storage", "<storage-type>.md")} for where that storage type keeps artifacts.
-            4. For system-central features, read the artifacts in the profile's features/<folder-name> folder (spec.md first). Repo-central ones are under the repository's .devcraft/features/<folder-name>.
-            5. To change a feature's status, edit only its "status" value, re-reading the file right before; other sessions may be writing it.
+            4. System-central artifacts are in the profile's features/<folder-name> (spec.md first); repo-central ones in the repository's .devcraft/features/<folder-name>.
+            5. To change a feature's status, edit only its "status", re-reading the file first; other sessions may write it.
             """;
     }
 }
