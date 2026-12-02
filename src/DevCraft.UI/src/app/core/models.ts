@@ -164,6 +164,8 @@ export interface AgentRun {
 
 export interface FeatureDetail {
   card: FeatureCard;
+  /** No working copy yet and the Work Item's Init plan waits for a repo group (WI-4 R4.1). */
+  waitingForRepoGroup?: boolean;
   description: string;
   docs: FeatureDoc[];
   logs: FeatureLogEntry[];

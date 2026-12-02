@@ -153,3 +153,78 @@ describe('FeatureDetail', () => {
     expect(element.querySelector('.page-head [data-ai-assist]')).toBeTruthy();
   });
 });
+
+describe('FeatureDetail repo group and branch', () => {
+  async function renderWith(details: FeatureDetail[]) {
+    const feature = vi.fn();
+    for (const d of details.slice(0, -1)) feature.mockResolvedValueOnce(d);
+    feature.mockResolvedValue(details[details.length - 1]);
+    const messages = new Subject<{ kind: string; id: string | null; at: string }>();
+    await TestBed.configureTestingModule({
+      imports: [FeatureDetailComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ApiService, useValue: { feature } },
+        { provide: DialogService, useValue: { confirm: vi.fn(), info: vi.fn(), error: vi.fn() } },
+        { provide: EventsService, useValue: { messages } },
+        { provide: FeatureActionsService, useValue: { perform: vi.fn() } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(FeatureDetailComponent);
+    fixture.componentRef.setInput('id', 'f1');
+    fixture.detectChanges();
+    await settle(fixture);
+    return { fixture, element: fixture.nativeElement as HTMLElement, messages, feature };
+  }
+
+  function withAssignment(repoGroup: string | null, branch: string | null, waitingForRepoGroup = false): FeatureDetail {
+    const d = detail([]);
+    return { ...d, card: { ...d.card, repoGroup, branch }, waitingForRepoGroup };
+  }
+
+  function value(element: HTMLElement, name: 'repo-group' | 'branch'): string | undefined {
+    return element.querySelector(`[data-feature-assignment="${name}"]`)?.textContent?.trim();
+  }
+
+  it('shows the assigned repo group and branch', async () => {
+    const { element } = await renderWith([withAssignment('A', 'feature/x')]);
+
+    expect(value(element, 'repo-group')).toBe('A');
+    expect(value(element, 'branch')).toBe('feature/x');
+  });
+
+  it('shows Not assigned for both when unset', async () => {
+    const { element } = await renderWith([withAssignment(null, null)]);
+
+    expect(value(element, 'repo-group')).toBe('Not assigned');
+    expect(value(element, 'branch')).toBe('Not assigned');
+  });
+
+  it('shows Waiting for repo group while the Work Item waits', async () => {
+    const { element } = await renderWith([withAssignment(null, null, true)]);
+
+    expect(value(element, 'repo-group')).toBe('Waiting for repo group');
+    expect(value(element, 'branch')).toBe('Not assigned');
+  });
+
+  it('updates the rows on a reload for this feature', async () => {
+    const { fixture, element, messages } = await renderWith([withAssignment(null, null), withAssignment('B', 'feature/y')]);
+
+    messages.next({ kind: 'feature', id: 'f1', at: '' });
+    await new Promise((r) => setTimeout(r, 350));
+    await settle(fixture);
+
+    expect(value(element, 'repo-group')).toBe('B');
+    expect(value(element, 'branch')).toBe('feature/y');
+  });
+
+  it('shows each value once: the embedded card hides its own rows', async () => {
+    const { element } = await renderWith([withAssignment('Group-Z', 'feature/only-once')]);
+
+    const side = element.querySelector('.detail-side') as HTMLElement;
+    expect(side.textContent?.split('feature/only-once').length).toBe(2);
+    expect(side.textContent?.split('Group-Z').length).toBe(2);
+    expect(side.querySelector('[data-repo-group]')).toBeNull();
+  });
+});
+
