@@ -629,6 +629,36 @@ public class AutomationEngineTests
     }
 
     [Fact]
+    public async Task WorkInit_LaunchThrows_StampsLastErrorAt()
+    {
+        using var h = new Harness();
+        h.Launcher.Fail = _ => new InvalidOperationException("no shell");
+        var (item, _) = ReadyAdoItem(h);
+
+        await h.Engine().TickAsync();
+
+        var failed = h.Context.WorkItems.Single(w => w.Id == item.Id);
+        Assert.Contains("no shell", failed.LastError);
+        Assert.Equal(h.Clock.UtcNow, failed.LastErrorAt);
+    }
+
+    [Fact]
+    public async Task WorkInit_InteractiveStart_ClearsLastErrorAndTime()
+    {
+        using var h = new Harness();
+        var (item, _) = ReadyAdoItem(h);
+        await h.Engine().TickAsync();
+        new AgentRunReporter(h.Context, h.Clock).Fail(h.Context.AgentRuns.Single().Id, "Sign-in needed.", authRequired: true);
+        await h.Engine().TickAsync();
+
+        Assert.True(h.Engine().StartWorkInitInteractive(item.Id).Ok);
+
+        var refreshed = h.Context.WorkItems.Single(w => w.Id == item.Id);
+        Assert.Null(refreshed.LastError);
+        Assert.Null(refreshed.LastErrorAt);
+    }
+
+    [Fact]
     public async Task WorkInit_PlainFailure_OffersRerunWithoutAuthFlag()
     {
         using var h = new Harness();

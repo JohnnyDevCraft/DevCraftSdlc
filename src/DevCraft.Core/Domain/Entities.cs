@@ -23,8 +23,45 @@ public class WorkItem
     public DateTime? DateCompleted { get; set; }
     public AutomationLevel AutomationLevel { get; set; } = AutomationLevel.None;
 
-    /// <summary>The last failure of a Work Init or import run, shown to the operator.</summary>
+    /// <summary>
+    /// The last failure of a Work Init or import run, shown to the operator. Write it only through
+    /// <see cref="SetError"/> and <see cref="ClearError"/>, so the text and <see cref="LastErrorAt"/> never drift apart.
+    /// </summary>
     public string? LastError { get; set; }
+
+    /// <summary>When <see cref="LastError"/> was raised (UTC, whole microseconds). Null for errors raised before schema 7.</summary>
+    public DateTime? LastErrorAt { get; set; }
+
+    /// <summary>When the operator dismissed the error shown on work item detail (UTC).</summary>
+    public DateTime? LastErrorDismissedAt { get; set; }
+
+    /// <summary>
+    /// True when the operator dismissed the current error: a dismissal exists and is not older than the error. A later
+    /// error, even with the same text, has a newer <see cref="LastErrorAt"/> and shows again.
+    /// </summary>
+    public bool LastErrorDismissed =>
+        LastErrorDismissedAt is { } dismissed && (LastErrorAt is null || dismissed >= LastErrorAt.Value);
+
+    /// <summary>Records a failure and when it happened. The time is truncated to whole microseconds (MySQL datetime(6)).</summary>
+    public void SetError(string message, DateTime utcNow)
+    {
+        LastError = message;
+        LastErrorAt = TruncateToMicroseconds(utcNow);
+    }
+
+    /// <summary>Clears the failure and its time.</summary>
+    public void ClearError()
+    {
+        LastError = null;
+        LastErrorAt = null;
+    }
+
+    /// <summary>Records that the operator dismissed the current failure.</summary>
+    public void DismissError(DateTime utcNow) => LastErrorDismissedAt = TruncateToMicroseconds(utcNow);
+
+    /// <summary>Drops sub-microsecond ticks so a time stored on any provider compares equal to the one sent back.</summary>
+    public static DateTime TruncateToMicroseconds(DateTime value) =>
+        new(value.Ticks - value.Ticks % 10, value.Kind);
 
     /// <summary>
     /// A Work Init plan waiting for an available Repo Group (JSON; RG-16). DevCraft assigns it on a later pass without

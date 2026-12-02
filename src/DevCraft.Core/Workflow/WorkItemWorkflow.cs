@@ -47,7 +47,7 @@ public sealed class WorkItemWorkflow(DevCraftDbContext db, IClock clock)
         }
 
         item.InitPlan = null;
-        item.LastError = null;
+        item.ClearError();
         db.SaveChanges();
         return WorkflowResult.Success;
     }

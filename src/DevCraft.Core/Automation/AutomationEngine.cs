@@ -257,7 +257,7 @@ public sealed class AutomationEngine(
         if (run.WorkItemId is Guid workItemId)
         {
             var item = db.WorkItems.Single(w => w.Id == workItemId);
-            item.LastError = detail;
+            item.SetError(detail, clock.UtcNow);
             if (run.Kind == AgentRunKind.WorkInit && item.Status == WorkItemStatus.Ready)
             {
                 item.Status = WorkItemStatus.Unapproved;
@@ -564,7 +564,7 @@ public sealed class AutomationEngine(
 
         // Saved with the run, so the loop never sees a Ready item without its open Init run.
         item.Status = WorkItemStatus.Ready;
-        item.LastError = null;
+        item.ClearError();
         return LaunchWorkInit(item, system!, choice!, interactive: true)
             ? WorkflowResult.Success
             : WorkflowResult.Fail(item.LastError ?? "The WorkItem Init agent could not be started.");

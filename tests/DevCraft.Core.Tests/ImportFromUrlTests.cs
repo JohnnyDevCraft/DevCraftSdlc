@@ -126,4 +126,20 @@ public class ImportFromUrlTests
         Assert.Equal("AbCd1234", item.ExternalId);
         Assert.Equal("https://trello.com/c/AbCd1234", item.ExternalUrl);
     }
+
+    [Fact]
+    public void CompleteImport_ClearsLastErrorAndTime()
+    {
+        using var w = new World();
+        var started = w.Engine().StartImportFromUrl(WorkItemSystem.Trello, "https://trello.com/c/AbCd1234/7-login", w.System.Id, w.Model.Id, null);
+        w.Db.WorkItems.Single(x => x.Id == started.WorkItemId).SetError("earlier failure", DateTime.UtcNow);
+        w.Db.SaveChanges();
+
+        var result = new AgentRunReporter(w.Db, new FakeClock()).CompleteImport(started.RunId!.Value, new ImportResult("AbCd1234", null, "Login", null, null, null, null));
+
+        Assert.True(result.Ok, result.Error);
+        var item = w.Db.WorkItems.Single(x => x.Id == started.WorkItemId);
+        Assert.Null(item.LastError);
+        Assert.Null(item.LastErrorAt);
+    }
 }

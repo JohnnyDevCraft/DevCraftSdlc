@@ -41,8 +41,8 @@ public class SchemaUpgraderTests
 
         DatabaseInitializer.Initialize(context);
 
-        Assert.Equal(6, DatabaseInitializer.CurrentSchemaVersion);
-        Assert.Equal(6, context.SchemaInfo.Single().Version);
+        Assert.Equal(7, DatabaseInitializer.CurrentSchemaVersion);
+        Assert.Equal(7, context.SchemaInfo.Single().Version);
     }
 
     [Fact]
@@ -295,7 +295,7 @@ public class SchemaUpgraderTests
         using (var context = directory.CreateContext())
         {
             var info = context.SchemaInfo.Single();
-            Assert.Equal(6, info.Version);
+            Assert.Equal(7, info.Version);
             Assert.Null(info.LibraryMarker);
             var skill = context.Skills.Single();
             Assert.Equal("Kept", skill.Name);
@@ -317,6 +317,47 @@ public class SchemaUpgraderTests
             Assert.Equal("/usr/local/bin/claude", context.AgentSystems.Single().ResolvedPath);
             Assert.Equal("bundled", context.Standards.Single().Source);
             Assert.NotNull(context.LogSummaries.Single().CoveredFrom);
+        }
+    }
+
+    [Fact]
+    public void UpgradeFrom6_AddsLastErrorColumns_AndKeepsRows()
+    {
+        using var directory = new TestDirectory();
+        var at = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc).AddTicks(1230);
+        using (var context = directory.CreateContext())
+        {
+            context.Database.ExecuteSqlRaw("ALTER TABLE \"WorkItems\" DROP COLUMN \"LastErrorAt\"");
+            context.Database.ExecuteSqlRaw("ALTER TABLE \"WorkItems\" DROP COLUMN \"LastErrorDismissedAt\"");
+            context.Database.ExecuteSqlRaw("INSERT INTO \"WorkItems\" (\"Id\", \"Number\", \"Name\", \"System\", \"DateCreated\", \"Status\", \"AutomationLevel\", \"LastError\") "
+                                           + "VALUES ('22222222-2222-2222-2222-222222222222', 1, 'Kept', 'AdHoc', '2026-12-01 00:00:00', 'Unapproved', 'None', 'old failure')");
+            context.Database.ExecuteSqlRaw("INSERT INTO \"SchemaInfo\" (\"Id\", \"Version\", \"CreatedAt\") VALUES (1, 6, '2026-12-01 00:00:00')");
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            DatabaseInitializer.Initialize(context);
+            DatabaseInitializer.Initialize(context);
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            Assert.Equal(7, context.SchemaInfo.Single().Version);
+            var kept = context.WorkItems.Single();
+            Assert.Equal("old failure", kept.LastError);
+            Assert.Null(kept.LastErrorAt);
+            Assert.Null(kept.LastErrorDismissedAt);
+            kept.SetError("new failure", at);
+            kept.DismissError(at);
+            context.SaveChanges();
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            var item = context.WorkItems.Single();
+            Assert.Equal(at, item.LastErrorAt);
+            Assert.Equal(at, item.LastErrorDismissedAt);
+            Assert.True(item.LastErrorDismissed);
         }
     }
 }

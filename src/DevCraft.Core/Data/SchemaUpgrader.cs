@@ -77,6 +77,12 @@ public static class SchemaUpgrader
             ("AgentSystems", "ResolvedPath", AddColumn(provider, "AgentSystems", "ResolvedPath")),
             ("AgentRuns", "Payload", AddColumn(provider, "AgentRuns", "Payload")),
         ]),
+        // Version 7 (WI-4): when the Work Item's last error was raised and dismissed (WI-4 R2.1).
+        6 =>
+        [
+            ("WorkItems", "LastErrorAt", AddDateColumn(provider, "WorkItems", "LastErrorAt")),
+            ("WorkItems", "LastErrorDismissedAt", AddDateColumn(provider, "WorkItems", "LastErrorDismissedAt")),
+        ],
         _ => [],
     };
 
