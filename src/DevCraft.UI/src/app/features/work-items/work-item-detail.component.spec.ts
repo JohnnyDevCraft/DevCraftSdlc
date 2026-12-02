@@ -420,7 +420,8 @@ describe('WorkItemDetail last error and repo groups', () => {
     const { element } = await setup([item({ waitingForRepoGroup: true, features: [feature()] })]);
 
     expect(summaryText(element)).toBe('Repo group: Waiting');
-    expect(cells(element)).toEqual(['Not assigned']);
+    expect(cells(element)).toEqual(['Waiting']);
+    expect(element.querySelector('[data-feature-repo-group] .badge.warn')?.textContent?.trim()).toBe('Waiting');
   });
 
   it('summarizes only features with a repo when some are unassigned', async () => {

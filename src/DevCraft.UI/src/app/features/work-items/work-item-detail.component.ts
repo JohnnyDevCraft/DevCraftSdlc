@@ -126,7 +126,7 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
               <dd>{{ w.system }}</dd>
               <dt class="label">Automation</dt>
               <dd>{{ w.automationLevel }}</dd>
-              <div data-repo-group-summary>
+              <div class="kv-pair" data-repo-group-summary>
                 <dt class="label">{{ repoGroupSummary().label }}</dt>
                 <dd>
                   @if (repoGroupSummary().value === 'Waiting') {
@@ -187,7 +187,15 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
                           <span class="badge green" data-feature-running>Running</span>
                         }
                       </td>
-                      <td data-feature-repo-group [class.muted]="!f.repoGroup">{{ f.repoGroup ?? notAssigned }}</td>
+                      <td data-feature-repo-group [class.muted]="!f.repoGroup">
+                        @if (f.repoGroup) {
+                          {{ f.repoGroup }}
+                        } @else if (w.waitingForRepoGroup) {
+                          <span class="badge warn">Waiting</span>
+                        } @else {
+                          {{ notAssigned }}
+                        }
+                      </td>
                       <td class="small break" data-feature-branch [class.mono]="!!f.branch" [class.muted]="!f.branch">{{ f.branch ?? notAssigned }}</td>
                       <td>
                         @if (f.pullRequestUrl) {

@@ -780,7 +780,7 @@ nav.tabs.panel {
   min-width: 0;
 }
 /* A dt/dd pair wrapped for a test hook or a shared condition stays in the grid. */
-.kv > div {
+.kv > .kv-pair {
   display: contents;
 }
 .runs,
