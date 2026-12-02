@@ -28,8 +28,12 @@ internal sealed class FakeAgentLauncher : IAgentLauncher
 
     public bool IsAlive(int processId) => Alive.Contains(processId);
 
+    /// <summary>Runs when a process is stopped, for tests where the stopped agent leaves something behind.</summary>
+    public Action<int>? OnStop { get; set; }
+
     public void Stop(int processId)
     {
+        OnStop?.Invoke(processId);
         Stopped.Add(processId);
         Alive.Remove(processId);
     }

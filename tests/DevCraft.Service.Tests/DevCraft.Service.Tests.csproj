@@ -20,6 +20,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\DevCraft.Core.Tests\GitSandbox.cs" Link="GitSandbox.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\DevCraft.Service\DevCraft.Service.csproj" />
     <ProjectReference Include="..\..\src\DevCraft.Core\DevCraft.Core.csproj" />
   </ItemGroup>

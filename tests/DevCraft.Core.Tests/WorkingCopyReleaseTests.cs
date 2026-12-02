@@ -166,4 +166,20 @@ public class WorkingCopyReleaseTests : IDisposable
         Assert.False(Release.MakeSafeAndRelease(_feature.Id).Ok);
         Assert.Empty(_git.Commands);
     }
+
+    [Fact]
+    public void MakeSafeAndRelease_PullFails_ReleasesFeatureAndQuarantinesCopy()
+    {
+        OnBranch("feature/logo", dirty: true);
+        _git.ResetOutcomes[_path] = GitSyncOutcome.PullFailed;
+
+        var result = Release.MakeSafeAndRelease(_feature.Id);
+
+        Assert.True(result.Ok);
+        Assert.Contains("pull", result.Warning);
+        Assert.Null(_db.Features.Single().RepoId);
+        var repo = _db.Repos.Single();
+        Assert.Equal(RepoCleanupStatus.Failed, repo.CleanupStatus);
+        Assert.Contains("pull", repo.CleanupError);
+    }
 }

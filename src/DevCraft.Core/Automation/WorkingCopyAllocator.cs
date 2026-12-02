@@ -37,7 +37,7 @@ public sealed class WorkingCopyAllocator(DevCraftDbContext db, IGitInspector git
     {
         var waiting = db.Features
             .Where(f => f.RepoId == null && f.Status != FeatureStatus.Complete && f.Status != FeatureStatus.Canceled)
-            .Where(f => f.RunRequested || f.WorkItem.AutomationLevel != AutomationLevel.None)
+            .Where(f => f.RunRequested || (f.WorkItem.AutomationLevel != AutomationLevel.None && f.Status != FeatureStatus.Blocked))
             .Select(f => f.WorkItemId)
             .Distinct()
             .ToList();
@@ -53,7 +53,9 @@ public sealed class WorkingCopyAllocator(DevCraftDbContext db, IGitInspector git
         var features = db.Features.Where(f => f.WorkItemId == workItemId).ToList()
             .Where(f => FeatureLifecycle.IsOpen(f.Status)).ToList();
         var automated = db.WorkItems.Where(w => w.Id == workItemId).Select(w => w.AutomationLevel).Single() != AutomationLevel.None;
-        var unassigned = features.Where(f => f.RepoId == null && (automated || f.RunRequested)).ToList();
+        // A Blocked Feature without a copy waits for the operator: it gets one only when Run is pressed (D6), so a Feature
+        // released by Reset Repository is not handed a copy and resumed by the Blocked agent on its own.
+        var unassigned = features.Where(f => f.RepoId == null && (f.RunRequested || (automated && f.Status != FeatureStatus.Blocked))).ToList();
         var written = unassigned.Select(f => f.ProjectId).Distinct().ToList();
         var read = db.WorkItemProjects.Where(p => p.WorkItemId == workItemId && !p.Writes).Select(p => p.ProjectId).ToList()
             .Except(written).ToList();

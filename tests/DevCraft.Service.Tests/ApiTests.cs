@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DevCraft.Service.Tests;
 
-public sealed class ServiceFactory : WebApplicationFactory<Program>
+public class ServiceFactory : WebApplicationFactory<Program>
 {
     public ServiceFactory()
     {
@@ -44,7 +44,13 @@ public sealed class ServiceFactory : WebApplicationFactory<Program>
             services.AddSingleton<DevCraft.Core.Secrets.ISecretStore>(Secrets);
             services.AddSingleton<DevCraft.Core.Watchers.ITrelloApiFactory>(new TestTrelloApiFactory(Trello));
             services.AddSingleton<DevCraft.Core.Automation.IAssistLauncher>(Assist);
+            ConfigureTestServices(services);
         });
+    }
+
+    /// <summary>Lets a derived factory replace one more service, for example the git inspector.</summary>
+    protected virtual void ConfigureTestServices(IServiceCollection services)
+    {
     }
 
     public string DataFolder => Path.Combine(Root, "data");

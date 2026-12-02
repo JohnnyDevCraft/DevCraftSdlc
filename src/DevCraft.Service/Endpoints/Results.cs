@@ -6,7 +6,8 @@ internal static class ApiResults
 {
     public static IResult From(WorkflowResult result) => result switch
     {
-        { Ok: true } => Results.Ok(new { ok = true }),
+        { Ok: true, Warning: null } => Results.Ok(new { ok = true }),
+        { Ok: true } => Results.Ok(new { ok = true, warning = result.Warning }),
         { Warning: not null } => Results.Conflict(new { ok = false, warning = result.Warning }),
         _ => Results.Conflict(new { ok = false, error = result.Error }),
     };

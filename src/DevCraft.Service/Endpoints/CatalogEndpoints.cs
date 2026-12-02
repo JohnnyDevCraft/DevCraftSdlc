@@ -1,3 +1,4 @@
+using DevCraft.Core;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
@@ -30,6 +31,8 @@ public static class CatalogEndpoints
 
     public sealed record ValueRequest(string? Name, string? Value);
 
+    public sealed record ResetRequest(bool Confirmed);
+
     public static void Map(WebApplication app)
     {
         MapProjects(app);
@@ -55,6 +58,7 @@ public static class CatalogEndpoints
 
             return Results.Ok(await ScanRepoGroupAsync(db, id, services));
         });
+        MapRepoReset(app);
         MapCrud<Repo>(app, "/api/repos", db => db.Repos, (target, source) =>
         {
             target.ProjectId = source.ProjectId;
@@ -172,6 +176,52 @@ public static class CatalogEndpoints
         MapSituation(app);
         MapAgentSystems(app);
         MapAgents(app);
+    }
+
+    /// <summary>
+    /// Reset Repository and Retry cleanup for one working copy (Spec D, Req 15-20). The preview only reads; the two commands
+    /// run entirely inside the tick gate so the allocator never sees a copy mid-reset.
+    /// </summary>
+    private static void MapRepoReset(WebApplication app)
+    {
+        app.MapGet("/api/repos/{id:guid}/reset-preview", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, IGitInspector git, AutomationOptions options) =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var preview = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { }).Preview(id);
+            return preview is null ? ApiResults.NotFound(nameof(Repo)) : Results.Ok(preview);
+        });
+        app.MapPost("/api/repos/{id:guid}/reset", async (Guid id, ResetRequest? body, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        {
+            var result = await coordinator.WithEngineAsync((engine, db) => db.Repos.Any(r => r.Id == id)
+                ? new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, featureId => engine.StopRuns(featureId, null)).Reset(id, body?.Confirmed == true)
+                : null, CancellationToken.None);
+            return RepoChanged(id, result, coordinator, events);
+        });
+        app.MapPost("/api/repos/{id:guid}/cleanup/retry", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        {
+            var result = await coordinator.WithEngineAsync((_, db) => db.Repos.Any(r => r.Id == id)
+                ? new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { }).Retry(id)
+                : null, CancellationToken.None);
+            return RepoChanged(id, result, coordinator, events);
+        });
+    }
+
+    private static IResult RepoChanged(Guid id, DevCraft.Core.Workflow.WorkflowResult? result, TickCoordinator coordinator, EventHub events)
+    {
+        if (result is null)
+        {
+            return ApiResults.NotFound(nameof(Repo));
+        }
+
+        if (result.Warning is null)
+        {
+            // A refusal changes nothing, but a failed reset still changes state (Features blocked, copy quarantined).
+            events.Publish("repo", id);
+            events.Publish("feature");
+            coordinator.Trigger();
+        }
+
+        return ApiResults.From(result);
     }
 
     private static void MapProjects(WebApplication app)

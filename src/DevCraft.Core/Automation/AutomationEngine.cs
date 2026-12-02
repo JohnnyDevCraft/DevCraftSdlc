@@ -612,6 +612,12 @@ public sealed class AutomationEngine(
                 continue;
             }
 
+            // A quarantined copy starts no automatic run, for example when a stopped agent left it dirty (D7).
+            if (feature.Repo!.CleanupStatus != RepoCleanupStatus.None && !feature.RunRequested)
+            {
+                continue;
+            }
+
             var agent = AgentSelector.Find(db, feature);
             if (agent is null)
             {
@@ -731,7 +737,7 @@ public sealed class AutomationEngine(
             .Select(r => r.WorkingDirectory!)
             .ToHashSet();
         var reviewCopies = db.Repos.Include(r => r.RepoGroup)
-            .Where(r => r.ProjectId == feature.ProjectId && r.RepoGroup != null && r.RepoGroup.ForPrs)
+            .Where(r => r.ProjectId == feature.ProjectId && r.RepoGroup != null && r.RepoGroup.ForPrs && r.CleanupStatus == RepoCleanupStatus.None)
             .OrderBy(r => r.RepoGroup!.SortOrder)
             .ToList();
         foreach (var repo in reviewCopies)
