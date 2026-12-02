@@ -58,6 +58,13 @@ public static class CatalogEndpoints
 
             return Results.Ok(await ScanRepoGroupAsync(db, id, services));
         });
+        // The group's copies with live Git state and holders (Req 21-22). Read-only, outside the gate; never clones.
+        app.MapGet("/api/repo-groups/{id:guid}/details", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, IGitInspector git, AutomationOptions options) =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var details = new RepoGroupDetails(db, git, options.BaseBranch).Build(id);
+            return details is null ? ApiResults.NotFound(nameof(RepoGroup)) : Results.Ok(details);
+        });
         MapRepoReset(app);
         MapCrud<Repo>(app, "/api/repos", db => db.Repos, (target, source) =>
         {
