@@ -284,4 +284,102 @@ public class RepoAvailabilityTests
 
         Assert.False(report.WaitReasons.ContainsKey(Waiting));
     }
+
+    [Fact]
+    public void FindGroup_CleanupFailed_RefusesCopyWithStoredError()
+    {
+        using var w = new World();
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        repo.CleanupStatus = RepoCleanupStatus.Failed;
+        repo.CleanupError = "git pull --ff-only failed: could not read from remote";
+        w.Db.SaveChanges();
+        var calls = new CountingGit(w.Git);
+        var report = new TickReport();
+
+        var found = new RepoAvailability(w.Db, calls, "").FindGroup([w.Api.Id], [], report, Waiting);
+
+        Assert.Equal(w.GroupB.Id, found!.Group.Id);
+        Assert.DoesNotContain(Path.Combine("/a", "api"), calls.Paths);
+        Assert.False(report.WaitReasons.ContainsKey(Waiting));
+    }
+
+    [Fact]
+    public void FindGroup_CleanupFailed_ReasonCarriesStoredError()
+    {
+        using var w = new World();
+        foreach (var group in new[] { w.GroupA, w.GroupB })
+        {
+            var repo = w.RepoOf(group, w.Api);
+            repo.CleanupStatus = RepoCleanupStatus.Failed;
+            repo.CleanupError = "could not read from remote";
+        }
+
+        w.Db.SaveChanges();
+        var report = new TickReport();
+
+        Assert.Null(w.Availability().FindGroup([w.Api.Id], [], report, Waiting));
+
+        var reason = Reasons(report).Single(r => r.GroupName == "A");
+        Assert.Equal(CopyBlockReason.CleanupFailed, reason.Reason);
+        Assert.Contains("could not read from remote", reason.Message);
+        Assert.Contains(Path.Combine("/a", "api"), reason.Message);
+    }
+
+    [Fact]
+    public void FindGroup_CleanupPending_RefusesCopy()
+    {
+        using var w = new World();
+        foreach (var group in new[] { w.GroupA, w.GroupB })
+        {
+            w.RepoOf(group, w.Api).CleanupStatus = RepoCleanupStatus.Pending;
+        }
+
+        w.Db.SaveChanges();
+        var report = new TickReport();
+
+        Assert.Null(w.Availability().FindGroup([w.Api.Id], [], report, Waiting));
+
+        Assert.All(Reasons(report), r => Assert.Equal(CopyBlockReason.CleanupPending, r.Reason));
+    }
+
+    [Fact]
+    public void FindGroup_CleanupFailed_StillRefusedAfterRestart()
+    {
+        using var w = new World();
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        repo.CleanupStatus = RepoCleanupStatus.Failed;
+        repo.CleanupError = "diverged";
+        w.Db.SaveChanges();
+
+        using var restarted = w.Dir.CreateContext();
+        var found = new RepoAvailability(restarted, w.Git, "").FindGroup([w.Api.Id], [], new TickReport());
+
+        Assert.Equal(w.GroupB.Id, found!.Group.Id);
+    }
+
+    /// <summary>Records which paths git was asked about, so a test can prove a refused copy was never touched.</summary>
+    private sealed class CountingGit(FakeGitInspector inner) : IGitInspector
+    {
+        public List<string> Paths { get; } = [];
+
+        private T Note<T>(string path, T value)
+        {
+            Paths.Add(path);
+            return value;
+        }
+
+        public bool Exists(string path) => Note(path, inner.Exists(path));
+        public bool IsDirty(string path) => Note(path, inner.IsDirty(path));
+        public void Clone(string remote, string path) => Note(path, 0);
+        public string? CurrentBranch(string path) => Note(path, inner.CurrentBranch(path));
+        public string DefaultBranch(string path) => Note(path, inner.DefaultBranch(path));
+        public GitSyncResult ResetToBase(string path, string baseBranch) => Note(path, inner.ResetToBase(path, baseBranch));
+        public GitStatusSummary Status(string path) => Note(path, inner.Status(path));
+        public int UnpushedCount(string path) => Note(path, inner.UnpushedCount(path));
+        public bool HasRemote(string path) => Note(path, inner.HasRemote(path));
+        public GitResult AddAll(string path) => Note(path, inner.AddAll(path));
+        public bool HasStagedChanges(string path) => Note(path, inner.HasStagedChanges(path));
+        public GitResult Commit(string path, string message) => Note(path, inner.Commit(path, message));
+        public GitResult PushWithUpstream(string path, string branch) => Note(path, inner.PushWithUpstream(path, branch));
+    }
 }

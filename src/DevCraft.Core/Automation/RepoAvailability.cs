@@ -124,36 +124,73 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
         }
     }
 
-    /// <summary>Null when the copy can be used; otherwise why not (RG-14, AFC-5).</summary>
+    /// <summary>
+    /// Null when the copy can be used; otherwise why not (RG-14, AFC-5). Used by the allocator: a missing copy is cloned,
+    /// and what it finds goes into the tick report.
+    /// </summary>
     private CopyBlock? Check(Repo repo, string name, string groupName, TickReport report)
+    {
+        var path = WorkingCopyAllocator.PathOf(repo);
+        var block = Evaluate(repo, name, groupName);
+        switch (block?.Reason)
+        {
+            case CopyBlockReason.PathNotRooted:
+                // A relative group path would resolve against the service's own folder; never clone or work there.
+                AddOnce(report.Errors, $"Repo Group path for {path} is not a full path; set it in Repo Groups.");
+                return block;
+            case CopyBlockReason.Missing:
+                try
+                {
+                    git.Clone(repo.Project.RemoteRepoUrl, path);
+                    return null;
+                }
+                catch (Exception exception) when (exception is InvalidOperationException or IOException)
+                {
+                    AddOnce(report.Errors, $"Could not clone into {path}: {exception.Message}");
+                    return new CopyBlock(repo.ProjectId, name, groupName, path, CopyBlockReason.CloneFailed,
+                        $"{name} in {groupName} could not be cloned into {path}: {exception.Message}");
+                }
+
+            case CopyBlockReason.Dirty:
+                AddOnce(report.DirtyCopies, path);
+                return block;
+            case CopyBlockReason.OffBaseBranch:
+                AddOnce(report.OffBaseBranch, path);
+                return block;
+            default:
+                return block;
+        }
+    }
+
+    /// <summary>
+    /// The side-effect-free availability check (D17): same reasons and messages as the allocator, but it never clones and
+    /// writes nothing. Quarantine state is checked first, before any git call (Req 7).
+    /// </summary>
+    public CopyBlock? Evaluate(Repo repo, string name, string groupName)
     {
         var path = WorkingCopyAllocator.PathOf(repo);
         CopyBlock Block(CopyBlockReason reason, string message) => new(repo.ProjectId, name, groupName, path, reason, message);
 
+        switch (repo.CleanupStatus)
+        {
+            case RepoCleanupStatus.Failed:
+                return Block(CopyBlockReason.CleanupFailed, $"{name} in {groupName} ({path}) failed to return to its base branch: {repo.CleanupError}");
+            case RepoCleanupStatus.Pending:
+                return Block(CopyBlockReason.CleanupPending, $"{name} in {groupName} ({path}) is waiting to be returned to its base branch.");
+        }
+
         if (!Path.IsPathRooted(path))
         {
-            // A relative group path would resolve against the service's own folder; never clone or work there.
-            AddOnce(report.Errors, $"Repo Group path for {path} is not a full path; set it in Repo Groups.");
             return Block(CopyBlockReason.PathNotRooted, $"Repo Group {groupName} has a path that is not a full path ({path}); set it in Repo Groups.");
         }
 
         if (!git.Exists(path))
         {
-            try
-            {
-                git.Clone(repo.Project.RemoteRepoUrl, path);
-                return null;
-            }
-            catch (Exception exception) when (exception is InvalidOperationException or IOException)
-            {
-                AddOnce(report.Errors, $"Could not clone into {path}: {exception.Message}");
-                return Block(CopyBlockReason.CloneFailed, $"{name} in {groupName} could not be cloned into {path}: {exception.Message}");
-            }
+            return Block(CopyBlockReason.Missing, $"{name} in {groupName} ({path}) is missing; DevCraft clones it when work needs it.");
         }
 
         if (git.IsDirty(path))
         {
-            AddOnce(report.DirtyCopies, path);
             return Block(CopyBlockReason.Dirty, $"{name} in {groupName} ({path}) has uncommitted changes.");
         }
 
@@ -161,7 +198,6 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
         var expected = BaseBranchFor(path);
         if (!string.Equals(current, expected, StringComparison.Ordinal))
         {
-            AddOnce(report.OffBaseBranch, path);
             return Block(CopyBlockReason.OffBaseBranch, $"{name} in {groupName} ({path}) is on {current ?? "a detached HEAD"}, not {expected}.");
         }
 

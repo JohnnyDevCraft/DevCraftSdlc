@@ -83,6 +83,14 @@ public static class SchemaUpgrader
             ("WorkItems", "LastErrorAt", AddDateColumn(provider, "WorkItems", "LastErrorAt")),
             ("WorkItems", "LastErrorDismissedAt", AddDateColumn(provider, "WorkItems", "LastErrorDismissedAt")),
         ],
+        // Version 8 (WI-6, 2.0.0-beta.9): durable working copy cleanup state (Spec B, Req 6).
+        7 =>
+        [
+            ("Repos", "CleanupStatus", AddShortTextColumnNotNull(provider, "Repos", "CleanupStatus", "None")),
+            ("Repos", "CleanupError", AddColumn(provider, "Repos", "CleanupError")),
+            ("Repos", "CleanupAt", AddDateColumn(provider, "Repos", "CleanupAt")),
+            ("Repos", "CleanupFeatureId", AddGuidColumn(provider, "Repos", "CleanupFeatureId")),
+        ],
         _ => [],
     };
 
@@ -196,6 +204,21 @@ public static class SchemaUpgrader
         if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
         {
             return $"ALTER TABLE `{table}` ADD COLUMN `{column}` datetime(6) NULL";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";
+    }
+
+    private static string AddGuidColumn(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] uniqueidentifier NULL";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` char(36) NULL";
         }
 
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";

@@ -51,6 +51,15 @@ public enum CopyBlockReason
     NoCopyInGroup,
     CloneFailed,
     PathNotRooted,
+
+    /// <summary>The copy's folder is not there; the allocator clones it, a read-only view only reports it.</summary>
+    Missing,
+
+    /// <summary>The copy's last Feature completed and the copy has not been verified back on its base branch yet.</summary>
+    CleanupPending,
+
+    /// <summary>Recycling the copy failed; the stored error says how to fix it.</summary>
+    CleanupFailed,
 }
 
 /// <summary>One reason a Repo Group could not give a Work Item a copy of one Project (AFC-5, AFC-6).</summary>

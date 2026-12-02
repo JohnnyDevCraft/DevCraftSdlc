@@ -71,4 +71,35 @@ public class RepoGroupApiTests : IClassFixture<ServiceFactory>
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Fact]
+    public async Task PutRepo_KeepsCleanupState()
+    {
+        var at = new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc);
+        var featureId = Guid.NewGuid();
+        var (repoId, projectId, groupId) = _factory.WithDb(db =>
+        {
+            var project = new DevCraft.Core.Domain.Project { Name = "P" + Guid.NewGuid().ToString("N")[..6] };
+            var group = new DevCraft.Core.Domain.RepoGroup { Name = "G" + Guid.NewGuid().ToString("N")[..6], Path = "/tmp/g" };
+            var repo = new DevCraft.Core.Domain.Repo
+            {
+                Project = project, RepoGroup = group, FolderName = "kept",
+                CleanupStatus = DevCraft.Core.Domain.RepoCleanupStatus.Failed, CleanupError = "pull failed", CleanupAt = at, CleanupFeatureId = featureId,
+            };
+            db.Repos.Add(repo);
+            db.SaveChanges();
+            return (repo.Id, project.Id, group.Id);
+        });
+
+        var response = await _factory.Authorized().PutAsJsonAsync($"/api/repos/{repoId}",
+            new { projectId, repoGroupId = groupId, folderName = "renamed", cleanupStatus = "None", cleanupError = (string?)null });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var repo = _factory.WithDb(db => db.Repos.Single(r => r.Id == repoId));
+        Assert.Equal("renamed", repo.FolderName);
+        Assert.Equal(DevCraft.Core.Domain.RepoCleanupStatus.Failed, repo.CleanupStatus);
+        Assert.Equal("pull failed", repo.CleanupError);
+        Assert.Equal(at, repo.CleanupAt);
+        Assert.Equal(featureId, repo.CleanupFeatureId);
+    }
 }

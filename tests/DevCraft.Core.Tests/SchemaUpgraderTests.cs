@@ -41,8 +41,8 @@ public class SchemaUpgraderTests
 
         DatabaseInitializer.Initialize(context);
 
-        Assert.Equal(7, DatabaseInitializer.CurrentSchemaVersion);
-        Assert.Equal(7, context.SchemaInfo.Single().Version);
+        Assert.Equal(8, DatabaseInitializer.CurrentSchemaVersion);
+        Assert.Equal(8, context.SchemaInfo.Single().Version);
     }
 
     [Fact]
@@ -295,7 +295,7 @@ public class SchemaUpgraderTests
         using (var context = directory.CreateContext())
         {
             var info = context.SchemaInfo.Single();
-            Assert.Equal(7, info.Version);
+            Assert.Equal(8, info.Version);
             Assert.Null(info.LibraryMarker);
             var skill = context.Skills.Single();
             Assert.Equal("Kept", skill.Name);
@@ -342,7 +342,7 @@ public class SchemaUpgraderTests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(7, context.SchemaInfo.Single().Version);
+            Assert.Equal(8, context.SchemaInfo.Single().Version);
             var kept = context.WorkItems.Single();
             Assert.Equal("old failure", kept.LastError);
             Assert.Null(kept.LastErrorAt);
@@ -358,6 +358,61 @@ public class SchemaUpgraderTests
             Assert.Equal(at, item.LastErrorAt);
             Assert.Equal(at, item.LastErrorDismissedAt);
             Assert.True(item.LastErrorDismissed);
+        }
+    }
+
+    [Fact]
+    public void UpgradeFrom7_AddsRepoCleanupColumns_AndKeepsRows()
+    {
+        using var directory = new TestDirectory();
+        var featureId = Guid.NewGuid();
+        var at = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        using (var context = directory.CreateContext())
+        {
+            var project = new Project { Name = "P" };
+            var group = new RepoGroup { Name = "G", Path = "/g" };
+            context.Projects.Add(project);
+            context.RepoGroups.Add(group);
+            context.SaveChanges();
+            foreach (var column in new[] { "CleanupStatus", "CleanupError", "CleanupAt", "CleanupFeatureId" })
+            {
+                context.Database.ExecuteSqlRaw($"ALTER TABLE \"Repos\" DROP COLUMN \"{column}\"");
+            }
+
+            context.Database.ExecuteSqlRaw("INSERT INTO \"Repos\" (\"Id\", \"ProjectId\", \"RepoGroupId\", \"FolderName\", \"Missing\") VALUES ({0}, {1}, {2}, 'kept', 0)",
+                Guid.NewGuid(), project.Id, group.Id);
+            context.Database.ExecuteSqlRaw("INSERT INTO \"SchemaInfo\" (\"Id\", \"Version\", \"CreatedAt\") VALUES (1, 7, '2026-12-01 00:00:00')");
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            DatabaseInitializer.Initialize(context);
+            DatabaseInitializer.Initialize(context);
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            Assert.Equal(8, context.SchemaInfo.Single().Version);
+            var repo = context.Repos.Single();
+            Assert.Equal("kept", repo.FolderName);
+            Assert.Equal(RepoCleanupStatus.None, repo.CleanupStatus);
+            Assert.Null(repo.CleanupError);
+            Assert.Null(repo.CleanupAt);
+            Assert.Null(repo.CleanupFeatureId);
+            repo.CleanupStatus = RepoCleanupStatus.Failed;
+            repo.CleanupError = "pull failed";
+            repo.CleanupAt = at;
+            repo.CleanupFeatureId = featureId;
+            context.SaveChanges();
+        }
+
+        using (var context = directory.CreateContext())
+        {
+            var repo = context.Repos.Single();
+            Assert.Equal(RepoCleanupStatus.Failed, repo.CleanupStatus);
+            Assert.Equal("pull failed", repo.CleanupError);
+            Assert.Equal(at, repo.CleanupAt);
+            Assert.Equal(featureId, repo.CleanupFeatureId);
         }
     }
 }

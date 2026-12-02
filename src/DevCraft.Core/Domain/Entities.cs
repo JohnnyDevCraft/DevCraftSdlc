@@ -149,6 +149,18 @@ public class Repo
 
     /// <summary>The folder was gone at the last Repo Group rescan; the record is kept for clone-on-demand (CL-014).</summary>
     public bool Missing { get; set; }
+
+    /// <summary>Recycling state; anything but None keeps the copy from being allocated (Spec B).</summary>
+    public RepoCleanupStatus CleanupStatus { get; set; }
+
+    /// <summary>Why the last recycle failed, with the recovery step for the operator.</summary>
+    public string? CleanupError { get; set; }
+
+    /// <summary>When the cleanup state last changed; drives the retry backoff of a failed copy.</summary>
+    public DateTime? CleanupAt { get; set; }
+
+    /// <summary>The Feature whose completion marked the copy, so recycling knows which branch to expect. No foreign key.</summary>
+    public Guid? CleanupFeatureId { get; set; }
 }
 
 public class Feature
