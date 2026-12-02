@@ -9,6 +9,9 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 {
     private readonly WorkItemWorkflow _workItems = new(db, clock);
 
+    /// <summary>The warning shown when a Feature is completed with an open pull request; shared by both completion paths.</summary>
+    public const string PullRequestNotMerged = "The pull request is not merged.";
+
     public WorkflowResult Advance(Guid featureId, LogAuthor author, string? content)
     {
         var feature = Load(featureId);
@@ -120,13 +123,73 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
         if (!pullRequestMerged && !confirmed)
         {
-            return WorkflowResult.NeedsConfirmation("The pull request is not merged. Complete anyway?");
+            return WorkflowResult.NeedsConfirmation($"{PullRequestNotMerged} Complete anyway?");
         }
 
         AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : "Completed with an unmerged pull request.", LogAuthor.Operator);
         SetStatus(feature, FeatureStatus.Complete);
         feature.CompleteDate = clock.UtcNow;
         MarkCopyForCleanup(feature);
+        Save(feature);
+        return WorkflowResult.Success;
+    }
+
+    /// <summary>
+    /// The operator moves an Implementation Feature to Approval or Complete by hand (Req 23-24). Every unconfirmed call only
+    /// answers with a confirmation listing what applies (D18); a confirmed call logs the move, sets the status (and for
+    /// Complete the complete date and copy cleanup) and rolls the Work Item up. It never creates or merges a pull request.
+    /// The caller stops runs and clears the run request first.
+    /// </summary>
+    public WorkflowResult ManualMove(Guid featureId, FeatureStatus target, bool pullRequestMerged, bool hasActiveRunOrRequest, bool confirmed)
+    {
+        var feature = Load(featureId);
+        if (feature is null)
+        {
+            return WorkflowResult.Fail("Feature not found.");
+        }
+
+        if (feature.Status != FeatureStatus.Implementation)
+        {
+            return WorkflowResult.Fail($"Only an Implementation Feature can be moved to Approval or Complete; {feature.Name} is in {feature.Status}.");
+        }
+
+        if (target is not (FeatureStatus.Approval or FeatureStatus.Complete))
+        {
+            return WorkflowResult.Fail($"A Feature in Implementation can be moved only to Approval or Complete, not {target}.");
+        }
+
+        if (!confirmed)
+        {
+            var reasons = new List<string> { $"Move {feature.Name} from Implementation to {target}?" };
+            if (hasActiveRunOrRequest)
+            {
+                reasons.Add("An agent is running or a run is requested; it will be stopped.");
+            }
+
+            var hasPullRequest = !string.IsNullOrWhiteSpace(feature.PullRequestUrl);
+            if (target == FeatureStatus.Complete)
+            {
+                reasons.Add("This skips Approval.");
+                reasons.Add(!hasPullRequest
+                    ? "No pull request exists; unpushed commits will keep the copy from being recycled."
+                    : pullRequestMerged ? "" : PullRequestNotMerged);
+            }
+            else if (!hasPullRequest)
+            {
+                reasons.Add("No pull request will be created; if the Feature is later returned to Implementation, DevCraft will create the pending pull request.");
+            }
+
+            return WorkflowResult.NeedsConfirmation(string.Join(" ", reasons.Where(r => r.Length > 0)));
+        }
+
+        AddLog(feature, LogType.Complete, FeatureStatus.Implementation, $"Moved from Implementation to {target} by the operator.", LogAuthor.Operator);
+        SetStatus(feature, target);
+        if (target == FeatureStatus.Complete)
+        {
+            feature.CompleteDate = clock.UtcNow;
+            MarkCopyForCleanup(feature);
+        }
+
         Save(feature);
         return WorkflowResult.Success;
     }

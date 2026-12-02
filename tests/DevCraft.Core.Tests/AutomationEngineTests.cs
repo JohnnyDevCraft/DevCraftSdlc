@@ -1007,7 +1007,7 @@ public class AutomationEngineTests
         h.Context.Features.Single().PullRequestUrl = "https://github.com/o/r/pull/1";
         var prGroup = new RepoGroup { Name = "PR", Path = Path.Combine(h.Directory.Path, "pr"), ForPrs = true, SortOrder = 5 };
         var project = h.Context.Projects.Single(p => p.Id == feature.ProjectId);
-        var broken = new Repo { Project = project, RepoGroup = prGroup, FolderName = "pr1", CleanupStatus = RepoCleanupStatus.Failed, CleanupError = "diverged" };
+        var broken = new Repo { Project = project, RepoGroup = prGroup, FolderName = "pr1", CleanupStatus = RepoCleanupStatus.Failed, CleanupError = "diverged", CleanupAt = h.Clock.UtcNow };
         var free = new Repo { Project = project, RepoGroup = prGroup, FolderName = "pr2" };
         h.Context.Repos.AddRange(broken, free);
         h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
@@ -1016,6 +1016,41 @@ public class AutomationEngineTests
         await h.Engine().TickAsync();
 
         Assert.Equal(WorkingCopyAllocator.PathOf(free), Assert.Single(h.Launcher.Launches).WorkingDirectory);
+    }
+
+    [Fact]
+    public async Task Tick_ManuallyApprovedFeatureWithPendingPr_CreatesNoPullRequest()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Implementation);
+        var feature = h.AddFeature(FeatureStatus.Implementation, AutomationLevel.Full);
+        await h.Engine().TickAsync();
+        var run = h.Context.AgentRuns.Single();
+        new AgentRunReporter(h.Context, h.Clock).CompleteImplementation(run.Id, "[WI-1] - Core", "Body", "user/feature/wi-1-core");
+        h.Launcher.ExitAll();
+        new FeatureWorkflow(h.Context, h.Clock).ManualMove(feature.Id, FeatureStatus.Approval, false, false, confirmed: true);
+
+        await h.Engine().TickAsync();
+
+        Assert.Empty(h.Shell.Calls);
+        Assert.Equal(FeatureStatus.Approval, h.Context.Features.Single().Status);
+    }
+
+    [Fact]
+    public async Task Tick_ManualCompleteFromImplementation_RecyclesCopy()
+    {
+        using var h = new Harness();
+        var feature = h.AddFeature(FeatureStatus.Implementation, AutomationLevel.None);
+        feature.Branch = "john/feature/manual";
+        h.Context.SaveChanges();
+        var path = WorkingCopyAllocator.PathOf(h.Context.Repos.Single());
+        h.Git.Branches[path] = "john/feature/manual";
+        new FeatureWorkflow(h.Context, h.Clock).ManualMove(feature.Id, FeatureStatus.Complete, false, false, confirmed: true);
+
+        await h.Engine().TickAsync();
+
+        Assert.Equal([(path, "main")], h.Git.Resets);
+        Assert.Equal(RepoCleanupStatus.None, h.Context.Repos.Single().CleanupStatus);
     }
 }
 

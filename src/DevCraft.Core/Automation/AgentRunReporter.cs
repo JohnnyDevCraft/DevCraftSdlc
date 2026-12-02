@@ -64,6 +64,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail(error!);
         }
 
+        if (IgnoreLateReport(run) is { } late)
+        {
+            return late;
+        }
+
         if (run.Status == FeatureStatus.Implementation)
         {
             return WorkflowResult.Fail("Implementation runs report with complete-implementation.");
@@ -89,6 +94,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         if (run.Status != FeatureStatus.Implementation)
         {
             return WorkflowResult.Fail("complete-implementation is only for Implementation runs.");
+        }
+
+        if (IgnoreLateReport(run) is { } late)
+        {
+            return late;
         }
 
         if (string.IsNullOrWhiteSpace(prTitle) || string.IsNullOrWhiteSpace(prDescription))
@@ -121,6 +131,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         if (run is null)
         {
             return WorkflowResult.Fail(error!);
+        }
+
+        if (IgnoreLateReport(run) is { } late)
+        {
+            return late;
         }
 
         var result = _features.Block(run.FeatureId!.Value, AuthorOf(run), comment);
@@ -428,6 +443,24 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
 
         return (run, null);
+    }
+
+    /// <summary>
+    /// A run that reports after its Feature left the status it worked on (the operator moved it) must not change the
+    /// Feature (D14). The run is closed as Canceled and the Feature gets a comment. Comments stay unguarded.
+    /// </summary>
+    private WorkflowResult? IgnoreLateReport(AgentRun run)
+    {
+        var feature = db.Features.Single(f => f.Id == run.FeatureId);
+        if (run.Status is null || run.Status == feature.Status)
+        {
+            return null;
+        }
+
+        _features.AddLog(feature, LogType.Comment, feature.Status,
+            $"A late report from the {run.Status} run was ignored; the Feature is now {feature.Status}.", LogAuthor.Operator);
+        MarkReported(run, AgentRunOutcome.Canceled);
+        return WorkflowResult.Fail($"This run worked on {run.Status}, but the Feature is now {feature.Status}; the report was ignored.");
     }
 
     private static string? Prefer(string? value, string? fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
