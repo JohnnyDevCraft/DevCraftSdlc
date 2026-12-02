@@ -43,6 +43,11 @@ export const routes: Routes = [
     loadComponent: () => import('./features/repo-groups/repo-groups.component').then((m) => m.RepoGroupsComponent),
   },
   {
+    path: 'repo-groups/:id',
+    title: 'Repo Group · DevCraft',
+    loadComponent: () => import('./features/repo-groups/repo-group-detail.component').then((m) => m.RepoGroupDetailComponent),
+  },
+  {
     path: 'agents',
     title: 'Agents · DevCraft',
     loadComponent: () => import('./features/agents/agents.component').then((m) => m.AgentsComponent),

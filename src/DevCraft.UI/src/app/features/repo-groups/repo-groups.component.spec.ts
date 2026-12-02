@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 import { RepoGroupsComponent } from './repo-groups.component';
 import { ApiService } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
@@ -38,6 +39,7 @@ async function render() {
   await TestBed.configureTestingModule({
     imports: [RepoGroupsComponent],
     providers: [
+      provideRouter([]),
       { provide: ApiService, useValue: api },
       { provide: DialogService, useValue: dialogs },
     ],
@@ -101,5 +103,13 @@ describe('RepoGroups', () => {
     const { element } = await render();
     const row = element.querySelector('.badge[data-missing]')?.closest('tr');
     expect(row?.querySelector('[data-ai-assist]')).toBeTruthy();
+  });
+  it('offers Details on a group row and navigates to it', async () => {
+    const { element } = await render();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    button(element.querySelectorAll('dc-crud-page')[0] as HTMLElement, 'Details').click();
+
+    expect(navigate).toHaveBeenCalledWith(['/repo-groups', 'g1']);
   });
 });

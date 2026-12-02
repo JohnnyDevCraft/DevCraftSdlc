@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal, viewChildren } from '@angular/core';
+import { Router } from '@angular/router';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { Project, RepoGroup, RepoScanReport } from '../../core/models';
@@ -51,6 +52,7 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
         </section>
       }
       <ng-template #groupActions let-row>
+        <button type="button" class="btn ghost small" (click)="details(row.id)">Details</button>
         <button type="button" class="btn ghost small" (click)="rescan(row.id)" [disabled]="scanning() === row.id">
           {{ scanning() === row.id ? 'Scanning…' : 'Rescan Repos' }}
         </button>
@@ -84,6 +86,7 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
 export class RepoGroupsComponent {
   private readonly api = inject(ApiService);
   private readonly dialogs = inject(DialogService);
+  private readonly router = inject(Router);
   private readonly pages = viewChildren(CrudPageComponent);
 
   protected readonly groups = signal<RepoGroup[]>([]);
@@ -148,6 +151,11 @@ export class RepoGroupsComponent {
     const scan = (response as { scan?: RepoScanReport } | null)?.scan;
     if (scan) this.report.set(scan);
     void this.refresh();
+  }
+
+  /** Opens the group's detail view: its copies, live branches and holders (WI-6 Req 27). */
+  protected details(id: string): void {
+    void this.router.navigate(['/repo-groups', id]);
   }
 
   protected async rescan(id: string): Promise<void> {
