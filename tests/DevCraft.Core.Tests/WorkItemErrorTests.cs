@@ -36,7 +36,7 @@ public class WorkItemErrorTests
 
         item.SetError("y", At.AddMinutes(2));
 
-        Assert.Equal(At.AddMinutes(1), item.LastErrorDismissedAt);
+        Assert.Equal(At, item.LastErrorDismissedAt);
     }
 
     [Fact]
@@ -52,15 +52,38 @@ public class WorkItemErrorTests
     }
 
     [Fact]
-    public void DismissError_SetsDismissedAt()
+    public void DismissError_RecordsTheTimeOfTheDismissedError()
     {
         var item = new WorkItem();
         item.SetError("x", At);
 
         item.DismissError(At.AddMinutes(1));
 
-        Assert.Equal(At.AddMinutes(1), item.LastErrorDismissedAt);
+        Assert.Equal(At, item.LastErrorDismissedAt);
         Assert.True(item.LastErrorDismissed);
+    }
+
+    [Fact]
+    public void LastErrorDismissed_FalseForANewErrorRaisedBeforeTheDismissalTime()
+    {
+        var item = new WorkItem();
+        item.SetError("x", At);
+        item.DismissError(At.AddMinutes(1));
+
+        // Raised by the engine while the dismiss call was in flight: later than the dismissed error, earlier than "now".
+        item.SetError("y", At.AddMilliseconds(1));
+
+        Assert.False(item.LastErrorDismissed);
+    }
+
+    [Fact]
+    public void DismissError_LegacyErrorWithNoTime_UsesTheDismissalTime()
+    {
+        var item = new WorkItem { LastError = "legacy" };
+
+        item.DismissError(At.AddTicks(12_345_678));
+
+        Assert.Equal(At.AddTicks(12_345_670), item.LastErrorDismissedAt);
     }
 
     [Fact]

@@ -105,6 +105,27 @@ public class WorkItemDismissErrorApiTests : IClassFixture<ServiceFactory>
     }
 
     [Fact]
+    public async Task NewErrorRaisedBeforeTheDismissalTime_StillShows()
+    {
+        // The engine can raise a new error while the dismiss call is in flight (R2.7). Its time is earlier than the
+        // dismiss request, so the dismissal must record the occurrence it dismissed, not the server's current time.
+        var id = SeedItem(i => i.SetError("first", RaisedAt));
+        var client = _factory.Authorized();
+        var before = await Detail(client, id);
+        (await Dismiss(client, id, JsonValue.Create(before["lastErrorAt"]!.GetValue<string>()))).EnsureSuccessStatusCode();
+
+        _factory.WithDb(db =>
+        {
+            db.WorkItems.Single(w => w.Id == id).SetError("second", RaisedAt.AddMilliseconds(1));
+            return db.SaveChanges();
+        });
+
+        var after = await Detail(client, id);
+        Assert.Equal("second", after["lastError"]!.GetValue<string>());
+        Assert.False(after["lastErrorDismissed"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task Dismiss_LegacyErrorWithNoTime_AcceptsNullErrorAt()
     {
         var id = SeedItem(i => i.LastError = "legacy failure");

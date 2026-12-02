@@ -32,7 +32,10 @@ public class WorkItem
     /// <summary>When <see cref="LastError"/> was raised (UTC, whole microseconds). Null for errors raised before schema 7.</summary>
     public DateTime? LastErrorAt { get; set; }
 
-    /// <summary>When the operator dismissed the error shown on work item detail (UTC).</summary>
+    /// <summary>
+    /// The <see cref="LastErrorAt"/> of the error the operator dismissed (UTC). For a legacy error with no time it is the
+    /// time of the dismissal.
+    /// </summary>
     public DateTime? LastErrorDismissedAt { get; set; }
 
     /// <summary>
@@ -56,8 +59,12 @@ public class WorkItem
         LastErrorAt = null;
     }
 
-    /// <summary>Records that the operator dismissed the current failure.</summary>
-    public void DismissError(DateTime utcNow) => LastErrorDismissedAt = TruncateToMicroseconds(utcNow);
+    /// <summary>
+    /// Records that the operator dismissed the current failure. The dismissal is stamped with the error's own time, so a
+    /// newer error raised while the dismiss is in flight is never hidden; <paramref name="utcNow"/> is used only for a
+    /// legacy error with no time.
+    /// </summary>
+    public void DismissError(DateTime utcNow) => LastErrorDismissedAt = LastErrorAt ?? TruncateToMicroseconds(utcNow);
 
     /// <summary>Drops sub-microsecond ticks so a time stored on any provider compares equal to the one sent back.</summary>
     public static DateTime TruncateToMicroseconds(DateTime value) =>
