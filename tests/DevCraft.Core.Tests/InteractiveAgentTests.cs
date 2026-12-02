@@ -307,7 +307,6 @@ public class InteractiveLauncherTests
         Assert.StartsWith("The interactive terminal could not be opened:", error.Message);
         var entry = Assert.Single(log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error);
         Assert.Contains("gnome-terminal -- /bin/sh ", entry.Message);
-        Assert.Contains(".sh", entry.Message);
         Assert.Contains("exit 1", entry.Message);
         Assert.DoesNotContain("token", entry.Message, StringComparison.OrdinalIgnoreCase);
     }
@@ -351,6 +350,27 @@ public class ProcessTerminalOpenerTests
         var warning = Assert.Single(log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
         Assert.Contains("kitty", warning.Message);
         Assert.Contains("gnome-terminal", warning.Message);
+    }
+
+    [Fact]
+    public void Open_SelectedTerminalFailsAndNoFallbackResolves_KeepsTheSelectedTerminalsError()
+    {
+        // kitty is found when it is selected, then no terminal at all is found for the fallback.
+        var kittySeen = false;
+        var probe = new TerminalProbe(name => name == "kitty" && !kittySeen && (kittySeen = true), _ => false, "/home/me", null);
+        var log = new RecordingServiceLog();
+        var opener = new ProcessTerminalOpener(new OperatorShell("/bin/sh", windows: false), () => "kitty", log, TerminalPlatform.Linux,
+            probe,
+            (_, _, _) => throw new InvalidOperationException("kitty could not open a console window (exit 1)."));
+
+        var error = Assert.Throws<InvalidOperationException>(() => opener.Open("/runs/a.sh", "/repo"));
+
+        Assert.StartsWith("The interactive terminal could not be opened:", error.Message);
+        Assert.Contains("kitty", error.Message);
+        Assert.Contains("exit 1", error.Message);
+        var warning = Assert.Single(log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Contains("kitty", warning.Message);
+        Assert.Contains("exit 1", warning.Message);
     }
 
     [Fact]

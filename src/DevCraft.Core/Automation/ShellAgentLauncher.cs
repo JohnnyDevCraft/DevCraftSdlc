@@ -149,7 +149,7 @@ public sealed class ShellAgentLauncher(
                 ? exception.Message
                 : $"{ProcessTerminalOpener.CouldNotOpen} {exception.Message}";
             _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, LogLevel.Error, "Agent", "interactive",
-                $"The console window for {launch.System.Name} could not be opened. {reason}", exception.ToString(), Related(launch),
+                $"{reason} (agent system {launch.System.Name})", exception.ToString(), Related(launch),
                 Details(launch, command, null, null, exception.Message)));
             throw new InvalidOperationException(reason, exception);
         }

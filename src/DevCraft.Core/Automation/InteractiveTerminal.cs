@@ -191,10 +191,22 @@ public sealed class ProcessTerminalOpener(
         }
         catch (Exception exception) when (!string.IsNullOrWhiteSpace(choice) && launch.Warning is null)
         {
-            var fallback = Resolve(current, scriptFile, null, terminals);
+            var failed = $"The default terminal '{choice}' ({Describe(launch)}) failed to open ({exception.Message})";
+            TerminalLaunch fallback;
+            try
+            {
+                fallback = TerminalCommand.Resolve(current, scriptFile, shell.Executable, null, terminals);
+            }
+            catch (InvalidOperationException resolveError)
+            {
+                // Keep the reason the chosen terminal failed, in the log and in the error (R3.5).
+                var message = $"{failed}, and no platform default terminal was found: {resolveError.Message}";
+                Logging.ServiceActivityLogExtensions.Log(_log, Microsoft.Extensions.Logging.LogLevel.Warning, "Terminal", "launch", message, exception);
+                throw new InvalidOperationException($"{CouldNotOpen} {message}", exception);
+            }
+
             Logging.ServiceActivityLogExtensions.Log(_log, Microsoft.Extensions.Logging.LogLevel.Warning, "Terminal", "launch",
-                $"The default terminal '{choice}' ({Describe(launch)}) failed to open ({exception.Message}); trying the platform default ({Describe(fallback)}).",
-                exception);
+                $"{failed}; trying the platform default ({Describe(fallback)}).", exception);
             return StartOrExplain(current, fallback, workingDirectory);
         }
         catch (Exception exception)
