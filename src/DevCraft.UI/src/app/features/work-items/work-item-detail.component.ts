@@ -72,8 +72,25 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
         </div>
       }
 
-      @if (w.lastError) {
-        <p class="error-text panel pad" role="alert"><span class="label">Last error</span><br />{{ w.lastError }}</p>
+      @if (w.lastError && !w.lastErrorDismissed) {
+        <div class="panel pad last-error" role="alert" data-last-error>
+          <p class="error-text"><span class="label">Last error</span><br />{{ w.lastError }}</p>
+          <p class="actions">
+            <button
+              type="button"
+              class="btn ghost small"
+              data-dismiss-error
+              aria-label="Dismiss last error"
+              [disabled]="dismissing()"
+              (click)="dismissError()"
+            >
+              {{ dismissing() ? 'Dismissing…' : 'Dismiss' }}
+            </button>
+            @if (dismissFailure()) {
+              <span class="error-text small" data-dismiss-error-message>{{ dismissFailure() }}</span>
+            }
+          </p>
+        </div>
       }
 
       @if (w.initFailure && !w.initRunning) {
@@ -109,10 +126,16 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
               <dd>{{ w.system }}</dd>
               <dt class="label">Automation</dt>
               <dd>{{ w.automationLevel }}</dd>
-              @if (w.waitingForRepoGroup) {
-                <dt class="label">Repo Group</dt>
-                <dd><span class="badge warn">Waiting</span></dd>
-              }
+              <div data-repo-group-summary>
+                <dt class="label">{{ repoGroupSummary().label }}</dt>
+                <dd>
+                  @if (repoGroupSummary().value === 'Waiting') {
+                    <span class="badge warn">Waiting</span>
+                  } @else {
+                    {{ repoGroupSummary().value }}
+                  }
+                </dd>
+              </div>
               @if (w.externalId) {
                 <dt class="label">External ID</dt>
                 <dd>{{ w.externalId }}</dd>
@@ -151,7 +174,7 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
             <div class="table-wrap">
               <table class="table">
                 <thead>
-                  <tr><th>Name</th><th>Project</th><th>Status</th><th>Branch</th><th>PR</th><th></th></tr>
+                  <tr><th>Name</th><th>Project</th><th>Status</th><th>Repo group</th><th>Branch</th><th>PR</th><th></th></tr>
                 </thead>
                 <tbody>
                   @for (f of w.features; track f.id) {
@@ -164,7 +187,8 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
                           <span class="badge green" data-feature-running>Running</span>
                         }
                       </td>
-                      <td class="mono small break">{{ f.branch }}</td>
+                      <td data-feature-repo-group [class.muted]="!f.repoGroup">{{ f.repoGroup ?? notAssigned }}</td>
+                      <td class="small break" data-feature-branch [class.mono]="!!f.branch" [class.muted]="!f.branch">{{ f.branch ?? notAssigned }}</td>
                       <td>
                         @if (f.pullRequestUrl) {
                           <a [href]="f.pullRequestUrl" target="_blank" rel="noopener">Open</a>
@@ -177,7 +201,7 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
                       </td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="6" class="muted">No features yet. They are created when the Work Item is marked Ready.</td></tr>
+                    <tr><td colspan="7" class="muted">No features yet. They are created when the Work Item is marked Ready.</td></tr>
                   }
                 </tbody>
               </table>
@@ -210,6 +234,21 @@ export class WorkItemDetailComponent {
   private readonly dialogs = inject(DialogService);
   private readonly featureActions = inject(FeatureActionsService);
   protected readonly noProjects = 'Link at least one Project before marking this Work Item Ready.';
+  protected readonly notAssigned = 'Not assigned';
+  protected readonly dismissing = signal(false);
+  protected readonly dismissFailure = signal<string | null>(null);
+
+  /**
+   * Where the Work Item's Features live (WI-4 R4.4): the one group every Feature with a repo shares, "multiple", or
+   * Waiting / Not assigned. Only the Features' own assignments count; nothing is inferred from the Project.
+   */
+  protected readonly repoGroupSummary = computed(() => {
+    const w = this.item();
+    const groups = [...new Set((w?.features ?? []).map((f) => f.repoGroup).filter((g): g is string => !!g))];
+    if (groups.length > 1) return { label: 'Repo groups', value: 'multiple' };
+    if (groups.length === 1) return { label: 'Repo group', value: groups[0] };
+    return { label: 'Repo group', value: w?.waitingForRepoGroup ? 'Waiting' : this.notAssigned };
+  });
   protected readonly projectOptions = signal<ProjectOption[]>([]);
   protected readonly linksLocked = computed(() => {
     const w = this.item();
@@ -255,6 +294,29 @@ export class WorkItemDetailComponent {
       this.error.set(null);
     } catch (e) {
       this.error.set(errorMessage(e));
+    }
+  }
+
+  /**
+   * Dismisses the error shown, by its lastErrorAt (WI-4 R2.5–R2.7). Visibility comes only from the server: after a
+   * success or a 409 (a newer error) the item reloads; other failures leave the alert with an inline message.
+   */
+  protected async dismissError(): Promise<void> {
+    const w = this.item();
+    if (!w) return;
+    this.dismissing.set(true);
+    this.dismissFailure.set(null);
+    try {
+      await this.api.dismissWorkItemError(w.id, w.lastErrorAt ?? null);
+      await this.load();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        await this.load();
+      } else {
+        this.dismissFailure.set(`Could not dismiss: ${errorMessage(e)}`);
+      }
+    } finally {
+      this.dismissing.set(false);
     }
   }
 

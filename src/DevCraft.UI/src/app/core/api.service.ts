@@ -270,6 +270,11 @@ export class ApiService {
     return this.post(`/api/workitems/${id}/init-interactive`);
   }
 
+  /** Dismisses the Work Item's last error, named by its lastErrorAt exactly as received (WI-4 R2.2). */
+  dismissWorkItemError(id: string, errorAt: string | null): Promise<unknown> {
+    return this.post(`/api/workitems/${id}/dismiss-error`, { errorAt });
+  }
+
   rerunInit(id: string): Promise<unknown> {
     return this.post(`/api/workitems/${id}/rerun-init`);
   }

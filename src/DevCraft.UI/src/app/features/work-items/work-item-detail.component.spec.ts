@@ -208,7 +208,7 @@ describe('WorkItemDetail', () => {
       item({
         status: 'InProgress',
         activeRunLabel: '1 Feature agent running',
-        features: [{ id: 'f1', name: 'Login API', status: 'Research', branch: null, pullRequestUrl: null, project: 'Api', workingCopy: '/a/api', running: true }],
+        features: [{ id: 'f1', name: 'Login API', status: 'Research', branch: null, pullRequestUrl: null, project: 'Api', workingCopy: '/a/api', repoGroup: 'A', running: true }],
       }),
     );
 
@@ -238,3 +238,224 @@ describe('WorkItemDetail', () => {
     expect(element.querySelector('[data-refresh]')?.textContent?.trim()).toBe('Refresh');
   });
 });
+
+type Feature = WorkItemDetail['features'][number];
+
+function feature(extra: Partial<Feature> = {}): Feature {
+  return {
+    id: 'f1',
+    name: 'Login API',
+    status: 'Research',
+    branch: null,
+    pullRequestUrl: null,
+    project: 'Api',
+    workingCopy: null,
+    repoGroup: null,
+    ...extra,
+  };
+}
+
+describe('WorkItemDetail last error and repo groups', () => {
+  const failing = { lastError: 'WorkInit failed: boom', lastErrorAt: '2026-12-02T10:00:00.123456', lastErrorDismissed: false };
+
+  async function setup(details: WorkItemDetail[], dismiss: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue({ ok: true })) {
+    const messages = new Subject<{ kind: string; id: string | null; at: string }>();
+    const workItem = vi.fn();
+    for (const d of details.slice(0, -1)) workItem.mockResolvedValueOnce(d);
+    workItem.mockResolvedValue(details[details.length - 1]);
+    const api = {
+      workItem,
+      list: vi.fn().mockResolvedValue([]),
+      dismissWorkItemError: dismiss,
+    };
+    await TestBed.configureTestingModule({
+      imports: [WorkItemDetailComponent],
+      providers: [provideRouter([]), { provide: ApiService, useValue: api }, { provide: EventsService, useValue: { messages } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(WorkItemDetailComponent);
+    fixture.componentRef.setInput('id', 'w1');
+    const settle = async () => {
+      fixture.detectChanges();
+      for (let i = 0; i < 3; i++) {
+        await new Promise((r) => setTimeout(r));
+        fixture.detectChanges();
+      }
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    await settle();
+    return { element: fixture.nativeElement as HTMLElement, api, settle, messages };
+  }
+
+  it('shows the last error with an accessible Dismiss button', async () => {
+    const { element } = await setup([item(failing)]);
+
+    const alert = element.querySelector('[data-last-error]');
+    expect(alert?.getAttribute('role')).toBe('alert');
+    const button = alert?.querySelector('button[data-dismiss-error]') as HTMLButtonElement;
+    expect(button.getAttribute('aria-label')).toBe('Dismiss last error');
+    expect(button.type).toBe('button');
+  });
+
+  it('hides a dismissed error', async () => {
+    const { element } = await setup([item({ ...failing, lastErrorDismissed: true })]);
+
+    expect(element.querySelector('[data-last-error]')).toBeNull();
+  });
+
+  it('keeps the init-failure panel and Rerun Init after a dismissal', async () => {
+    const { element } = await setup([
+      item({
+        ...failing,
+        lastErrorDismissed: true,
+        waitingForRepoGroup: true,
+        initFailure: { runId: 'r1', authRequired: true, interactive: false },
+      }),
+    ]);
+
+    expect(element.querySelector('[data-last-error]')).toBeNull();
+    expect(element.querySelector('[data-init-interactive]')).not.toBeNull();
+    expect(element.querySelector('[data-rerun-init]')).not.toBeNull();
+  });
+
+  it('dismisses with the shown lastErrorAt and disables the button while pending', async () => {
+    let resolve!: (v: unknown) => void;
+    const dismiss = vi.fn().mockReturnValue(new Promise((r) => (resolve = r)));
+    const { element, api, settle } = await setup([item(failing), item({ ...failing, lastErrorDismissed: true })], dismiss);
+
+    (element.querySelector('[data-dismiss-error]') as HTMLButtonElement).click();
+    await settle();
+
+    expect(api.dismissWorkItemError).toHaveBeenCalledWith('w1', '2026-12-02T10:00:00.123456');
+    expect((element.querySelector('[data-dismiss-error]') as HTMLButtonElement).disabled).toBe(true);
+
+    resolve({ ok: true });
+    await settle();
+
+    expect(api.workItem).toHaveBeenCalledTimes(2);
+    expect(element.querySelector('[data-last-error]')).toBeNull();
+  });
+
+  it('shows an inline message when the dismiss fails, and a retry succeeds', async () => {
+    const dismiss = vi.fn().mockRejectedValueOnce(new ApiError(500, 'The service is unavailable.', null)).mockResolvedValue({ ok: true });
+    const { element, settle } = await setup([item(failing), item({ ...failing, lastErrorDismissed: true })], dismiss);
+
+    (element.querySelector('[data-dismiss-error]') as HTMLButtonElement).click();
+    await settle();
+
+    expect(element.querySelector('[data-last-error]')).not.toBeNull();
+    expect(element.querySelector('[data-dismiss-error-message]')?.textContent).toContain('The service is unavailable.');
+    const button = element.querySelector('[data-dismiss-error]') as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+
+    button.click();
+    await settle();
+
+    expect(element.querySelector('[data-dismiss-error-message]')).toBeNull();
+    expect(element.querySelector('[data-last-error]')).toBeNull();
+  });
+
+  it('reloads on a 409 and shows the newer error', async () => {
+    const dismiss = vi.fn().mockRejectedValue(new ApiError(409, 'A newer error has been raised. Reload to see it.', null));
+    const newer = { lastError: 'WorkInit failed: newer', lastErrorAt: '2026-12-02T11:00:00', lastErrorDismissed: false };
+    const { element, api, settle } = await setup([item(failing), item(newer)], dismiss);
+
+    (element.querySelector('[data-dismiss-error]') as HTMLButtonElement).click();
+    await settle();
+
+    expect(api.workItem).toHaveBeenCalledTimes(2);
+    expect(element.querySelector('[data-last-error]')?.textContent).toContain('WorkInit failed: newer');
+  });
+
+  it('keeps a dismissed error hidden on event reloads and shows a new one with the same text', async () => {
+    const dismissed = item({ ...failing, lastErrorDismissed: true });
+    const again = item({ ...failing, lastErrorAt: '2026-12-02T12:00:00', lastErrorDismissed: false });
+    const { element, messages, settle } = await setup([dismissed, dismissed, again]);
+
+    messages.next({ kind: 'workitem', id: 'w1', at: '' });
+    await new Promise((r) => setTimeout(r, 350));
+    await settle();
+    expect(element.querySelector('[data-last-error]')).toBeNull();
+
+    messages.next({ kind: 'workitem', id: 'w1', at: '' });
+    await new Promise((r) => setTimeout(r, 350));
+    await settle();
+    expect(element.querySelector('[data-last-error]')?.textContent).toContain('WorkInit failed: boom');
+  });
+
+  function cells(element: HTMLElement): string[] {
+    return Array.from(element.querySelectorAll('[data-feature-repo-group]')).map((c) => c.textContent?.trim() ?? '');
+  }
+
+  function summaryText(element: HTMLElement): string {
+    const entry = element.querySelector('[data-repo-group-summary]');
+    return `${entry?.querySelector('dt')?.textContent?.trim()}: ${entry?.querySelector('dd')?.textContent?.trim()}`;
+  }
+
+  it('shows one shared group', async () => {
+    const { element } = await setup([
+      item({ features: [feature({ id: 'f1', repoGroup: 'A', workingCopy: '/a/api' }), feature({ id: 'f2', repoGroup: 'A', workingCopy: '/a/web' })] }),
+    ]);
+
+    expect(cells(element)).toEqual(['A', 'A']);
+    expect(summaryText(element)).toBe('Repo group: A');
+  });
+
+  it('says multiple for different groups', async () => {
+    const { element } = await setup([
+      item({ features: [feature({ id: 'f1', repoGroup: 'A', workingCopy: '/a/api' }), feature({ id: 'f2', repoGroup: 'B', workingCopy: '/b/web' })] }),
+    ]);
+
+    expect(summaryText(element)).toBe('Repo groups: multiple');
+  });
+
+  it('says Not assigned when no feature has a group', async () => {
+    const { element } = await setup([item({ features: [feature()] })]);
+
+    expect(cells(element)).toEqual(['Not assigned']);
+    expect(summaryText(element)).toBe('Repo group: Not assigned');
+  });
+
+  it('says Waiting while the Work Item waits for a group', async () => {
+    const { element } = await setup([item({ waitingForRepoGroup: true, features: [feature()] })]);
+
+    expect(summaryText(element)).toBe('Repo group: Waiting');
+    expect(cells(element)).toEqual(['Not assigned']);
+  });
+
+  it('summarizes only features with a repo when some are unassigned', async () => {
+    const { element } = await setup([item({ features: [feature({ id: 'f1', repoGroup: 'A', workingCopy: '/a/api' }), feature({ id: 'f2' })] })]);
+
+    expect(summaryText(element)).toBe('Repo group: A');
+    expect(cells(element)).toEqual(['A', 'Not assigned']);
+  });
+
+  it('shows Not assigned for a missing branch', async () => {
+    const { element } = await setup([item({ features: [feature({ branch: null })] })]);
+
+    expect(element.querySelector('[data-feature-branch]')?.textContent?.trim()).toBe('Not assigned');
+  });
+
+  it('spans the empty features row across 7 columns', async () => {
+    const { element } = await setup([item({ features: [] })]);
+
+    const headers = element.querySelectorAll('.detail-main table thead th');
+    expect(headers.length).toBe(7);
+    expect(element.querySelector('.detail-main table tbody td')?.getAttribute('colspan')).toBe('7');
+  });
+
+  it('updates the group after a reload', async () => {
+    const before = item({ features: [feature()] });
+    const after = item({ features: [feature({ repoGroup: 'B', workingCopy: '/b/api', branch: 'feature/login' })] });
+    const { element, messages, settle } = await setup([before, after]);
+
+    messages.next({ kind: 'feature', id: 'f1', at: '' });
+    await new Promise((r) => setTimeout(r, 350));
+    await settle();
+
+    expect(cells(element)).toEqual(['B']);
+    expect(summaryText(element)).toBe('Repo group: B');
+    expect(element.querySelector('[data-feature-branch]')?.textContent?.trim()).toBe('feature/login');
+  });
+});
+

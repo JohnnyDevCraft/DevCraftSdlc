@@ -201,6 +201,10 @@ export interface WorkItemDetail extends Omit<WorkItemSummary, 'featureCount'> {
   acceptanceCriteria: string | null;
   dossier: string | null;
   waitingForRepoGroup: boolean;
+  /** When the last error was raised (UTC); send it back unchanged to dismiss it. Null for errors from before schema 7. */
+  lastErrorAt?: string | null;
+  /** The operator dismissed the current error (WI-4 R2.4). */
+  lastErrorDismissed?: boolean;
   /** A WorkItem Init run is open; the Project list is locked (ANALYSIS-005). */
   initRunning?: boolean;
   /** The last WorkItem Init run failed; it can be rerun interactively. */
@@ -218,6 +222,8 @@ export interface WorkItemDetail extends Omit<WorkItemSummary, 'featureCount'> {
     pullRequestUrl: string | null;
     project: string;
     workingCopy: string | null;
+    /** The repo group of the Feature's working copy; null when it has none (WI-4 R4.3). */
+    repoGroup: string | null;
     /** An agent run is open on this Feature (CL-006). */
     running?: boolean;
   }[];
