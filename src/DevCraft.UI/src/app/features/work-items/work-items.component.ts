@@ -36,12 +36,12 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
             <tr>
               <th class="nowrap shrink">Number</th>
               <th>Name</th>
-              <th>System</th>
-              <th>Status</th>
-              <th>Automation</th>
-              <th class="right">Features</th>
-              <th>Created</th>
-              <th class="right"><span class="sr-only">Actions</span></th>
+              <th class="shrink">System</th>
+              <th class="shrink">Status</th>
+              <th class="shrink">Automation</th>
+              <th class="right shrink">Features</th>
+              <th class="shrink">Created</th>
+              <th class="right shrink"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>

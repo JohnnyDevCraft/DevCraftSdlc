@@ -140,5 +140,14 @@ describe('WorkItems', () => {
     const links = Array.from(element.querySelectorAll('tbody tr a')).map((a) => a.getAttribute('href'));
     expect(links.filter((href) => href === '/work-items/w1').length).toBe(2);
   });
+
+  it('gives the free width to Name: every other column shrinks to its content', async () => {
+    const element = await render([summary()]);
+
+    const headers = Array.from(element.querySelectorAll('thead th'));
+    const shrinking = headers.filter((th) => th.classList.contains('shrink')).map((th) => th.textContent?.trim());
+    expect(shrinking.length).toBe(7);
+    expect(shrinking).not.toContain('Name');
+  });
 });
 
