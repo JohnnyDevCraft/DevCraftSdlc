@@ -87,4 +87,58 @@ describe('WorkItems', () => {
     expect(api.workItems).toHaveBeenCalledTimes(2);
     expect(element.querySelector('tbody')?.textContent).toContain('InProgress');
   });
+
+  async function render(items: WorkItemSummary[]) {
+    const api = { workItems: vi.fn().mockResolvedValue(items) };
+    await TestBed.configureTestingModule({
+      imports: [WorkItemsComponent],
+      providers: [provideRouter([]), { provide: ApiService, useValue: api }, { provide: EventsService, useValue: { messages: new Subject<ServiceEvent>() } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(WorkItemsComponent);
+    await new Promise((r) => setTimeout(r));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  it('has no Last error column', async () => {
+    const element = await render([summary({ lastError: 'x'.repeat(500) })]);
+
+    const headers = Array.from(element.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    expect(headers).not.toContain('Last error');
+    expect(headers.length).toBe(8);
+  });
+
+  it('does not render the error text anywhere', async () => {
+    const element = await render([summary({ lastError: 'boom-'.repeat(100) })]);
+
+    expect(element.textContent).not.toContain('boom-boom');
+    expect(element.querySelector('.error-text.small')).toBeNull();
+  });
+
+  it('spans the empty row across all 8 columns', async () => {
+    const element = await render([]);
+
+    expect(element.querySelector('tbody td')?.getAttribute('colspan')).toBe('8');
+  });
+
+  it('keeps the Number column compact', async () => {
+    const element = await render([summary()]);
+
+    const th = element.querySelector('thead th') as HTMLElement;
+    const td = element.querySelector('tbody td') as HTMLElement;
+    expect(th.classList).toContain('nowrap');
+    expect(th.classList).toContain('shrink');
+    expect(td.classList).toContain('nowrap');
+    expect(td.classList).toContain('shrink');
+  });
+
+  it('links Number and Name to the work item detail', async () => {
+    const element = await render([summary()]);
+
+    const links = Array.from(element.querySelectorAll('tbody tr a')).map((a) => a.getAttribute('href'));
+    expect(links.filter((href) => href === '/work-items/w1').length).toBe(2);
+  });
 });
+

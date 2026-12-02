@@ -34,21 +34,20 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
         <table class="table">
           <thead>
             <tr>
-              <th>Number</th>
+              <th class="nowrap shrink">Number</th>
               <th>Name</th>
               <th>System</th>
               <th>Status</th>
               <th>Automation</th>
               <th class="right">Features</th>
               <th>Created</th>
-              <th>Last error</th>
               <th class="right"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             @for (w of items(); track w.id) {
               <tr>
-                <td class="nowrap"><a class="accent" [routerLink]="['/work-items', w.id]">{{ w.titleId }}</a></td>
+                <td class="nowrap shrink"><a class="accent" [routerLink]="['/work-items', w.id]">{{ w.titleId }}</a></td>
                 <td><a [routerLink]="['/work-items', w.id]">{{ w.name }}</a></td>
                 <td>{{ w.system }}</td>
                 <td class="nowrap">
@@ -60,12 +59,11 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
                 <td>{{ w.automationLevel }}</td>
                 <td class="right">{{ w.featureCount }}</td>
                 <td class="nowrap muted small">{{ w.dateCreated | date: 'mediumDate' }}</td>
-                <td class="error-text small">{{ w.lastError }}</td>
                 <td class="right"><dc-ai-assist-button targetType="WorkItem" [targetId]="w.id" [label]="w.titleId + ' ' + w.name" /></td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="9" class="muted">No work items yet.</td>
+                <td colspan="8" class="muted">No work items yet.</td>
               </tr>
             }
           </tbody>

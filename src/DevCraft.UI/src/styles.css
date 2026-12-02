@@ -124,6 +124,12 @@ code,
 .nowrap {
   white-space: nowrap;
 }
+
+/* A table column only as wide as its content (for example an identifier); the other columns share the rest. */
+.shrink {
+  width: 1%;
+  white-space: nowrap;
+}
 .right {
   text-align: right;
 }
