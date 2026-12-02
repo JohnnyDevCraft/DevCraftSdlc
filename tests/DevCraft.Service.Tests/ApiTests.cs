@@ -212,7 +212,7 @@ public class ApiTests : IClassFixture<ServiceFactory>
     {
         var health = await _factory.CreateClient().GetFromJsonAsync<JsonObject>("/api/health");
 
-        Assert.Equal("2.0.0-beta.7", health!["version"]!.GetValue<string>());
+        Assert.Equal("2.0.0-beta.8", health!["version"]!.GetValue<string>());
     }
 
     [Fact]
