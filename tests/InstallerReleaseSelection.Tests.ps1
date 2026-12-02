@@ -41,6 +41,26 @@ $env:DEVCRAFT_VERSION = "1.0.0-alpha.12"
 Assert-Equal "v1.0.0-alpha.12" (Select-ReleaseTag $releases) "honors explicit version override"
 Remove-Item Env:\DEVCRAFT_VERSION
 
+# The release list can omit the newest release; the latest-release endpoint fills the gap.
+function Invoke-RestMethod($Uri) {
+    if ($Uri -like "*/releases/latest") {
+        return [PSCustomObject]@{ tag_name = "v2.0.0-beta.6"; draft = $false }
+    }
+
+    return @([PSCustomObject]@{ tag_name = "v2.0.0-beta.5"; draft = $false }, [PSCustomObject]@{ tag_name = "v2.0.0-beta.4"; draft = $false })
+}
+Assert-Equal "v2.0.0-beta.6" (Get-ReleaseTag) "uses the latest-release tag when the list omits it"
+
+function Invoke-RestMethod($Uri) {
+    if ($Uri -like "*/releases/latest") {
+        throw "404"
+    }
+
+    return @([PSCustomObject]@{ tag_name = "v2.0.0-beta.5"; draft = $false })
+}
+Assert-Equal "v2.0.0-beta.5" (Get-ReleaseTag) "falls back to the list when there is no latest release"
+Remove-Item Function:\Invoke-RestMethod
+
 Assert-Equal "win-x64" (Resolve-Rid @("AMD64")) "maps the Windows AMD64 processor name to win-x64"
 Assert-Equal "win-x64" (Resolve-Rid @("X64")) "maps the .NET X64 architecture name to win-x64"
 Assert-Equal "win-x64" (Resolve-Rid @($null, "", " amd64 ")) "skips empty readings and ignores case and spacing"

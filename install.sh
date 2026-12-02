@@ -182,6 +182,14 @@ resolve_release_tag() {
     api_url="https://api.github.com/repos/$REPOSITORY/releases?per_page=100"
     metadata="$TMP_DIR/releases.json"
     download "$api_url" "$metadata"
+
+    # GitHub's release list can omit a release for a while (for example after its tag is re-pushed); the latest
+    # release endpoint does not, so its tag is a candidate too. It is 404 when every release is a prerelease.
+    latest="$TMP_DIR/release-latest.json"
+    if download "https://api.github.com/repos/$REPOSITORY/releases/latest" "$latest" 2>/dev/null; then
+        cat "$latest" >> "$metadata"
+    fi
+
     select_release_tag_from_metadata "$metadata"
 }
 

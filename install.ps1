@@ -271,7 +271,15 @@ function Get-ReleaseTag {
         return Get-NormalizedVersionTag $env:DEVCRAFT_VERSION
     }
 
-    $releases = Invoke-RestMethod "https://api.github.com/repos/$Repository/releases?per_page=100"
+    $releases = @(Invoke-RestMethod "https://api.github.com/repos/$Repository/releases?per_page=100")
+
+    # GitHub's release list can omit a release for a while (for example after its tag is re-pushed); the latest
+    # release endpoint does not, so its tag is a candidate too. It is 404 when every release is a prerelease.
+    try {
+        $releases += Invoke-RestMethod "https://api.github.com/repos/$Repository/releases/latest"
+    } catch {
+    }
+
     return Select-ReleaseTag $releases
 }
 
