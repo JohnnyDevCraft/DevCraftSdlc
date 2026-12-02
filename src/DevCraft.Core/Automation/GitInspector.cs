@@ -53,15 +53,160 @@ public sealed class GitInspector : IGitInspector
         return "main";
     }
 
-    public bool Checkout(string path, string branch)
+    /// <summary>
+    /// Switches the copy to <paramref name="baseBranch"/> and fast-forwards it, then proves the result: success needs the
+    /// pull to exit 0, HEAD to equal its upstream, the branch to be the base branch and the tree to be clean. A repository
+    /// with no remote at all (local-only) skips the upstream check, so it is not quarantined forever. Outcomes are read
+    /// from exit codes and plumbing, never from git's message text. Nothing destructive runs: no reset, clean or force.
+    /// </summary>
+    public GitSyncResult ResetToBase(string path, string baseBranch)
     {
-        if (Run(path, "checkout", branch).ExitCode != 0)
+        if (!Exists(path))
         {
-            return false;
+            return new GitSyncResult(GitSyncOutcome.Missing, null, $"{path} is not a git working copy.");
         }
 
-        Run(path, "pull", "--ff-only");
-        return true;
+        var (statusExit, statusOutput) = Run(path, "status", "--porcelain");
+        if (statusExit != 0)
+        {
+            return new GitSyncResult(GitSyncOutcome.CheckoutFailed, CurrentBranch(path), statusOutput.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(statusOutput))
+        {
+            return new GitSyncResult(GitSyncOutcome.Dirty, CurrentBranch(path), statusOutput.Trim());
+        }
+
+        var (checkoutExit, checkoutOutput) = Run(path, "checkout", baseBranch);
+        if (checkoutExit != 0)
+        {
+            return new GitSyncResult(GitSyncOutcome.CheckoutFailed, CurrentBranch(path), checkoutOutput.Trim());
+        }
+
+        if (!HasRemote(path))
+        {
+            return Confirm(path, baseBranch, checkoutOutput);
+        }
+
+        if (Run(path, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").ExitCode != 0)
+        {
+            return new GitSyncResult(GitSyncOutcome.NoUpstream, baseBranch, $"{baseBranch} has no upstream branch.");
+        }
+
+        var (pullExit, pullOutput) = Run(path, PullTimeout, NetworkEnvironment(Environment.GetEnvironmentVariable),
+            "-c", "pull.rebase=false", "pull", "--ff-only");
+        var (ahead, behind) = AheadBehind(path);
+        if (pullExit != 0)
+        {
+            var outcome = ahead > 0 && behind > 0 ? GitSyncOutcome.Diverged : GitSyncOutcome.PullFailed;
+            return new GitSyncResult(outcome, baseBranch, pullOutput.Trim());
+        }
+
+        if (ahead > 0 || behind > 0)
+        {
+            return new GitSyncResult(GitSyncOutcome.Diverged, baseBranch,
+                $"{baseBranch} is {ahead} commit(s) ahead of and {behind} behind its upstream after the pull.");
+        }
+
+        return Confirm(path, baseBranch, pullOutput);
+    }
+
+    /// <summary>Branch, upstream, ahead/behind and dirty count from one <c>git status --porcelain=v2 --branch</c>, without taking locks.</summary>
+    public GitStatusSummary Status(string path)
+    {
+        var (exitCode, output) = Run(path, null, ReadOnlyEnvironment, "status", "--porcelain=v2", "--branch");
+        if (exitCode != 0)
+        {
+            throw new InvalidOperationException($"git status failed in {path}: {output.Trim()}");
+        }
+
+        string? branch = null;
+        string? upstream = null;
+        var detached = false;
+        int ahead = 0, behind = 0, dirty = 0;
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.StartsWith("# branch.head ", StringComparison.Ordinal))
+            {
+                var head = line["# branch.head ".Length..].Trim();
+                detached = head == "(detached)";
+                branch = detached ? null : head;
+            }
+            else if (line.StartsWith("# branch.upstream ", StringComparison.Ordinal))
+            {
+                upstream = line["# branch.upstream ".Length..].Trim();
+            }
+            else if (line.StartsWith("# branch.ab ", StringComparison.Ordinal))
+            {
+                var parts = line["# branch.ab ".Length..].Trim().Split(' ');
+                ahead = int.Parse(parts[0].TrimStart('+'), System.Globalization.CultureInfo.InvariantCulture);
+                behind = int.Parse(parts[1].TrimStart('-'), System.Globalization.CultureInfo.InvariantCulture);
+            }
+            else if (!line.StartsWith('#'))
+            {
+                dirty++;
+            }
+        }
+
+        return new GitStatusSummary(branch, detached, upstream, ahead, behind, dirty);
+    }
+
+    /// <summary>Commits on no remote: ahead of the upstream when there is one, else not on any remote-tracking branch.</summary>
+    public int UnpushedCount(string path)
+    {
+        var hasUpstream = Run(path, null, ReadOnlyEnvironment, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").ExitCode == 0;
+        var (exitCode, output) = hasUpstream
+            ? Run(path, null, ReadOnlyEnvironment, "rev-list", "--count", "@{u}..HEAD")
+            : Run(path, null, ReadOnlyEnvironment, "rev-list", "--count", "HEAD", "--not", "--remotes");
+        return exitCode == 0 && int.TryParse(output.Trim(), out var count) ? count : 0;
+    }
+
+    public bool HasRemote(string path)
+    {
+        var (exitCode, output) = Run(path, null, ReadOnlyEnvironment, "remote");
+        return exitCode == 0 && !string.IsNullOrWhiteSpace(output);
+    }
+
+    /// <summary>How long a network command (the pull) may run inside the tick gate before it is killed (D3).</summary>
+    public static readonly TimeSpan PullTimeout = TimeSpan.FromSeconds(120);
+
+    /// <summary>
+    /// Environment for network git: never prompt for credentials, and run ssh in batch mode unless the operator set their
+    /// own <c>GIT_SSH_COMMAND</c> (D3).
+    /// </summary>
+    internal static Dictionary<string, string> NetworkEnvironment(Func<string, string?> current)
+    {
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal) { ["GIT_TERMINAL_PROMPT"] = "0" };
+        if (string.IsNullOrEmpty(current("GIT_SSH_COMMAND")))
+        {
+            environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes";
+        }
+
+        return environment;
+    }
+
+    private static readonly Dictionary<string, string> ReadOnlyEnvironment = new(StringComparer.Ordinal) { ["GIT_OPTIONAL_LOCKS"] = "0" };
+
+    private (int Ahead, int Behind) AheadBehind(string path)
+    {
+        var (exitCode, output) = Run(path, "rev-list", "--left-right", "--count", "HEAD...@{u}");
+        var parts = output.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return exitCode == 0 && parts.Length == 2 && int.TryParse(parts[0], out var ahead) && int.TryParse(parts[1], out var behind)
+            ? (ahead, behind)
+            : (0, 0);
+    }
+
+    private GitSyncResult Confirm(string path, string baseBranch, string output)
+    {
+        var branch = CurrentBranch(path);
+        if (branch != baseBranch)
+        {
+            return new GitSyncResult(GitSyncOutcome.CheckoutFailed, branch, $"The copy is on {branch ?? "a detached HEAD"}, not {baseBranch}.");
+        }
+
+        return IsDirty(path)
+            ? new GitSyncResult(GitSyncOutcome.Dirty, branch, "The tree has changes after the reset.")
+            : new GitSyncResult(GitSyncOutcome.Ok, branch, output.Trim());
     }
 
     public GitResult AddAll(string path) => Result(Run(path, "add", "-A"));
@@ -74,11 +219,25 @@ public sealed class GitInspector : IGitInspector
 
     private static GitResult Result((int ExitCode, string Output) run) => new(run.ExitCode == 0, run.Output);
 
-    private static (int ExitCode, string Output) Run(string workingDirectory, params string[] arguments)
+    private static (int ExitCode, string Output) Run(string workingDirectory, params string[] arguments) =>
+        Run(workingDirectory, null, null, arguments);
+
+    /// <summary>
+    /// Runs git with optional environment overrides. With a timeout, a command still running when it expires is killed
+    /// with its whole process tree and reported as failed. Standard input is closed so git never waits on it.
+    /// </summary>
+    internal static (int ExitCode, string Output) Run(
+        string workingDirectory, TimeSpan? timeout, IReadOnlyDictionary<string, string>? environment, params string[] arguments)
     {
+        if (!Directory.Exists(workingDirectory))
+        {
+            return (-1, $"{workingDirectory} does not exist.");
+        }
+
         var info = new ProcessStartInfo("git")
         {
             WorkingDirectory = workingDirectory,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -88,9 +247,31 @@ public sealed class GitInspector : IGitInspector
             info.ArgumentList.Add(argument);
         }
 
+        foreach (var (name, value) in environment ?? new Dictionary<string, string>())
+        {
+            info.Environment[name] = value;
+        }
+
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start git.");
+        process.StandardInput.Close();
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
+        if (timeout is TimeSpan limit && !process.WaitForExit(limit))
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // It exited between the wait and the kill.
+            }
+
+            process.WaitForExit(5000);
+            var partial = Task.WaitAll([output, error], 5000) ? output.Result + error.Result : "";
+            return (-1, $"git {string.Join(' ', arguments)} timed out after {limit.TotalSeconds:0.#} s and was stopped. {partial}".Trim());
+        }
+
         process.WaitForExit();
         return (process.ExitCode, output.Result + error.Result);
     }

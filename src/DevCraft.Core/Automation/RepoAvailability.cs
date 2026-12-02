@@ -117,7 +117,7 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
             }
 
             var target = BaseBranchFor(path);
-            if (git.Checkout(path, target))
+            if (git.ResetToBase(path, target).Succeeded)
             {
                 report.ResetCopies.Add(path);
             }

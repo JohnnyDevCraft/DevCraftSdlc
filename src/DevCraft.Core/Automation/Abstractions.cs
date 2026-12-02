@@ -39,8 +39,20 @@ public interface IGitInspector
     /// <summary>The repository's default branch (<c>origin/HEAD</c>), else <c>main</c> or <c>master</c>.</summary>
     string DefaultBranch(string path);
 
-    /// <summary>Checks out a branch and fast-forwards it from origin when possible; true when the checkout worked.</summary>
-    bool Checkout(string path, string branch);
+    /// <summary>
+    /// The only way DevCraft switches a copy to its base branch: checkout plus a verified fast-forward pull, with a
+    /// structured result. Never destructive (Spec A, Req 1-4).
+    /// </summary>
+    GitSyncResult ResetToBase(string path, string baseBranch);
+
+    /// <summary>Live branch, upstream, ahead/behind and dirty count, read without taking locks.</summary>
+    GitStatusSummary Status(string path);
+
+    /// <summary>Commits on HEAD that are on no remote.</summary>
+    int UnpushedCount(string path);
+
+    /// <summary>True when the repository has at least one remote.</summary>
+    bool HasRemote(string path);
 
     /// <summary><c>git add -A</c> (AFC-10c).</summary>
     GitResult AddAll(string path);

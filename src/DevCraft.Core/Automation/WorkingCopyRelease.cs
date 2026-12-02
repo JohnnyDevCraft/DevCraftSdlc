@@ -73,7 +73,7 @@ public sealed class WorkingCopyRelease(DevCraftDbContext db, IGitInspector git, 
             return Failed("push", pushed);
         }
 
-        if (!git.Checkout(path!, target))
+        if (!git.ResetToBase(path!, target).Succeeded)
         {
             return WorkflowResult.Fail($"git checkout {target} failed in {path}; the copy is still assigned.");
         }

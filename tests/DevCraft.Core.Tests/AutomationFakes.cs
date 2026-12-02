@@ -42,6 +42,8 @@ internal sealed class FakeGitInspector : IGitInspector
     public HashSet<string> Dirty { get; } = new(StringComparer.Ordinal);
     public List<(string Remote, string Path)> Clones { get; } = [];
     public Dictionary<string, string> Branches { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Checkouts done by <see cref="ResetToBase"/>, kept so the older tests read the same.</summary>
     public List<(string Path, string Branch)> Checkouts { get; } = [];
     public string Default { get; set; } = "main";
 
@@ -63,17 +65,68 @@ internal sealed class FakeGitInspector : IGitInspector
         Missing.Remove(path);
     }
 
-    public string? CurrentBranch(string path) => Branches.TryGetValue(path, out var branch) ? branch : Default;
+    public string? CurrentBranch(string path) => Detached.Contains(path) ? null : Branches.TryGetValue(path, out var branch) ? branch : Default;
 
     public string DefaultBranch(string path) => Default;
 
-    public bool Checkout(string path, string branch)
+    /// <summary>Scripted <see cref="ResetToBase"/> outcomes per path; the default is <see cref="GitSyncOutcome.Ok"/>.</summary>
+    public Dictionary<string, GitSyncOutcome> ResetOutcomes { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Every <see cref="ResetToBase"/> call, in order.</summary>
+    public List<(string Path, string Branch)> Resets { get; } = [];
+
+    /// <summary>Runs inside <see cref="ResetToBase"/> before it returns, for tests that need to observe a reset in flight.</summary>
+    public Action<string>? OnReset { get; set; }
+
+    public Dictionary<string, int> Unpushed { get; } = new(StringComparer.Ordinal);
+
+    public HashSet<string> LocalOnly { get; } = new(StringComparer.Ordinal);
+
+    public HashSet<string> Detached { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Paths whose <see cref="Status"/> throws, as a broken repository would.</summary>
+    public HashSet<string> BrokenStatus { get; } = new(StringComparer.Ordinal);
+
+    public GitSyncResult ResetToBase(string path, string baseBranch)
     {
-        Checkouts.Add((path, branch));
-        Commands.Add((path, "checkout " + branch));
-        Branches[path] = branch;
-        return true;
+        Resets.Add((path, baseBranch));
+        OnReset?.Invoke(path);
+        var outcome = ResetOutcomes.GetValueOrDefault(path, GitSyncOutcome.Ok);
+        if (outcome is not (GitSyncOutcome.Missing or GitSyncOutcome.Dirty or GitSyncOutcome.CheckoutFailed))
+        {
+            Checkouts.Add((path, baseBranch));
+        }
+
+        if (outcome == GitSyncOutcome.Ok)
+        {
+            Commands.Add((path, "checkout " + baseBranch));
+            Branches[path] = baseBranch;
+            Detached.Remove(path);
+        }
+        else if (outcome is GitSyncOutcome.NoUpstream or GitSyncOutcome.Diverged or GitSyncOutcome.PullFailed)
+        {
+            Commands.Add((path, "checkout " + baseBranch));
+            Branches[path] = baseBranch;
+        }
+
+        return new GitSyncResult(outcome, CurrentBranch(path), outcome == GitSyncOutcome.Ok ? "" : $"fake {outcome}");
     }
+
+    public GitStatusSummary Status(string path)
+    {
+        if (BrokenStatus.Contains(path))
+        {
+            throw new InvalidOperationException($"git status failed in {path}: fatal: not a git repository");
+        }
+
+        var detached = Detached.Contains(path);
+        return new GitStatusSummary(detached ? null : CurrentBranch(path), detached, LocalOnly.Contains(path) ? null : "origin/" + CurrentBranch(path),
+            UnpushedCount(path), 0, Dirty.Contains(path) ? 1 : 0);
+    }
+
+    public int UnpushedCount(string path) => Unpushed.GetValueOrDefault(path);
+
+    public bool HasRemote(string path) => !LocalOnly.Contains(path);
 
     /// <summary>Changing git commands, in order (add, commit, push, checkout).</summary>
     public List<(string Path, string Command)> Commands { get; } = [];
