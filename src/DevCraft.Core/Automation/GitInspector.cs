@@ -77,7 +77,13 @@ public sealed class GitInspector : IGitInspector
             return new GitSyncResult(GitSyncOutcome.Dirty, CurrentBranch(path), statusOutput.Trim());
         }
 
-        var (checkoutExit, checkoutOutput) = Run(path, "checkout", baseBranch);
+        if (baseBranch.Length == 0 || baseBranch.StartsWith('-'))
+        {
+            return new GitSyncResult(GitSyncOutcome.CheckoutFailed, CurrentBranch(path), $"\"{baseBranch}\" is not a valid base branch name; set Git.BaseBranch in Settings.");
+        }
+
+        // The trailing "--" makes git read the name only as a branch, never as a pathspec.
+        var (checkoutExit, checkoutOutput) = Run(path, "checkout", baseBranch, "--");
         if (checkoutExit != 0)
         {
             return new GitSyncResult(GitSyncOutcome.CheckoutFailed, CurrentBranch(path), checkoutOutput.Trim());
@@ -98,8 +104,14 @@ public sealed class GitInspector : IGitInspector
         var (ahead, behind) = AheadBehind(path);
         if (pullExit != 0)
         {
-            var outcome = ahead > 0 && behind > 0 ? GitSyncOutcome.Diverged : GitSyncOutcome.PullFailed;
-            return new GitSyncResult(outcome, baseBranch, pullOutput.Trim());
+            if (ahead > 0 && behind > 0)
+            {
+                // The counts are as of the last successful fetch, so the failed pull may be a network or credentials problem.
+                return new GitSyncResult(GitSyncOutcome.Diverged, baseBranch,
+                    $"{pullOutput.Trim()} The pull itself failed, so if the branch is already reconciled, check the network and Git credentials.");
+            }
+
+            return new GitSyncResult(GitSyncOutcome.PullFailed, baseBranch, pullOutput.Trim());
         }
 
         if (ahead > 0 || behind > 0)

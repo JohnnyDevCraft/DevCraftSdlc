@@ -88,14 +88,45 @@ public class GitInspectorResetTests
     public void ResetToBase_RemoteUnreachable_IsPullFailed()
     {
         using var sandbox = new GitSandbox();
-        var remote = sandbox.CreateRemote();
-        var copy = sandbox.Clone(remote, "copy");
-        Directory.Delete(remote, recursive: true);
+        var copy = sandbox.Clone(sandbox.CreateRemote(), "copy");
+        // Point origin at a folder that does not exist; deleting the remote fails on Windows (read-only pack files).
+        sandbox.Must(copy, "remote", "set-url", "origin", Path.Combine(sandbox.Root, "gone.git"));
 
         var result = _git.ResetToBase(copy, "main");
 
         Assert.Equal(GitSyncOutcome.PullFailed, result.Outcome);
         Assert.False(string.IsNullOrWhiteSpace(result.Output));
+    }
+
+    [Fact]
+    public void ResetToBase_DivergedAndRemoteUnreachable_MentionsNetwork()
+    {
+        using var sandbox = new GitSandbox();
+        var remote = sandbox.CreateRemote();
+        var copy = sandbox.Clone(remote, "copy");
+        sandbox.Commit(copy, "local.txt", "local\n", "Local-only commit on main");
+        sandbox.AdvanceRemote(remote);
+        sandbox.Must(copy, "fetch");
+        sandbox.Must(copy, "remote", "set-url", "origin", Path.Combine(sandbox.Root, "gone.git"));
+
+        var result = _git.ResetToBase(copy, "main");
+
+        // The ahead/behind counts are from the last fetch, so the pull failure may be the real cause.
+        Assert.Equal(GitSyncOutcome.Diverged, result.Outcome);
+        Assert.Contains("network", result.Output);
+    }
+
+    [Fact]
+    public void ResetToBase_BaseBranchLooksLikeOption_IsCheckoutFailedAndChangesNothing()
+    {
+        using var sandbox = new GitSandbox();
+        var copy = sandbox.Clone(sandbox.CreateRemote(), "copy");
+        sandbox.Must(copy, "checkout", "-b", "john/feature/x");
+
+        var result = _git.ResetToBase(copy, "-f");
+
+        Assert.Equal(GitSyncOutcome.CheckoutFailed, result.Outcome);
+        Assert.Equal("john/feature/x", sandbox.Branch(copy));
     }
 
     [Fact]
