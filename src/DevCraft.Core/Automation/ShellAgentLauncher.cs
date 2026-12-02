@@ -138,35 +138,42 @@ public sealed class ShellAgentLauncher(
 
         File.AppendAllText(launch.LogFile, $"$ {command}{Environment.NewLine}[interactive session in a console window; output is not captured here]{Environment.NewLine}");
         var started = _log.Now;
+        TerminalLaunch terminal;
         try
         {
-            _terminal.Open(script, launch.WorkingDirectory);
+            terminal = _terminal.Open(script, launch.WorkingDirectory);
         }
         catch (Exception exception)
         {
+            var reason = exception.Message.StartsWith(ProcessTerminalOpener.CouldNotOpen, StringComparison.Ordinal)
+                ? exception.Message
+                : $"{ProcessTerminalOpener.CouldNotOpen} {exception.Message}";
             _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, LogLevel.Error, "Agent", "interactive",
-                $"The console window for {launch.System.Name} could not be opened: {exception.Message}", exception.ToString(), Related(launch),
+                $"The console window for {launch.System.Name} could not be opened. {reason}", exception.ToString(), Related(launch),
                 Details(launch, command, null, null, exception.Message)));
-            throw;
+            throw new InvalidOperationException(reason, exception);
         }
 
-        var deadline = DateTime.UtcNow + (windowWait ?? TimeSpan.FromSeconds(30));
+        var wait = windowWait ?? TimeSpan.FromSeconds(30);
+        var deadline = DateTime.UtcNow + wait;
         while (DateTime.UtcNow < deadline)
         {
             if (File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid))
             {
                 _exitMarkers[pid] = exitFile;
                 _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, LogLevel.Information, "Agent", "interactive",
-                    $"{launch.System.Name} started in a console window.", null, Related(launch), Details(launch, command, null, null, "")));
+                    $"{launch.System.Name} started in a console window. Terminal: {ProcessTerminalOpener.Describe(terminal)}", null, Related(launch),
+                    Details(launch, command, null, null, "")));
                 return pid;
             }
 
             Thread.Sleep(100);
         }
 
+        var timeout = $"{ProcessTerminalOpener.CouldNotOpen} {ProcessTerminalOpener.Describe(terminal)} ran, but the console window for the agent did not start within {wait.TotalSeconds:0.#} s.";
         _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, LogLevel.Error, "Agent", "interactive",
-            "The console window for the agent did not start.", null, Related(launch), Details(launch, command, null, null, "")));
-        throw new InvalidOperationException("The console window for the agent did not start.");
+            timeout, null, Related(launch), Details(launch, command, null, null, "")));
+        throw new InvalidOperationException(timeout);
     }
 
     private static Dictionary<string, string> Related(AgentLaunch launch) => new() { ["runId"] = launch.RunId.ToString() };

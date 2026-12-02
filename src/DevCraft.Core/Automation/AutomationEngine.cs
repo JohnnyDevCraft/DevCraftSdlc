@@ -641,6 +641,8 @@ public sealed class AutomationEngine(
 
     private bool StartFeatureRun(Feature feature, Agent agent, AgentRunKind kind)
     {
+        // Read before the reset below: an operator's Run on a gated step opens a terminal (WI-4 R3.1).
+        var requested = feature.RunRequested;
         var run = new AgentRun
         {
             Kind = kind,
@@ -648,7 +650,7 @@ public sealed class AutomationEngine(
             AgentId = agent.Id,
             Status = feature.Status,
             StartedAt = clock.UtcNow,
-            Interactive = feature.WorkItem.AutomationLevel == AutomationLevel.None,
+            Interactive = LaunchModes.Interactive(feature.WorkItem.AutomationLevel, agent.Gated, requested, kind),
         };
         var workingDirectory = WorkingCopyAllocator.PathOf(feature.Repo!);
         string prompt;

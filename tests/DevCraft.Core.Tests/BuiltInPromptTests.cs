@@ -18,6 +18,29 @@ public class BuiltInPromptTests
     };
 
     [Fact]
+    public void InteractiveRun_HeaderSaysTheOperatorIsInTheTerminal()
+    {
+        var run = new AgentRun { Kind = AgentRunKind.StepAgent, Interactive = true };
+
+        var prompt = new AgentPromptBuilder(Options).BuildStep(new Feature { Name = "Board", Status = FeatureStatus.Planning }, new Agent(), run, "/r", null);
+
+        Assert.DoesNotContain("Nobody is watching", prompt);
+        Assert.Contains(AgentPromptBuilder.SessionLine(run), prompt);
+        Assert.Contains("The operator is watching this terminal and may answer you here", prompt);
+        Assert.Contains("still report through the DevCraft API", prompt);
+    }
+
+    [Fact]
+    public void UnattendedRun_HeaderKeepsTheUnattendedLine()
+    {
+        var run = new AgentRun { Kind = AgentRunKind.StepAgent };
+
+        var prompt = new AgentPromptBuilder(Options).BuildStep(new Feature { Name = "Board", Status = FeatureStatus.Planning }, new Agent(), run, "/r", null);
+
+        Assert.Contains("- You run unattended with full access. Nobody is watching this session; talk to DevCraft only through its API.", prompt);
+    }
+
+    [Fact]
     public void WorkInit_MentionsApiAndFeatureCreation()
     {
         var item = new WorkItem { Name = "Board", Number = 4 };

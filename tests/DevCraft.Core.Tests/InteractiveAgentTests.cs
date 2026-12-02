@@ -10,10 +10,11 @@ internal sealed class FakeTerminalOpener : ITerminalOpener
     /// <summary>What the window's script would do: write its process ID.</summary>
     public Action<string>? OnOpen { get; set; }
 
-    public void Open(string scriptFile, string workingDirectory)
+    public TerminalLaunch Open(string scriptFile, string workingDirectory)
     {
         Opened.Add(scriptFile);
         OnOpen?.Invoke(scriptFile);
+        return new TerminalLaunch("fake-terminal", ["--", "/bin/sh", scriptFile]);
     }
 }
 
@@ -194,5 +195,161 @@ public class InteractiveLauncherTests
         var error = Assert.Throws<InvalidOperationException>(() => launcher.Start(Launch(directory)));
 
         Assert.Contains("window", error.Message);
+    }
+
+    [Fact]
+    public void Start_InteractiveWindowNeverStarts_MessageSaysTheTerminalCouldNotBeOpened()
+    {
+        using var directory = new TestDirectory();
+        var launcher = new ShellAgentLauncher(new OperatorShell("/bin/zsh", windows: false), new FakeTerminalOpener(), TimeSpan.FromMilliseconds(200));
+
+        var error = Assert.Throws<InvalidOperationException>(() => launcher.Start(Launch(directory)));
+
+        Assert.StartsWith("The interactive terminal could not be opened:", error.Message);
+        Assert.Contains("fake-terminal", error.Message);
+    }
+
+    /// <summary>An agent "executable" that leaves a marker file if anything ever runs it.</summary>
+    private static AgentLaunch MarkerLaunch(TestDirectory directory, bool interactive)
+    {
+        var marker = directory.File("ran");
+        var agent = directory.File("agent.sh");
+        File.WriteAllText(agent, $"#!/bin/sh\ntouch '{marker}'\n");
+        File.SetUnixFileMode(agent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.WriteAllText(directory.File("prompt.md"), "p");
+        Directory.CreateDirectory(directory.File("repo"));
+        return new AgentLaunch(
+            Guid.NewGuid(),
+            new AgentSystem { Name = "Marker", Executable = agent, InteractiveArguments = "--go" },
+            "",
+            null,
+            directory.File("repo"),
+            directory.File("prompt.md"),
+            directory.File("run.log"),
+            interactive);
+    }
+
+    [Fact]
+    public void Start_InteractiveOpenThrows_ThrowsAndStartsNoHeadlessProcess()
+    {
+        using var directory = new TestDirectory();
+        var opener = new FakeTerminalOpener { OnOpen = _ => throw new InvalidOperationException("no display") };
+        var launcher = new ShellAgentLauncher(new OperatorShell("/bin/sh", windows: false), opener, TimeSpan.FromMilliseconds(200));
+
+        Assert.Throws<InvalidOperationException>(() => launcher.Start(MarkerLaunch(directory, interactive: true)));
+
+        Thread.Sleep(500);
+        Assert.False(File.Exists(directory.File("ran")));
+    }
+
+    [Fact]
+    public async Task Start_Unattended_NeverOpensATerminal()
+    {
+        using var directory = new TestDirectory();
+        var opener = new FakeTerminalOpener();
+        var launcher = new ShellAgentLauncher(new OperatorShell("/bin/sh", windows: false), opener);
+        var exited = new TaskCompletionSource();
+        launcher.Exited += _ => exited.TrySetResult();
+
+        launcher.Start(MarkerLaunch(directory, interactive: false));
+        await exited.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Empty(opener.Opened);
+        Assert.True(File.Exists(directory.File("ran")));
+    }
+
+    [Fact]
+    public void Start_InteractiveSuccess_LogsTheTerminalCommand()
+    {
+        using var directory = new TestDirectory();
+        var log = new RecordingServiceLog();
+        var opener = new FakeTerminalOpener
+        {
+            OnOpen = script => File.WriteAllText(Path.ChangeExtension(script, ".pid"), Environment.ProcessId.ToString()),
+        };
+        var launcher = new ShellAgentLauncher(new OperatorShell("/bin/zsh", windows: false), opener, log: log);
+
+        launcher.Start(Launch(directory));
+
+        var script = opener.Opened.Single();
+        var entry = Assert.Single(log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Information && e.Action == "interactive");
+        Assert.Contains($"fake-terminal -- /bin/sh {script}", entry.Message);
+    }
+
+    [Fact]
+    public void Start_InteractiveOpenFails_LogsErrorWithTerminalCommandAndReason()
+    {
+        using var directory = new TestDirectory();
+        var log = new RecordingServiceLog();
+        var opener = new ProcessTerminalOpener(
+            new OperatorShell("/bin/sh", windows: false),
+            log: log,
+            platform: TerminalPlatform.Linux,
+            probe: new TerminalProbe(name => name == "gnome-terminal", _ => false, "/home/me", null),
+            start: (_, _, _) => throw new InvalidOperationException("gnome-terminal could not open a console window (exit 1)."));
+        var launcher = new ShellAgentLauncher(new OperatorShell("/bin/sh", windows: false), opener, TimeSpan.FromMilliseconds(200), log);
+
+        var error = Assert.Throws<InvalidOperationException>(() => launcher.Start(Launch(directory)));
+
+        Assert.StartsWith("The interactive terminal could not be opened:", error.Message);
+        var entry = Assert.Single(log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error);
+        Assert.Contains("gnome-terminal -- /bin/sh ", entry.Message);
+        Assert.Contains(".sh", entry.Message);
+        Assert.Contains("exit 1", entry.Message);
+        Assert.DoesNotContain("token", entry.Message, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+public class ProcessTerminalOpenerTests
+{
+    private static TerminalProbe Probe(params string[] onPath) => new(onPath.Contains, _ => false, "/home/me", null);
+
+    [Fact]
+    public void Open_ReturnsTheLaunchItStarted()
+    {
+        var started = new List<TerminalLaunch>();
+        var opener = new ProcessTerminalOpener(new OperatorShell("/bin/sh", windows: false), platform: TerminalPlatform.Linux,
+            probe: Probe("gnome-terminal"), start: (_, launch, _) => started.Add(launch));
+
+        var launch = opener.Open("/runs/a.sh", "/repo");
+
+        Assert.Equal("gnome-terminal", launch.File);
+        Assert.Equal(["--", "/bin/sh", "/runs/a.sh"], launch.Arguments);
+        Assert.Same(launch, Assert.Single(started));
+    }
+
+    [Fact]
+    public void Open_SelectedTerminalFails_FallsBackWithWarningNamingBoth()
+    {
+        var log = new RecordingServiceLog();
+        var opener = new ProcessTerminalOpener(new OperatorShell("/bin/sh", windows: false), () => "kitty", log, TerminalPlatform.Linux,
+            Probe("kitty", "gnome-terminal"),
+            (_, launch, _) =>
+            {
+                if (launch.File == "kitty")
+                {
+                    throw new InvalidOperationException("kitty could not open a console window (exit 1).");
+                }
+            });
+
+        var launch = opener.Open("/runs/a.sh", "/repo");
+
+        Assert.Equal("gnome-terminal", launch.File);
+        var warning = Assert.Single(log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Contains("kitty", warning.Message);
+        Assert.Contains("gnome-terminal", warning.Message);
+    }
+
+    [Fact]
+    public void Open_FallbackAlsoFails_ThrowsNamingTheFallbackCommand()
+    {
+        var opener = new ProcessTerminalOpener(new OperatorShell("/bin/sh", windows: false), () => "kitty", null, TerminalPlatform.Linux,
+            Probe("kitty", "gnome-terminal"),
+            (_, launch, _) => throw new InvalidOperationException($"{launch.File} could not open a console window (exit 1)."));
+
+        var error = Assert.Throws<InvalidOperationException>(() => opener.Open("/runs/a.sh", "/repo"));
+
+        Assert.StartsWith("The interactive terminal could not be opened:", error.Message);
+        Assert.Contains("gnome-terminal -- /bin/sh /runs/a.sh", error.Message);
     }
 }

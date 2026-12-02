@@ -208,9 +208,17 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
 
         text.AppendLine($"- Run ID: `{run.Id}`");
         text.AppendLine($"- Working directory: `{workingDirectory}`");
-        text.AppendLine("- You run unattended with full access. Nobody is watching this session; talk to DevCraft only through its API.").AppendLine();
+        text.AppendLine(SessionLine(run)).AppendLine();
         return text;
     }
+
+    /// <summary>
+    /// Who is in the session (WI-4 R3.8): an interactive run has the operator in its terminal; an unattended run has
+    /// nobody. Either way the run reports through the API.
+    /// </summary>
+    public static string SessionLine(AgentRun run) => run.Interactive
+        ? "- You run with full access in a terminal window. The operator is watching this terminal and may answer you here; ask when you need a decision. You still report through the DevCraft API."
+        : "- You run unattended with full access. Nobody is watching this session; talk to DevCraft only through its API.";
 
     /// <summary>The agent's own prompt is its instructions (AG-11); the built-in text is only a fallback.</summary>
     private static string Instructions(AgentBase agent, string fallback) =>
