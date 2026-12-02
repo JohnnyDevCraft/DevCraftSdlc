@@ -101,6 +101,13 @@ describe('RepoGroupDetailComponent', () => {
     expect(hrefs).toContain('/work-items/w1');
   });
 
+  it('separates the holder number, name and state with spaces', async () => {
+    const { element } = await render(details([row({ availability: 'Held', holders: [holder()] })]));
+
+    const text = element.querySelector('[data-holder]')!.textContent!.replace(/\s+/g, ' ').trim();
+    expect(text).toMatch(/^WI-7 Login API \(/);
+  });
+
   it('shows the empty state', async () => {
     const { element } = await render(details([]));
 

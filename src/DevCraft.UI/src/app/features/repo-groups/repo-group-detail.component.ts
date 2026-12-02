@@ -105,11 +105,11 @@ import { RepoDetailDialogComponent } from './repo-detail-dialog.component';
                     <td class="small">
                       @for (h of r.holders; track $index) {
                         <div data-holder>
-                          <a [routerLink]="['/work-items', h.workItemId]">WI-{{ h.number }}</a>
+                          <a [routerLink]="['/work-items', h.workItemId]">WI-{{ h.number }}</a>{{ ' ' }}
                           @if (h.featureId) {
-                            <a [routerLink]="['/features', h.featureId]">{{ h.featureName }}</a>
+                            <a [routerLink]="['/features', h.featureId]">{{ h.featureName }}</a>{{ ' ' }}
                           } @else {
-                            {{ h.title }}
+                            {{ h.title }}{{ ' ' }}
                           }
                           <span class="muted">({{ h.kind === 'ReadOnly' ? 'reference only' : h.kind === 'Review' ? 'review' : h.status }})</span>
                         </div>
