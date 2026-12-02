@@ -326,7 +326,7 @@ public class AutomationEngineTests
         var loaded = h.Context.Features.Single();
         Assert.Equal(FeatureStatus.Blocked, loaded.Status);
         Assert.False(loaded.IsActive);
-        Assert.Contains(h.Context.FeatureLogs.ToList(), l => l.Content.Contains("The interactive terminal could not be opened: gnome-terminal exited with code 1."));
+        Assert.Contains(h.Context.FeatureLogs.ToList(), l => l.Content?.Contains("The interactive terminal could not be opened: gnome-terminal exited with code 1.") == true);
     }
 
     [Fact]

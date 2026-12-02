@@ -215,7 +215,10 @@ public class InteractiveLauncherTests
         var marker = directory.File("ran");
         var agent = directory.File("agent.sh");
         File.WriteAllText(agent, $"#!/bin/sh\ntouch '{marker}'\n");
-        File.SetUnixFileMode(agent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(agent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
         File.WriteAllText(directory.File("prompt.md"), "p");
         Directory.CreateDirectory(directory.File("repo"));
         return new AgentLaunch(
@@ -232,6 +235,11 @@ public class InteractiveLauncherTests
     [Fact]
     public void Start_InteractiveOpenThrows_ThrowsAndStartsNoHeadlessProcess()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // The marker agent is a POSIX shell script.
+        }
+
         using var directory = new TestDirectory();
         var opener = new FakeTerminalOpener { OnOpen = _ => throw new InvalidOperationException("no display") };
         var launcher = new ShellAgentLauncher(new OperatorShell("/bin/sh", windows: false), opener, TimeSpan.FromMilliseconds(200));
@@ -245,6 +253,11 @@ public class InteractiveLauncherTests
     [Fact]
     public async Task Start_Unattended_NeverOpensATerminal()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // The marker agent is a POSIX shell script.
+        }
+
         using var directory = new TestDirectory();
         var opener = new FakeTerminalOpener();
         var launcher = new ShellAgentLauncher(new OperatorShell("/bin/sh", windows: false), opener);
