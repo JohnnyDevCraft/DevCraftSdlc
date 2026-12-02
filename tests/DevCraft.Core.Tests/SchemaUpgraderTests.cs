@@ -376,7 +376,8 @@ public class SchemaUpgraderTests
             context.SaveChanges();
             foreach (var column in new[] { "CleanupStatus", "CleanupError", "CleanupAt", "CleanupFeatureId" })
             {
-                context.Database.ExecuteSqlRaw($"ALTER TABLE \"Repos\" DROP COLUMN \"{column}\"");
+                var dropColumn = $"ALTER TABLE \"Repos\" DROP COLUMN \"{column}\"";
+                context.Database.ExecuteSqlRaw(dropColumn);
             }
 
             context.Database.ExecuteSqlRaw("INSERT INTO \"Repos\" (\"Id\", \"ProjectId\", \"RepoGroupId\", \"FolderName\", \"Missing\") VALUES ({0}, {1}, {2}, 'kept', 0)",
