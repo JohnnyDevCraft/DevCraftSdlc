@@ -1,9 +1,9 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiError, ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
-import { FeatureCard } from '../../core/models';
+import { FeatureCard, FeatureMoveTarget } from '../../core/models';
 
-export type FeatureAction = 'run' | 'unblock' | 'complete' | 'return' | 'cancel' | 'release';
+export type FeatureAction = 'run' | 'unblock' | 'complete' | 'return' | 'move-approval' | 'move-complete' | 'cancel' | 'release';
 
 /** What Release working copy needs to know about a Feature (AFC-10b, AFC-10c). */
 export interface ReleasableFeature {
@@ -20,6 +20,7 @@ export function availableActions(card: FeatureCard): FeatureAction[] {
   if (card.waitingForOperator && !card.isActive && open) actions.push('run');
   if (card.status === 'Blocked') actions.push('unblock');
   if (card.status === 'Approval') actions.push('complete', 'return');
+  if (card.status === 'Implementation') actions.push('move-approval', 'move-complete');
   if (open) actions.push('cancel');
   if (card.workingCopy && !card.isActive) actions.push('release');
   return actions;
@@ -61,6 +62,10 @@ export class FeatureActionsService {
         }
         case 'complete':
           return await this.complete(card);
+        case 'move-approval':
+          return await this.move(card, 'Approval');
+        case 'move-complete':
+          return await this.move(card, 'Complete');
         case 'release':
           return await this.release(card);
         case 'cancel': {
@@ -106,7 +111,9 @@ export class FeatureActionsService {
       );
       if (!safe) return false;
       try {
-        await this.api.makeSafeRelease(feature.id);
+        const result = (await this.api.makeSafeRelease(feature.id)) as { warning?: string | null } | null;
+        // The work was pushed and released, but the copy could not return to its base branch and is held back.
+        if (result?.warning) this.dialogs.info(result.warning);
         return true;
       } catch (inner) {
         this.dialogs.error(errorMessage(inner));
@@ -115,19 +122,38 @@ export class FeatureActionsService {
     }
   }
 
-  private async complete(card: FeatureCard): Promise<boolean> {
+  private complete(card: FeatureCard): Promise<boolean> {
+    return this.confirmAndResend(
+      (confirmed) => this.api.completeFeature(card.id, confirmed),
+      (warning) => ({ message: `${warning}\n\nComplete "${card.name}" anyway?`, title: 'Pull request not merged', confirmLabel: 'Complete anyway' }),
+    );
+  }
+
+  /** Moves an Implementation Feature by hand (WI-6 Req 23-24); the service always asks first, and its reasons are shown. */
+  private move(card: FeatureCard, target: FeatureMoveTarget): Promise<boolean> {
+    return this.confirmAndResend(
+      (confirmed) => this.api.moveFeature(card.id, target, confirmed),
+      (warning) => ({ message: warning, title: `Move to ${target}`, confirmLabel: `Move to ${target}` }),
+    );
+  }
+
+  /**
+   * Sends the request unconfirmed; when the service answers 409 with a warning, shows it and, if the operator accepts,
+   * sends it again confirmed. Declining sends nothing further.
+   */
+  private async confirmAndResend(
+    send: (confirmed: boolean) => Promise<unknown>,
+    dialog: (warning: string) => { message: string; title: string; confirmLabel: string },
+  ): Promise<boolean> {
     try {
-      await this.api.completeFeature(card.id, false);
+      await send(false);
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.warning) {
-        const ok = await this.dialogs.confirm(`${e.warning}\n\nComplete "${card.name}" anyway?`, {
-          title: 'Pull request not merged',
-          confirmLabel: 'Complete anyway',
-          danger: true,
-        });
+        const { message, title, confirmLabel } = dialog(e.warning);
+        const ok = await this.dialogs.confirm(message, { title, confirmLabel, danger: true });
         if (!ok) return false;
-        await this.api.completeFeature(card.id, true);
+        await send(true);
         return true;
       }
       throw e;

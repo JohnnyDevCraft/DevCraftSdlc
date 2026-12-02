@@ -91,5 +91,45 @@ describe('ApiService', () => {
     request.flush({ ok: true });
     await pending;
   });
-});
+  it('reads repo group details', async () => {
+    const pending = api.repoGroupDetails('g1');
+    const request = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/repo-groups/g1/details'));
+    expect(request.request.method).toBe('GET');
+    request.flush({ id: 'g1', repos: [] });
+    await expect(pending).resolves.toEqual({ id: 'g1', repos: [] });
+  });
 
+  it('reads the reset preview', async () => {
+    const pending = api.repoResetPreview('r1');
+    const request = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/repos/r1/reset-preview'));
+    expect(request.request.method).toBe('GET');
+    request.flush({ repoId: 'r1' });
+    await pending;
+  });
+
+  it('posts a reset with confirmed', async () => {
+    const pending = api.resetRepo('r1', true);
+    const request = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/repos/r1/reset'));
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ confirmed: true });
+    request.flush({ ok: true });
+    await pending;
+  });
+
+  it('posts a cleanup retry', async () => {
+    const pending = api.retryRepoCleanup('r1');
+    const request = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/repos/r1/cleanup/retry'));
+    expect(request.request.method).toBe('POST');
+    request.flush({ ok: true });
+    await pending;
+  });
+
+  it('posts a feature move with target and confirmed', async () => {
+    const pending = api.moveFeature('f1', 'Approval', false);
+    const request = await vi.waitFor(() => http.expectOne('http://127.0.0.1:5517/api/features/f1/move'));
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ target: 'Approval', confirmed: false });
+    request.flush({ ok: true });
+    await pending;
+  });
+});

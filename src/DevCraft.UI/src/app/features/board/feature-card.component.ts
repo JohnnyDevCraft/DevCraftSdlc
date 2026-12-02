@@ -76,6 +76,8 @@ export class FeatureCardComponent {
     unblock: 'Unblock',
     complete: 'Complete',
     return: 'Return to Implementation',
+    'move-approval': 'Move to Approval',
+    'move-complete': 'Move to Complete',
     cancel: 'Cancel',
     release: 'Release working copy',
   };
