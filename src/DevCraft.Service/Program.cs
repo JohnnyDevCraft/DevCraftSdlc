@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
+using DevCraft.Core.Logging;
 using DevCraft.Service;
 using DevCraft.Service.Endpoints;
 using Microsoft.Extensions.FileProviders;
@@ -23,9 +24,18 @@ builder.Services.AddDbContextFactory<DevCraftDbContext>(options =>
 builder.Services.AddSingleton(_ => AutomationOptions.From(environment.Config, environment.DataFolder, environment.Token, environment.Soul));
 builder.Services.AddSingleton(_ => new OperatorShell(environment.Config.Shell.Executable));
 builder.Services.AddSingleton<IShellRunner>(sp => sp.GetRequiredService<OperatorShell>());
-builder.Services.AddSingleton(sp => new ShellAgentLauncher(sp.GetRequiredService<OperatorShell>()));
+builder.Services.AddSingleton(_ => new ServiceLogWriter(
+    Path.Combine(environment.DataFolder, "logs"), () => environment.Config.Logging, secrets: [environment.Token]));
+builder.Services.AddSingleton<IServiceActivityLog>(sp => sp.GetRequiredService<ServiceLogWriter>());
+builder.Services.AddSingleton<ILoggerProvider>(sp => new ServiceLogLoggerProvider(sp.GetRequiredService<IServiceActivityLog>()));
+builder.Services.AddSingleton(sp => new ShellAgentLauncher(
+    sp.GetRequiredService<OperatorShell>(),
+    new ProcessTerminalOpener(sp.GetRequiredService<OperatorShell>(), () => environment.Config.Terminal.Default, sp.GetRequiredService<IServiceActivityLog>()),
+    log: sp.GetRequiredService<IServiceActivityLog>()));
 builder.Services.AddSingleton<IAgentLauncher>(sp => sp.GetRequiredService<ShellAgentLauncher>());
+builder.Services.AddSingleton<IAssistLauncher>(sp => new ShellAssistLauncher(sp.GetRequiredService<ShellAgentLauncher>()));
 builder.Services.AddSingleton<IGitInspector, GitInspector>();
+builder.Services.AddSingleton<DevCraft.Core.Library.ILibraryRepoFetcher>(sp => new DevCraft.Core.Library.GitHubLibraryFetcher(sp.GetRequiredService<IShellRunner>()));
 builder.Services.AddSingleton<PullRequestService>();
 builder.Services.AddSingleton<EventHub>();
 builder.Services.AddSingleton<TickCoordinator>();
@@ -57,6 +67,7 @@ launcher.Exited += _ => coordinator.Trigger();
 
 app.UseCors();
 app.UseMiddleware<TokenAuthMiddleware>();
+app.UseMiddleware<MutationLogMiddleware>();
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider(environment.ImagesFolder),
@@ -72,10 +83,33 @@ app.MapGet("/api/health", (ServiceEnvironment env) => Results.Ok(new
 }));
 app.MapGet("/api/events", (HttpContext context, EventHub events) => events.StreamAsync(context, context.RequestAborted));
 app.MapGet("/api/settings", (ServiceEnvironment env) => Results.Ok(env.Config));
-app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env) =>
+ServiceLogEndpoints.Map(app);
+var endpointSources = ((IEndpointRouteBuilder)app).DataSources;
+app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceActivityLog log) =>
 {
     env.SaveConfig(config);
+    AssistEndpoints.WriteApiReference(endpointSources, env, log);
     return Results.Ok(new { ok = true, restartRequired = true });
+});
+app.MapGet("/api/terminals", (ServiceEnvironment env) =>
+{
+    // The terminals this platform supports, which are installed, and the operator's choice (R12, TASK-043).
+    var platform = TerminalCommand.Current;
+    var discovered = TerminalCatalog.Discover(platform, TerminalProbe.System());
+    var platformDefault = platform switch
+    {
+        TerminalPlatform.MacOS => "terminal",
+        TerminalPlatform.Windows => discovered.FirstOrDefault(t => t.Available && t.Entry.Id is "pwsh" or "powershell").Entry?.Id,
+        _ => discovered.FirstOrDefault(t => t.Available && t.Entry.Id is "gnome-terminal" or "x-terminal-emulator" or "konsole" or "xterm").Entry?.Id
+             ?? discovered.FirstOrDefault(t => t.Available).Entry?.Id,
+    };
+    return Results.Ok(new
+    {
+        platform = platform.ToString(),
+        @default = platformDefault,
+        selected = env.Config.Terminal.Default ?? "",
+        terminals = discovered.Select(t => new { id = t.Entry.Id, name = t.Entry.Name, available = t.Available }),
+    });
 });
 app.MapPost("/api/loop/tick", async (TickCoordinator tick) => Results.Ok(await tick.TickAsync(false, CancellationToken.None)));
 
@@ -84,6 +118,10 @@ FeatureEndpoints.Map(app);
 WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
 TrelloEndpoints.Map(app);
+AssistEndpoints.Map(app);
+
+// The API reference agents read (R2.7): once every endpoint is mapped, and again on each settings save.
+AssistEndpoints.WriteApiReference(endpointSources, environment, app.Services.GetRequiredService<IServiceActivityLog>());
 
 app.Run();
 

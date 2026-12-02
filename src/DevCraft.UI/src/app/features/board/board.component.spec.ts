@@ -113,4 +113,10 @@ describe('BoardComponent', () => {
     expect(buttonLabels(cardElement(element, 'running'))).not.toContain('Run');
     expect(cardElement(element, 'waiting').textContent?.toLowerCase()).toContain('waiting for operator');
   });
+
+  it('does not put AI Assistance on board cards', async () => {
+    const { element } = await render([card('a', 'Discovery'), card('b', 'Implementation')]);
+    expect(element.querySelector('[data-card-id]')).toBeTruthy();
+    expect(element.querySelector('[data-ai-assist]')).toBeNull();
+  });
 });

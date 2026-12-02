@@ -5,6 +5,7 @@ import { ConnectionService } from './connection.service';
 import {
   AgentListEntry,
   AgentRequest,
+  AgentScanResult,
   AgentSystem,
   AppConfig,
   BoardResponse,
@@ -17,8 +18,16 @@ import {
   ImportUrlResult,
   LibraryImportResult,
   LibraryKind,
+  LibraryRepoImportReport,
   ProjectImportResult,
   ProjectLinks,
+  RepoScanReport,
+  SummarizeResult,
+  SummaryType,
+  TerminalsResponse,
+  AssistLaunchRequest,
+  ServiceLogPage,
+  ServiceLogQuery,
   SituationImportResult,
   TrelloBoard,
   TrelloConnectionStatus,
@@ -291,6 +300,11 @@ export class ApiService {
     return this.request<LibraryImportResult>('POST', '/api/library/import-v1');
   }
 
+  /** Imports skills, standards, architectures, templates and governance from a GitHub library repository (R3). */
+  importLibraryRepo(url: string): Promise<LibraryRepoImportReport> {
+    return this.post('/api/library/import-repo', { url });
+  }
+
   importProjectsV1(): Promise<ProjectImportResult> {
     return this.request<ProjectImportResult>('POST', '/api/projects/import-v1');
   }
@@ -311,8 +325,56 @@ export class ApiService {
     return this.put(`/api/agent-systems/${system.id}`, system);
   }
 
-  scanAgentSystems(): Promise<unknown> {
+  scanAgentSystems(): Promise<AgentScanResult> {
     return this.post('/api/agent-systems/scan');
+  }
+
+  /** Starts a Summary run for one level of the configured scale (R5). */
+  summarize(level: SummaryType): Promise<SummarizeResult> {
+    return this.post('/api/situation/summarize', { level });
+  }
+
+  /** Situation log entries or summaries, filtered by text, date range or parent summary (R5.9). */
+  situationList<T>(kind: 'sa-log' | 'summaries', filter: { contains?: string; from?: string; to?: string; summaryId?: string } = {}): Promise<T[]> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filter)) {
+      if (value) params.set(key, value);
+    }
+    const text = params.toString();
+    return this.get(`/api/${kind}${text ? `?${text}` : ''}`);
+  }
+
+  /** Scans a Repo Group folder again: adds new working copies and marks missing ones (R7). */
+  rescanRepoGroup(id: string): Promise<RepoScanReport> {
+    return this.post(`/api/repo-groups/${id}/rescan`);
+  }
+
+  /** The Desktop Agent Instructions text, from the shared preamble (R2). */
+  agentInstructions(): Promise<{ text: string }> {
+    return this.get('/api/agent-instructions');
+  }
+
+  /** Opens an AI Assistance session in the operator's terminal (R11). */
+  assistLaunch(request: AssistLaunchRequest): Promise<{ launched: boolean; launchId?: string; workingDirectory?: string }> {
+    return this.post('/api/assist/launch', request);
+  }
+
+  /** The terminals the service can open on this platform, and the current choice (R12). */
+  terminals(): Promise<TerminalsResponse> {
+    return this.get('/api/terminals');
+  }
+
+  serviceLogDates(): Promise<string[]> {
+    return this.get('/api/service-log/dates');
+  }
+
+  serviceLog(query: ServiceLogQuery): Promise<ServiceLogPage> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
+    }
+    const text = params.toString();
+    return this.get(`/api/service-log${text ? `?${text}` : ''}`);
   }
 
   addModel(systemId: string, name: string, value: string): Promise<{ id: string }> {

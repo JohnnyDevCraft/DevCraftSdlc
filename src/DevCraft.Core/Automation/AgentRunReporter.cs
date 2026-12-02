@@ -46,6 +46,11 @@ public sealed record ImportResult(
     string? ReproSteps,
     string? Dossier);
 
+public sealed record SummaryCompletion(bool Ok, string? Error, Guid? SummaryId, IReadOnlyList<Guid> Linked, IReadOnlyList<Guid> Skipped)
+{
+    public static SummaryCompletion Fail(string error) => new(false, error, null, [], []);
+}
+
 /// <summary>What an agent reports back about its run through the Local DevCraft API (AU-4, AU-9, AU-12).</summary>
 public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
 {
@@ -306,9 +311,78 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         return WorkflowResult.Success;
     }
 
-    /// <summary>A Work Init or import run that could not do its job; the Work Item is left unchanged (WI-11).</summary>
+    /// <summary>
+    /// Records a Summary run's result (R5.4, ANALYSIS-004): one summary, linked to the source ids captured at start that
+    /// still exist and are still unsummarized. Sources skipped for that reason are listed. When none remain the run fails.
+    /// </summary>
+    public SummaryCompletion CompleteSummary(Guid runId, string? contents)
+    {
+        var run = db.AgentRuns.FirstOrDefault(r => r.Id == runId);
+        var payload = run is null ? null : Situation.SummaryRunPayload.FromJson(run.Payload);
+        if (run is null || run.Kind != AgentRunKind.Summary || run.Reported || run.EndedAt is not null || payload is null)
+        {
+            return SummaryCompletion.Fail("No open summary run with that ID.");
+        }
+
+        if (string.IsNullOrWhiteSpace(contents))
+        {
+            return SummaryCompletion.Fail("contents is required.");
+        }
+
+        var ids = payload.SourceIds.ToHashSet();
+        var linked = new List<Guid>();
+        var dates = new List<(DateTime From, DateTime To)>();
+        var summary = new LogSummary { SummaryType = payload.Level, Contents = contents.Trim(), DateCreated = clock.UtcNow };
+        if (payload.FromEntries)
+        {
+            foreach (var entry in db.SALogEntries.Where(e => ids.Contains(e.Id) && e.SummaryId == null).ToList())
+            {
+                entry.Summary = summary;
+                linked.Add(entry.Id);
+                dates.Add((entry.LogDate, entry.LogDate));
+            }
+        }
+        else
+        {
+            foreach (var source in db.LogSummaries.Where(s => ids.Contains(s.Id) && s.SummaryId == null).ToList())
+            {
+                source.Summary = summary;
+                linked.Add(source.Id);
+                dates.Add((source.CoveredFrom ?? source.DateCreated, source.CoveredTo ?? source.DateCreated));
+            }
+        }
+
+        var skipped = payload.SourceIds.Where(id => !linked.Contains(id)).ToList();
+        if (linked.Count == 0)
+        {
+            db.ChangeTracker.Clear();
+            var failed = db.AgentRuns.Single(r => r.Id == runId);
+            MarkReported(failed, AgentRunOutcome.Failed);
+            return new SummaryCompletion(false, "None of the run's sources still exist unsummarized; no summary was created.", null, linked, skipped);
+        }
+
+        summary.CoveredFrom = dates.Min(d => d.From);
+        summary.CoveredTo = dates.Max(d => d.To);
+        db.LogSummaries.Add(summary);
+        MarkReported(run, AgentRunOutcome.Completed); // saves the summary, the links and the run together
+        return new SummaryCompletion(true, null, summary.Id, linked, skipped);
+    }
+
+    /// <summary>A Work Init, import or Summary run that could not do its job; nothing is changed (WI-11, R5.4).</summary>
     public WorkflowResult Fail(Guid runId, string reason)
     {
+        var summaryRun = db.AgentRuns.FirstOrDefault(r => r.Id == runId && r.Kind == AgentRunKind.Summary);
+        if (summaryRun is not null)
+        {
+            if (summaryRun.Reported || summaryRun.EndedAt is not null)
+            {
+                return WorkflowResult.Fail("This run has already reported.");
+            }
+
+            MarkReported(summaryRun, AgentRunOutcome.Failed);
+            return WorkflowResult.Success;
+        }
+
         var run = db.AgentRuns.FirstOrDefault(r => r.Id == runId);
         if (run is null || run.Reported || run.WorkItemId is null)
         {

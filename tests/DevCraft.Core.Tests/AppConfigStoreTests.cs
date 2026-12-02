@@ -78,4 +78,50 @@ public class AppConfigStoreMergeTests
 
         Assert.Empty(Directory.GetFiles(directory.Path, "*.bak"));
     }
+
+    [Fact]
+    public void Merge_AddsBeta6Keys()
+    {
+        using var directory = new TestDirectory();
+        var path = directory.File("AppConfig.json");
+        File.WriteAllText(path, """{ "Situation": { "Enabled": true, "Scale": "weeks" } }""");
+
+        AppConfigStore.Merge(path);
+
+        var json = JsonNode.Parse(File.ReadAllText(path))!;
+        Assert.Equal("", json["Situation"]!["SummaryAgent"]!["System"]!.GetValue<string>());
+        Assert.Equal(14, json["Logging"]!["RetentionDays"]!.GetValue<int>());
+        Assert.Equal(50, json["Logging"]!["MaxFileSizeMb"]!.GetValue<int>());
+        Assert.Equal("Debug", json["Logging"]!["MinimumLevel"]!.GetValue<string>());
+        Assert.Equal("", json["Terminal"]!["Default"]!.GetValue<string>());
+        Assert.Equal("", json["Assist"]!["LastAgent"]!["System"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("Weeks", "weeks")]
+    [InlineData("weeks", "weeks")]
+    [InlineData("SPRINT", "sprint")]
+    [InlineData("bogus", "weeks")]
+    [InlineData("", "weeks")]
+    public void Load_NormalizesSituationScale(string stored, string expected)
+    {
+        using var directory = new TestDirectory();
+        var path = directory.File("AppConfig.json");
+        File.WriteAllText(path, $$"""{ "Situation": { "Scale": "{{stored}}" } }""");
+
+        Assert.Equal(expected, AppConfigStore.Load(path).Situation.Scale);
+    }
+
+    [Fact]
+    public void Save_NormalizesSituationScale()
+    {
+        using var directory = new TestDirectory();
+        var path = directory.File("AppConfig.json");
+        var config = new AppConfig();
+        config.Situation.Scale = "Sprint";
+
+        AppConfigStore.Save(path, config);
+
+        Assert.Contains("\"Scale\": \"sprint\"", File.ReadAllText(path));
+    }
 }

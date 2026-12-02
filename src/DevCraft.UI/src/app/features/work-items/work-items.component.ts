@@ -7,10 +7,11 @@ import { ApiService, errorMessage } from '../../core/api.service';
 import { EventsService } from '../../core/events.service';
 import { WorkItemSummary } from '../../core/models';
 import { ImportFromUrlModalComponent } from './import-from-url-modal.component';
+import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component';
 
 @Component({
   selector: 'dc-work-items',
-  imports: [RouterLink, DatePipe, ImportFromUrlModalComponent],
+  imports: [RouterLink, DatePipe, ImportFromUrlModalComponent, AiAssistButtonComponent],
   template: `
     <header class="page-head">
       <div>
@@ -41,6 +42,7 @@ import { ImportFromUrlModalComponent } from './import-from-url-modal.component';
               <th class="right">Features</th>
               <th>Created</th>
               <th>Last error</th>
+              <th class="right"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -59,10 +61,11 @@ import { ImportFromUrlModalComponent } from './import-from-url-modal.component';
                 <td class="right">{{ w.featureCount }}</td>
                 <td class="nowrap muted small">{{ w.dateCreated | date: 'mediumDate' }}</td>
                 <td class="error-text small">{{ w.lastError }}</td>
+                <td class="right"><dc-ai-assist-button targetType="WorkItem" [targetId]="w.id" [label]="w.titleId + ' ' + w.name" /></td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="8" class="muted">No work items yet.</td>
+                <td colspan="9" class="muted">No work items yet.</td>
               </tr>
             }
           </tbody>

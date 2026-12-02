@@ -1,6 +1,8 @@
 using DevCraft.Core.Automation;
+using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
+using DevCraft.Core.Logging;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Service.Endpoints;
@@ -37,7 +39,22 @@ public static class CatalogEndpoints
             target.Path = source.Path;
             target.ForPrs = source.ForPrs;
             target.SortOrder = source.SortOrder;
-        }, q => q.OrderBy(g => g.SortOrder).ThenBy(g => g.Name));
+        }, q => q.OrderBy(g => g.SortOrder).ThenBy(g => g.Name), created: async (db, group, services) =>
+        {
+            // A new group is scanned at once and the report returned with it (R7.1, TASK-029).
+            var scan = await ScanRepoGroupAsync(db, group.Id, services);
+            return new { group, scan };
+        });
+        app.MapPost("/api/repo-groups/{id:guid}/rescan", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, IServiceProvider services) =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            if (!await db.RepoGroups.AnyAsync(g => g.Id == id))
+            {
+                return ApiResults.NotFound(nameof(RepoGroup));
+            }
+
+            return Results.Ok(await ScanRepoGroupAsync(db, id, services));
+        });
         MapCrud<Repo>(app, "/api/repos", db => db.Repos, (target, source) =>
         {
             target.ProjectId = source.ProjectId;
@@ -74,8 +91,50 @@ public static class CatalogEndpoints
                 profileFolder = result.ProfileFolder,
                 added = result.Added,
                 skipped = result.Skipped,
-                kinds = result.Kinds.Select(k => new { kind = k.Kind, added = k.Added, skipped = k.Skipped }),
+                updated = result.Updated,
+                unchanged = result.Unchanged,
+                locallyModified = result.LocallyModified,
+                failed = result.Failed,
+                kinds = result.Kinds.Select(k => new
+                {
+                    kind = k.Kind, added = k.Added, skipped = k.Skipped, updated = k.Updated, unchanged = k.Unchanged,
+                    locallyModified = k.LocallyModified, failed = k.Failed,
+                }),
                 errors = result.Errors,
+            });
+        });
+        app.MapPost("/api/library/import-repo", async (LibraryRepoImportRequest body, IDbContextFactory<DevCraftDbContext> factory,
+            DevCraft.Core.Library.ILibraryRepoFetcher fetcher, DevCraft.Core.Logging.IServiceActivityLog log, EventHub events, CancellationToken cancellationToken) =>
+        {
+            if (DevCraft.Core.Library.GitHubLibraryFetcher.Validate(body.Url, out var invalid) is null)
+            {
+                return ApiResults.Bad(invalid!);
+            }
+
+            using var scope = log.Begin("Library", "import-repo", $"Importing the library from {body.Url}");
+            await using var db = await factory.CreateDbContextAsync(cancellationToken);
+            var fetched = await fetcher.WithRepoAsync(body.Url!, folder =>
+                new DevCraft.Core.Library.LibraryCatalogImporter(db).Import(folder, DevCraft.Core.Library.GitHubLibraryFetcher.Validate(body.Url, out _)!), cancellationToken);
+            if (!fetched.Ok)
+            {
+                scope.Complete($"Library import from {body.Url} failed: {fetched.Error}", LogLevel.Error);
+                return ApiResults.Bad(fetched.Error!);
+            }
+
+            var report = fetched.Value!;
+            scope.Complete($"Library import from {report.Source}: {report.Summary()}.", report.Failed > 0 ? LogLevel.Warning : LogLevel.Information);
+            events.Publish("library");
+            return Results.Ok(new
+            {
+                source = report.Source,
+                fromCatalog = report.FromCatalog,
+                added = report.Added,
+                updated = report.Updated,
+                unchanged = report.Unchanged,
+                locallyModified = report.LocallyModified,
+                failed = report.Failed,
+                kinds = report.Kinds,
+                items = report.Items,
             });
         });
         MapLibrary<Skill>(app, "skills", db => db.Skills);
@@ -99,15 +158,18 @@ public static class CatalogEndpoints
         }, q => q.OrderBy(p => p.LastName).ThenBy(p => p.FirstName));
         MapCrud<SALogEntry>(app, "/api/sa-log", db => db.SALogEntries, (target, source) =>
         {
-            target.LogDate = source.LogDate;
-            target.Contents = source.Contents;
+            target.LogDate = source.LogDate.Kind == DateTimeKind.Local ? source.LogDate.ToUniversalTime() : DateTime.SpecifyKind(source.LogDate, DateTimeKind.Utc);
+            target.Contents = source.Contents.Trim();
             target.ContextType = source.ContextType;
-        }, q => q.OrderByDescending(e => e.LogDate));
+        }, q => q.OrderByDescending(e => e.LogDate),
+            validate: e => string.IsNullOrWhiteSpace(e.Contents) ? "contents is required." : null,
+            filter: (q, query) => SituationFilters.LogEntries(q, query));
         MapCrud<LogSummary>(app, "/api/summaries", db => db.LogSummaries, (target, source) =>
         {
             target.Contents = source.Contents;
             target.SummaryType = source.SummaryType;
-        }, q => q.OrderByDescending(s => s.DateCreated));
+        }, q => q.OrderByDescending(s => s.DateCreated), filter: (q, query) => SituationFilters.Summaries(q, query));
+        MapSituation(app);
         MapAgentSystems(app);
         MapAgents(app);
     }
@@ -168,19 +230,113 @@ public static class CatalogEndpoints
         }, q => q.OrderBy(i => i.Name));
     }
 
+    /// <summary>Summaries at a level of the configured scale, run by the Summary Agent (R5, TASK-037).</summary>
+    private static void MapSituation(WebApplication app)
+    {
+        app.MapPost("/api/situation/summarize", async (SummarizeRequest body, ServiceEnvironment environment, TickCoordinator coordinator, EventHub events) =>
+        {
+            var scale = SituationSettings.NormalizeScale(environment.Config.Situation.Scale);
+            if (!Enum.TryParse<SummaryType>(body.Level, ignoreCase: true, out var level) || int.TryParse(body.Level, out _)
+                || !DevCraft.Core.Situation.SummaryLevels.IsValid(level, scale))
+            {
+                var levels = string.Join(", ", DevCraft.Core.Situation.SummaryLevels.For(scale));
+                return ApiResults.Bad($"level must be one of the {scale} scale levels: {levels}.");
+            }
+
+            var agent = environment.Config.Situation.SummaryAgent;
+            var choice = string.IsNullOrWhiteSpace(agent.System) || string.IsNullOrWhiteSpace(agent.Model)
+                ? null
+                : new BuiltInAgentChoice(agent.System, agent.Model, string.IsNullOrWhiteSpace(agent.ThinkingLevel) ? null : agent.ThinkingLevel);
+            var result = await coordinator.WithEngineAsync((engine, _) => engine.StartSummary(level, scale, choice), CancellationToken.None);
+            switch (result.Status)
+            {
+                case SummaryStartStatus.Started:
+                    events.Publish("run");
+                    return Results.Accepted($"/api/runs/{result.RunId}", new { runId = result.RunId, level = level.ToString(), sources = result.Sources });
+                case SummaryStartStatus.Nothing:
+                    return Results.Ok(new { nothing = true, level = level.ToString() });
+                case SummaryStartStatus.Invalid:
+                    return ApiResults.Bad(result.Error!);
+                default:
+                    return Results.Conflict(new { ok = false, error = result.Error });
+            }
+        });
+
+        app.MapPost("/api/runs/{id:guid}/summary", async (Guid id, SummaryCallbackRequest body, IDbContextFactory<DevCraftDbContext> factory,
+            DevCraft.Core.Logging.IServiceActivityLog log, EventHub events, TickCoordinator coordinator) =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var completion = new AgentRunReporter(db, DevCraft.Core.SystemClock.Instance).CompleteSummary(id, body.Contents);
+            var related = new Dictionary<string, string> { ["runId"] = id.ToString() };
+            var skipped = completion.Skipped.Count == 0 ? "" : $" Skipped sources (deleted or already summarized): {string.Join(", ", completion.Skipped)}.";
+            var message = completion.Ok
+                ? $"Summary {completion.SummaryId} created from {completion.Linked.Count} sources.{skipped}"
+                : $"Summary run {id} report rejected: {completion.Error}{skipped}";
+            var level = !completion.Ok ? LogLevel.Error : completion.Skipped.Count > 0 ? LogLevel.Warning : LogLevel.Information;
+            log.Log(level, "Situation", "summary", message, relatedIds: related);
+
+            if (completion.Ok || completion.Skipped.Count > 0)
+            {
+                events.Publish("situation");
+                events.Publish("run");
+                coordinator.Trigger();
+            }
+
+            return completion.Ok
+                ? Results.Ok(new { ok = true, summaryId = completion.SummaryId, linked = completion.Linked, skipped = completion.Skipped })
+                : Results.Conflict(new { ok = false, error = completion.Error, skipped = completion.Skipped });
+        });
+    }
+
+
+    private static async Task<DevCraft.Core.Git.RepoScanReport> ScanRepoGroupAsync(DevCraftDbContext db, Guid groupId, IServiceProvider services)
+    {
+        var log = services.GetRequiredService<DevCraft.Core.Logging.IServiceActivityLog>();
+        using var scope = log.Begin("RepoGroups", "scan", $"Scanning Repo Group {groupId}", new Dictionary<string, string> { ["repoGroupId"] = groupId.ToString() });
+        try
+        {
+            var report = await new DevCraft.Core.Git.RepoGroupScanner(db, services.GetRequiredService<IShellRunner>()).ScanAsync(groupId);
+            scope.Complete($"Scanned {report.Path}: {report.Summary()}.", report.Notes.Count > 0 ? LogLevel.Warning : LogLevel.Information);
+            var events = services.GetRequiredService<EventHub>();
+            events.Publish("repo");
+            events.Publish("project");
+            return report;
+        }
+        catch (Exception exception)
+        {
+            scope.Fail(exception);
+            throw;
+        }
+    }
+
     private static void MapCrud<T>(
         WebApplication app,
         string route,
         Func<DevCraftDbContext, DbSet<T>> set,
         Action<T, T> apply,
-        Func<IQueryable<T>, IQueryable<T>> order)
+        Func<IQueryable<T>, IQueryable<T>> order,
+        Func<DevCraftDbContext, T, IServiceProvider, Task<object>>? created = null,
+        Func<T, string?>? validate = null,
+        Func<IQueryable<T>, IQueryCollection, (IQueryable<T>? Query, string? Error)>? filter = null)
         where T : class
     {
         var group = app.MapGroup(route);
-        group.MapGet("", async (IDbContextFactory<DevCraftDbContext> factory) =>
+        group.MapGet("", async (IDbContextFactory<DevCraftDbContext> factory, HttpRequest request) =>
         {
             await using var db = await factory.CreateDbContextAsync();
-            return Results.Ok(await order(set(db).AsNoTracking()).ToListAsync());
+            IQueryable<T> query = set(db).AsNoTracking();
+            if (filter is not null)
+            {
+                var (filtered, error) = filter(query, request.Query);
+                if (error is not null)
+                {
+                    return ApiResults.Bad(error);
+                }
+
+                query = filtered!;
+            }
+
+            return Results.Ok(await order(query).ToListAsync());
         });
         group.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory) =>
         {
@@ -188,18 +344,28 @@ public static class CatalogEndpoints
             var entity = await set(db).FindAsync(id);
             return entity is null ? ApiResults.NotFound(typeof(T).Name) : Results.Ok(entity);
         });
-        group.MapPost("", async (T body, IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
+        group.MapPost("", async (T body, IDbContextFactory<DevCraftDbContext> factory, EventHub events, IServiceProvider services) =>
         {
+            if (validate?.Invoke(body) is { } invalid)
+            {
+                return ApiResults.Bad(invalid);
+            }
+
             await using var db = await factory.CreateDbContextAsync();
             var entity = Activator.CreateInstance<T>();
             apply(entity, body);
             set(db).Add(entity);
             await db.SaveChangesAsync();
             events.Publish(typeof(T).Name.ToLowerInvariant());
-            return Results.Ok(entity);
+            return created is null ? Results.Ok(entity) : Results.Ok(await created(db, entity, services));
         });
         group.MapPut("/{id:guid}", async (Guid id, T body, IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
         {
+            if (validate?.Invoke(body) is { } invalid)
+            {
+                return ApiResults.Bad(invalid);
+            }
+
             await using var db = await factory.CreateDbContextAsync();
             var entity = await set(db).FindAsync(id);
             if (entity is null)
@@ -473,5 +639,147 @@ public static class BuiltInDefaults
         environment.SaveConfig(config);
         options.BuiltInAgents = new BuiltInAgentChoice(system.Name, model.Value,
             string.IsNullOrWhiteSpace(config.BuiltInAgents.ThinkingLevel) ? null : config.BuiltInAgents.ThinkingLevel);
+    }
+}
+
+public sealed record LibraryRepoImportRequest(string? Url);
+
+public sealed record SummarizeRequest(string? Level);
+
+public sealed record SummaryCallbackRequest(string? Contents);
+
+/// <summary>The <c>contains</c>, <c>from</c> and <c>to</c> filters of the Situation lists (R5.9, CL-018).</summary>
+internal static class SituationFilters
+{
+    public static (IQueryable<SALogEntry>?, string?) LogEntries(IQueryable<SALogEntry> query, IQueryCollection parameters)
+    {
+        if (!TryRange(parameters, out var from, out var to, out var error))
+        {
+            return (null, error);
+        }
+
+        if (Contains(parameters) is { } text)
+        {
+            var lower = text.ToLowerInvariant();
+            var contexts = Enum.GetValues<LogContext>().Where(c => c.ToString().Contains(text, StringComparison.OrdinalIgnoreCase)).ToList();
+            query = query.Where(e => e.Contents.ToLower().Contains(lower) || contexts.Contains(e.ContextType));
+        }
+
+        if (!TryGuid(parameters, out var summaryId))
+        {
+            return (null, "summaryId must be a GUID.");
+        }
+
+        if (summaryId is { } parent)
+        {
+            query = query.Where(e => e.SummaryId == parent);
+        }
+
+        if (from is { } f)
+        {
+            query = query.Where(e => e.LogDate >= f);
+        }
+
+        if (to is { } t)
+        {
+            query = query.Where(e => e.LogDate <= t);
+        }
+
+        return (query, null);
+    }
+
+    public static (IQueryable<LogSummary>?, string?) Summaries(IQueryable<LogSummary> query, IQueryCollection parameters)
+    {
+        if (!TryRange(parameters, out var from, out var to, out var error))
+        {
+            return (null, error);
+        }
+
+        if (Contains(parameters) is { } text)
+        {
+            var lower = text.ToLowerInvariant();
+            query = query.Where(s => s.Contents.ToLower().Contains(lower));
+        }
+
+        if (!TryGuid(parameters, out var summaryId))
+        {
+            return (null, "summaryId must be a GUID.");
+        }
+
+        if (summaryId is { } parent)
+        {
+            query = query.Where(s => s.SummaryId == parent);
+        }
+
+        // A summary matches when its covered range (or, without one, its creation date) overlaps the requested range.
+        if (from is { } f)
+        {
+            query = query.Where(s => (s.CoveredTo ?? s.DateCreated) >= f);
+        }
+
+        if (to is { } t)
+        {
+            query = query.Where(s => (s.CoveredFrom ?? s.DateCreated) <= t);
+        }
+
+        return (query, null);
+    }
+
+    private static bool TryGuid(IQueryCollection parameters, out Guid? value)
+    {
+        value = null;
+        if (!parameters.TryGetValue("summaryId", out var raw) || string.IsNullOrWhiteSpace(raw.ToString()))
+        {
+            return true;
+        }
+
+        if (!Guid.TryParse(raw.ToString(), out var parsed))
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
+    }
+
+    private static string? Contains(IQueryCollection parameters) =>
+        parameters.TryGetValue("contains", out var value) && !string.IsNullOrWhiteSpace(value.ToString()) ? value.ToString().Trim() : null;
+
+    private static bool TryRange(IQueryCollection parameters, out DateTime? from, out DateTime? to, out string? error)
+    {
+        error = null;
+        to = null;
+        if (!TryDate(parameters, "from", false, out from) || !TryDate(parameters, "to", true, out to))
+        {
+            error = "from and to must be ISO 8601 dates or times.";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>A date-only <c>to</c> covers that whole day.</summary>
+    private static bool TryDate(IQueryCollection parameters, string key, bool endOfDay, out DateTime? value)
+    {
+        value = null;
+        if (!parameters.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw.ToString()))
+        {
+            return true;
+        }
+
+        var text = raw.ToString().Trim();
+        if (!DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
+        {
+            return false;
+        }
+
+        if (endOfDay && text.Length <= 10)
+        {
+            parsed = parsed.Date.AddDays(1).AddTicks(-1);
+        }
+
+        value = DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
+        return true;
     }
 }

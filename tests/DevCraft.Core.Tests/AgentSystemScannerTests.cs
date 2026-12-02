@@ -107,4 +107,52 @@ public class AgentSystemScannerTests
         Assert.Equal("-p custom", context.AgentSystems.Single().Arguments);
         Assert.Equal("2.2.0", context.AgentSystems.Single().Version);
     }
+
+    [Fact]
+    public async Task Scan_StoresResolvedPath()
+    {
+        using var directory = new TestDirectory();
+        using var context = directory.CreateContext();
+        var shell = new FakeShellRunner();
+        shell.Enqueue(0, "/Users/john/.local/bin/claude\n");
+        shell.Enqueue(0, "2.1.333 (Claude Code)\n");
+        shell.Enqueue(0, ClaudeHelp);
+        shell.Enqueue(1, "");
+
+        await new AgentSystemScanner(context, shell).ScanAsync(directory.Path);
+
+        Assert.Equal("/Users/john/.local/bin/claude", context.AgentSystems.Single().ResolvedPath);
+    }
+
+    [Fact]
+    public async Task Scan_HelpWithoutThinkingFlag_AddsNoFallbackLevels()
+    {
+        using var directory = new TestDirectory();
+        using var context = directory.CreateContext();
+        var shell = new FakeShellRunner();
+        shell.Enqueue(0, "/usr/local/bin/claude\n");
+        shell.Enqueue(0, "1.0.0 (Claude Code)\n");
+        shell.Enqueue(0, "Options:\n  --model <model>  Model for the session\n");
+        shell.Enqueue(1, "");
+
+        await new AgentSystemScanner(context, shell).ScanAsync(directory.Path);
+
+        Assert.Empty(context.AgentThinkingLevels.Where(t => t.Active));
+    }
+
+    [Fact]
+    public async Task Scan_HelpUnreadable_KeepsFallbackLevels()
+    {
+        using var directory = new TestDirectory();
+        using var context = directory.CreateContext();
+        var shell = new FakeShellRunner();
+        shell.Enqueue(0, "/usr/local/bin/claude\n");
+        shell.Enqueue(0, "1.0.0 (Claude Code)\n");
+        shell.Enqueue(1, "");
+        shell.Enqueue(1, "");
+
+        await new AgentSystemScanner(context, shell).ScanAsync(directory.Path);
+
+        Assert.Equal(5, context.AgentThinkingLevels.Count(t => t.Active));
+    }
 }

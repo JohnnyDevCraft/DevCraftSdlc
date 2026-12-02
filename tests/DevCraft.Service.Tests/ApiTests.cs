@@ -33,6 +33,9 @@ public sealed class ServiceFactory : WebApplicationFactory<Program>
 
     public TestTrelloApi Trello { get; } = new();
 
+    /// <summary>AI Assistance launches are recorded, never opened in a real terminal.</summary>
+    public RecordingAssistLauncher Assist { get; } = new();
+
     /// <summary>Never the real keychain or Trello in tests.</summary>
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
@@ -40,6 +43,7 @@ public sealed class ServiceFactory : WebApplicationFactory<Program>
         {
             services.AddSingleton<DevCraft.Core.Secrets.ISecretStore>(Secrets);
             services.AddSingleton<DevCraft.Core.Watchers.ITrelloApiFactory>(new TestTrelloApiFactory(Trello));
+            services.AddSingleton<DevCraft.Core.Automation.IAssistLauncher>(Assist);
         });
     }
 
@@ -208,7 +212,7 @@ public class ApiTests : IClassFixture<ServiceFactory>
     {
         var health = await _factory.CreateClient().GetFromJsonAsync<JsonObject>("/api/health");
 
-        Assert.Equal("2.0.0-beta.5", health!["version"]!.GetValue<string>());
+        Assert.Equal("2.0.0-beta.6", health!["version"]!.GetValue<string>());
     }
 
     [Fact]

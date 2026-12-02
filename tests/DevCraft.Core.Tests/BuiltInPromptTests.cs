@@ -10,6 +10,7 @@ public class BuiltInPromptTests
     {
         ApiBaseUrl = "http://127.0.0.1:5517",
         ApiToken = "secret-token",
+        DataFolder = "/data",
         Soul = "- Name: Operator",
         BranchTemplate = "{user}/{type}/{ticket}-{description}",
         BranchVariables = new() { ["user"] = "john" },
@@ -27,7 +28,8 @@ public class BuiltInPromptTests
 
         Assert.Contains($"/api/runs/{run.Id}/work-init", prompt);
         Assert.Contains(project.Id.ToString(), prompt);
-        Assert.Contains("Bearer secret-token", prompt);
+        Assert.DoesNotContain("secret-token", prompt);
+        Assert.Contains(Path.Combine("/data", "api-token"), prompt);
         Assert.Contains("- Name: Operator", prompt);
         Assert.Contains("WI-4", prompt);
     }
@@ -72,5 +74,25 @@ public class BuiltInPromptTests
         Assert.Contains("gh pr checkout https://github.com/o/r/pull/2", prompt);
         Assert.Contains("Do not push, merge, approve or comment on GitHub", prompt);
         Assert.Contains($"/api/runs/{run.Id}/comment", prompt);
+    }
+
+    [Fact]
+    public void Prompts_NeverContainTokenValue_ReferenceTokenFile()
+    {
+        var builder = new AgentPromptBuilder(Options);
+        var item = new WorkItem { Name = "Board", Number = 4, System = WorkItemSystem.Trello };
+        var feature = new Feature { Name = "Board", Status = FeatureStatus.Implementation };
+        var prompts = new[]
+        {
+            builder.BuildWorkInit(item, new AgentRun { Kind = AgentRunKind.WorkInit }, [], "/work/WI-4"),
+            builder.BuildStep(feature, new Agent { Name = "Builder" }, new AgentRun { Kind = AgentRunKind.StepAgent }, "/repos/a", "# PR"),
+        };
+
+        foreach (var prompt in prompts)
+        {
+            Assert.DoesNotContain("secret-token", prompt);
+            Assert.Contains("api-token", prompt);
+            Assert.Contains("$TOKEN", prompt);
+        }
     }
 }

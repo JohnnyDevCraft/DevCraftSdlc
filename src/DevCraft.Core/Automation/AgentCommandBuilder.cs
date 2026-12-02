@@ -7,7 +7,7 @@ public static class AgentCommandBuilder
 {
     public static string Build(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell, bool windows)
     {
-        var parts = new List<string> { system.Executable };
+        var parts = new List<string> { ExecutableToken(system, shell, windows) };
         if (!string.IsNullOrWhiteSpace(system.Arguments))
         {
             parts.Add(system.Arguments.Trim());
@@ -32,7 +32,7 @@ public static class AgentCommandBuilder
             : AgentSystemScanner.KnownSystems.FirstOrDefault(k => string.Equals(k.Executable, Path.GetFileNameWithoutExtension(system.Executable), StringComparison.OrdinalIgnoreCase))?.InteractiveArguments
               ?? throw new InvalidOperationException($"{system.Name} has no interactive arguments. Set them on the agent system to run it in a console window.");
 
-        var parts = new List<string> { system.Executable, arguments };
+        var parts = new List<string> { ExecutableToken(system, shell, OperatingSystem.IsWindows()), arguments };
         AddValue(parts, system.ModelArg, model, shell);
         AddValue(parts, system.ThinkingLevelArg, thinkingLevel, shell);
         parts.Add(shell.Quote(OpeningMessage(promptFile)));
@@ -41,6 +41,21 @@ public static class AgentCommandBuilder
 
     public static string OpeningMessage(string promptFile) =>
         $"Read the file {promptFile} and follow its instructions exactly. The operator is watching this session and may answer your questions here; when the step is done, report to DevCraft as the instructions say.";
+
+    /// <summary>
+    /// The resolved absolute path from the last scan when it still exists, else the bare executable (R10). A quoted
+    /// path needs PowerShell's call operator.
+    /// </summary>
+    public static string ExecutableToken(AgentSystem system, IShellRunner shell, bool windows)
+    {
+        if (string.IsNullOrWhiteSpace(system.ResolvedPath) || !File.Exists(system.ResolvedPath))
+        {
+            return system.Executable;
+        }
+
+        var quoted = shell.Quote(system.ResolvedPath);
+        return windows ? $"& {quoted}" : quoted;
+    }
 
     private static void AddValue(List<string> parts, string argument, string? value, IShellRunner shell)
     {

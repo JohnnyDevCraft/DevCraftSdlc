@@ -286,6 +286,8 @@ export interface Repo {
   projectId: string;
   repoGroupId: string | null;
   folderName: string;
+  /** The folder was gone at the last rescan; kept for clone-on-demand. */
+  missing?: boolean;
 }
 
 export type LibraryKind = 'skills' | 'standards' | 'architectures' | 'governance' | 'templates';
@@ -326,6 +328,8 @@ export interface LogSummary {
   contents: string;
   summaryType: SummaryType;
   summaryId: string | null;
+  coveredFrom?: string | null;
+  coveredTo?: string | null;
 }
 
 export interface NamedValue {
@@ -347,6 +351,8 @@ export interface AgentSystem {
   thinkingLevelArg: string;
   version: string | null;
   active: boolean;
+  /** Absolute path found by the last scan. */
+  resolvedPath?: string | null;
   models: NamedValue[];
   thinkingLevels: NamedValue[];
 }
@@ -387,15 +393,27 @@ export interface AgentRequest {
   governanceIds: string[];
 }
 
+/** System name plus model and thinking level values, as stored in AppConfig.json. */
+export interface AgentChoiceSetting {
+  system: string;
+  model: string;
+  thinkingLevel: string;
+}
+
+export type SituationScale = 'weeks' | 'sprint' | string;
+
 export interface AppConfig {
   dataFolder: string;
   database: { provider: 'Sqlite' | 'SqlServer' | 'MySql'; connectionString: string };
   api: { port: number };
   automation: { maxConcurrentAgents: number; agentTimeoutMinutes: number; loopIntervalSeconds: number };
-  builtInAgents: { system: string; model: string; thinkingLevel: string };
+  builtInAgents: AgentChoiceSetting;
   git: { branchTemplate: string; branchVariables: Record<string, string>; baseBranch: string };
   shell: { executable: string };
-  situation: { enabled: boolean; scale: string };
+  situation: { enabled: boolean; scale: SituationScale; summaryAgent?: AgentChoiceSetting };
+  logging?: { retentionDays: number; maxFileSizeMb: number; minimumLevel: string };
+  terminal?: { default: string };
+  assist?: { lastAgent: AgentChoiceSetting };
   featureTypes: string[];
   [extra: string]: unknown;
 }
@@ -446,7 +464,7 @@ export interface TrelloWatcherView {
   failedCards?: number;
 }
 
-export type LibraryImportKind = 'skills' | 'standards' | 'architectures' | 'templates';
+export type LibraryImportKind = 'skills' | 'standards' | 'architectures' | 'templates' | 'governance';
 
 export interface LibraryImportResult {
   profileFolder: string;
@@ -508,10 +526,151 @@ export interface DevCraftBridge {
   serviceControl(verb: ServiceVerb): Promise<ServiceResult>;
   /** Opens the native folder chooser; resolves to the chosen folder, or null when cancelled. */
   chooseFolder(defaultPath?: string): Promise<string | null>;
+  /** Writes text to the system clipboard through the main process (fallback for navigator.clipboard). */
+  writeClipboard?(text: string): Promise<void>;
 }
 
 declare global {
   interface Window {
     devcraft?: DevCraftBridge;
   }
+}
+
+// ---- service log (R6) ------------------------------------------------------------------------------------------
+
+export type ServiceLogLevel = 'Trace' | 'Debug' | 'Information' | 'Warning' | 'Error' | 'Critical';
+
+export interface AgentLogDetails {
+  shell: string;
+  command: string;
+  resolvedPath?: string | null;
+  workingDirectory: string;
+  childPath?: string | null;
+  exitCode?: number | null;
+  timedOut: boolean;
+  output: string;
+  runLog?: string | null;
+}
+
+export interface ServiceLogEntry {
+  id: string;
+  start: string;
+  end?: string | null;
+  level: ServiceLogLevel;
+  category: string;
+  action: string;
+  message: string;
+  exception?: string | null;
+  relatedIds?: Record<string, string> | null;
+  agent?: AgentLogDetails | null;
+}
+
+export interface ServiceLogPage {
+  total: number;
+  page: number;
+  pageSize: number;
+  items: ServiceLogEntry[];
+}
+
+export interface ServiceLogQuery {
+  date?: string;
+  from?: string;
+  to?: string;
+  level?: ServiceLogLevel | '';
+  contains?: string;
+  sort?: 'start' | 'end' | 'level';
+  desc?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AgentScanResult {
+  found: string[];
+  missing: string[];
+}
+
+// ---- library import from a GitHub repository (R3) ----------------------------------------------------------------
+
+export type LibraryImportOutcome = 'Added' | 'Updated' | 'Unchanged' | 'LocallyModified' | 'Failed';
+
+export interface LibraryRepoImportKind {
+  kind: LibraryImportKind;
+  added: number;
+  updated: number;
+  unchanged: number;
+  locallyModified: number;
+  failed: number;
+}
+
+export interface LibraryRepoImportReport {
+  source: string;
+  fromCatalog: boolean;
+  added: number;
+  updated: number;
+  unchanged: number;
+  locallyModified: number;
+  failed: number;
+  kinds: LibraryRepoImportKind[];
+  items: { kind: LibraryImportKind; name: string; slug: string; outcome: LibraryImportOutcome; reason?: string | null }[];
+}
+
+// ---- Repo Group scan (R7) ----------------------------------------------------------------------------------------
+
+export interface RepoScanReport {
+  groupId: string;
+  path: string;
+  addedRepos: string[];
+  linkedRepos: string[];
+  createdProjects: string[];
+  localOnlyRepos: string[];
+  missing: string[];
+  skipped: string[];
+  notes: string[];
+  added: number;
+  linked: number;
+  projectsCreated: number;
+  localOnly: number;
+  existing: number;
+}
+
+// ---- Situation summaries (R5) -----------------------------------------------------------------------------------
+
+export interface SummarizeResult {
+  runId?: string;
+  level: SummaryType;
+  sources?: number;
+  nothing?: boolean;
+}
+
+/** The summary levels of a scale, lowest first; anything but 'sprint' is the weeks scale. */
+export function scaleLevels(scale: SituationScale | null | undefined): SummaryType[] {
+  return String(scale ?? '').trim().toLowerCase() === 'sprint' ? ['Sprint', 'Quarterly', 'Annually'] : ['Weekly', 'Month', 'Quarterly', 'Annually'];
+}
+
+// ---- Default terminal (R12) -------------------------------------------------------------------------------------
+
+export interface TerminalInfo {
+  id: string;
+  name: string;
+  available: boolean;
+}
+
+export interface TerminalsResponse {
+  platform: 'MacOS' | 'Linux' | 'Windows';
+  default: string | null;
+  selected: string;
+  terminals: TerminalInfo[];
+}
+
+// ---- AI Assistance (R11) -----------------------------------------------------------------------------------------
+
+export type AssistTargetType = 'Project' | 'Repo' | 'WorkItem' | 'Feature' | 'Situation' | 'LogEntry' | 'Summary' | 'Person';
+
+export interface AssistLaunchRequest {
+  targetType: AssistTargetType;
+  targetId: string | null;
+  agentSystem: string;
+  model: string;
+  thinkingLevel: string;
+  question: string;
 }

@@ -115,3 +115,21 @@ internal sealed class FakeShellRunner : IShellRunner
 
     public string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
 }
+
+internal sealed class RecordingServiceLog : DevCraft.Core.Logging.IServiceActivityLog
+{
+    public List<DevCraft.Core.Logging.ServiceLogEntry> Entries { get; } = [];
+
+    public DateTime Now => DateTime.UtcNow;
+
+    public void Write(DevCraft.Core.Logging.ServiceLogEntry entry)
+    {
+        lock (Entries)
+        {
+            Entries.Add(entry);
+        }
+    }
+
+    public DevCraft.Core.Logging.ActivityScope Begin(string category, string action, string message, IReadOnlyDictionary<string, string>? relatedIds = null) =>
+        DevCraft.Core.Logging.ActivityScopes.Create(this, category, action, message, relatedIds);
+}

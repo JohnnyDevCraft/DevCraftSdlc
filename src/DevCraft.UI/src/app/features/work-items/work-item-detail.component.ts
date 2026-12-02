@@ -10,10 +10,11 @@ import { Project, WorkItemDetail } from '../../core/models';
 import { FeatureActionsService, ReleasableFeature } from '../board/feature-actions.service';
 import { MarkdownComponent } from '../../shared/markdown';
 import { ProjectLinksEditorComponent, ProjectOption } from '../../shared/project-links-editor.component';
+import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component';
 
 @Component({
   selector: 'dc-work-item-detail',
-  imports: [RouterLink, DatePipe, MarkdownComponent, ProjectLinksEditorComponent],
+  imports: [RouterLink, DatePipe, MarkdownComponent, ProjectLinksEditorComponent, AiAssistButtonComponent],
   template: `
     @if (item(); as w) {
       <header class="page-head">
@@ -22,6 +23,7 @@ import { ProjectLinksEditorComponent, ProjectOption } from '../../shared/project
           <h1><span class="accent">{{ w.titleId }}</span> {{ w.name }}</h1>
         </div>
         <span class="spacer"></span>
+        <dc-ai-assist-button targetType="WorkItem" [targetId]="w.id" [label]="w.titleId + ' ' + w.name" />
         @if (w.status === 'Unapproved') {
           <button
             type="button"

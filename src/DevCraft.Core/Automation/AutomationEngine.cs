@@ -1,9 +1,23 @@
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
+using DevCraft.Core.Logging;
+using DevCraft.Core.Situation;
 using DevCraft.Core.Workflow;
+using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Core.Automation;
+
+public enum SummaryStartStatus
+{
+    Started,
+    Nothing,
+    Conflict,
+    Invalid,
+    Failed,
+}
+
+public sealed record SummaryStartResult(SummaryStartStatus Status, Guid? RunId = null, string? Error = null, int Sources = 0);
 
 public sealed record ImportStartResult(bool Ok, string? Error, Guid? WorkItemId, Guid? RunId)
 {
@@ -21,8 +35,11 @@ public sealed class AutomationEngine(
     IAgentLauncher launcher,
     IGitInspector git,
     PullRequestService pullRequests,
-    AgentPromptBuilder prompts)
+    AgentPromptBuilder prompts,
+    IServiceActivityLog? log = null)
 {
+    private readonly IServiceActivityLog _log = log ?? NullServiceActivityLog.Instance;
+
     private readonly FeatureWorkflow _features = new(db, clock);
 
     public async Task<TickReport> TickAsync(bool startup = false, CancellationToken cancellationToken = default)
@@ -221,10 +238,26 @@ public sealed class AutomationEngine(
 
     private void NoteFailure(AgentRun run, string message)
     {
+        var (exitCode, tail) = RunLogTail(run);
+        var summary = exitCode is null ? $"{run.Kind} failed: {message}" : $"{run.Kind} failed (exit {exitCode}): {message}";
+        var detail = tail.Length == 0 ? summary : $"{summary}{Environment.NewLine}{tail}";
+        var related = new Dictionary<string, string> { ["runId"] = run.Id.ToString() };
+        if (run.WorkItemId is Guid wi)
+        {
+            related["workItemId"] = wi.ToString();
+        }
+
+        if (run.FeatureId is Guid fi)
+        {
+            related["featureId"] = fi.ToString();
+        }
+
+        _log.Log(LogLevel.Error, "Automation", run.Kind.ToString(), detail, relatedIds: related);
+
         if (run.WorkItemId is Guid workItemId)
         {
             var item = db.WorkItems.Single(w => w.Id == workItemId);
-            item.LastError = $"{run.Kind} failed: {message}";
+            item.LastError = detail;
             if (run.Kind == AgentRunKind.WorkInit && item.Status == WorkItemStatus.Ready)
             {
                 item.Status = WorkItemStatus.Unapproved;
@@ -234,6 +267,48 @@ public sealed class AutomationEngine(
         }
 
         NoteOnFeature(run, message, block: run.Kind == AgentRunKind.StepAgent);
+    }
+
+    /// <summary>The exit code and last 20 output lines from a run's log, without DevCraft's own lines (R10.4).</summary>
+    private (int? ExitCode, string Tail) RunLogTail(AgentRun run)
+    {
+        var file = Path.Combine(options.RunLogFolder, $"{run.Id:N}.log");
+        if (!File.Exists(file))
+        {
+            return (null, "");
+        }
+
+        string[] lines;
+        try
+        {
+            lines = File.ReadAllLines(file);
+        }
+        catch (IOException)
+        {
+            return (null, "");
+        }
+
+        int? exitCode = null;
+        var output = new List<string>();
+        foreach (var line in lines)
+        {
+            if (line.StartsWith("[exit ", StringComparison.Ordinal) && line.EndsWith(']')
+                && int.TryParse(line["[exit ".Length..^1], out var code))
+            {
+                exitCode = code;
+                continue;
+            }
+
+            if (line.StartsWith("$ ", StringComparison.Ordinal) || line.StartsWith(ShellAgentLauncher.PathMarker, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            output.Add(line);
+        }
+
+        return (exitCode, string.Join(Environment.NewLine, output.TakeLast(20)));
     }
 
     private void NoteOnFeature(AgentRun run, string message, bool block)
@@ -426,6 +501,8 @@ public sealed class AutomationEngine(
         if (!TryResolveBuiltIn(out var system, out var choice, out var error))
         {
             report.Errors.Add(error!);
+            report.RescanAgents = true;
+            _log.Log(LogLevel.Error, "Automation", "resolve-agent", $"WorkInit cannot start for {ready.Count} Ready Work Item(s): {error}");
             return;
         }
 
@@ -651,9 +728,75 @@ public sealed class AutomationEngine(
         return true;
     }
 
-    private bool TryResolveBuiltIn(out AgentSystem? system, out BuiltInAgentChoice? choice, out string? error)
+    /// <summary>
+    /// Starts one Summary run for a level of the scale (R5.2–R5.4). It captures the unsummarized sources (log entries,
+    /// or summaries of the level below), gives the agent API links to them only (ANALYSIS-003), and runs the Summary
+    /// Agent, falling back to the built-in agents.
+    /// </summary>
+    public SummaryStartResult StartSummary(SummaryType level, string? scale, BuiltInAgentChoice? summaryAgent)
     {
-        choice = options.BuiltInAgents;
+        scale = Configuration.SituationSettings.NormalizeScale(scale);
+        if (!SummaryLevels.IsValid(level, scale))
+        {
+            return new SummaryStartResult(SummaryStartStatus.Invalid, Error: $"{level} is not a level of the {scale} scale.");
+        }
+
+        var open = db.AgentRuns.Where(r => r.Kind == AgentRunKind.Summary && r.EndedAt == null).AsEnumerable()
+            .Any(r => SummaryRunPayload.FromJson(r.Payload)?.Level == level);
+        if (open)
+        {
+            return new SummaryStartResult(SummaryStartStatus.Conflict, Error: $"A {level} summary is already running.");
+        }
+
+        var source = SummaryLevels.SourceOf(level, scale);
+        var links = new List<(Guid Id, DateTime Date, string Path)>();
+        if (source is null)
+        {
+            links.AddRange(db.SALogEntries.Where(e => e.SummaryId == null).OrderBy(e => e.LogDate).AsEnumerable()
+                .Select(e => (e.Id, e.LogDate, $"/api/sa-log/{e.Id}")));
+        }
+        else
+        {
+            links.AddRange(db.LogSummaries.Where(s => s.SummaryType == source && s.SummaryId == null).OrderBy(s => s.DateCreated).AsEnumerable()
+                .Select(s => (s.Id, s.CoveredFrom ?? s.DateCreated, $"/api/summaries/{s.Id}")));
+        }
+
+        if (links.Count == 0)
+        {
+            return new SummaryStartResult(SummaryStartStatus.Nothing);
+        }
+
+        if (OpenRunCount() >= options.MaxConcurrentAgents)
+        {
+            return new SummaryStartResult(SummaryStartStatus.Failed, Error: "The agent limit is reached. Try again when a run finishes.");
+        }
+
+        if (!TryResolveBuiltIn(out var system, out var choice, out var error, summaryAgent))
+        {
+            _log.Log(LogLevel.Error, "Situation", "summarize", $"The {level} summary cannot start: {error}");
+            return new SummaryStartResult(SummaryStartStatus.Failed, Error: error);
+        }
+
+        var run = new AgentRun
+        {
+            Kind = AgentRunKind.Summary,
+            StartedAt = clock.UtcNow,
+            Payload = new SummaryRunPayload(level, scale, source is null, links.Select(l => l.Id).ToList()).ToJson(),
+        };
+        var prompt = prompts.BuildSummary(run, level, source, links);
+        if (!Launch(run, system!, choice!.Model, choice.ThinkingLevel, options.DataFolder, prompt, null, null))
+        {
+            return new SummaryStartResult(SummaryStartStatus.Failed, run.Id, "The summary agent could not be started. See the service log.");
+        }
+
+        _log.Log(LogLevel.Information, "Situation", "summarize", $"Started a {level} summary of {links.Count} {(source is null ? "log entries" : source + " summaries")}.",
+            relatedIds: new Dictionary<string, string> { ["runId"] = run.Id.ToString() });
+        return new SummaryStartResult(SummaryStartStatus.Started, run.Id, Sources: links.Count);
+    }
+
+    private bool TryResolveBuiltIn(out AgentSystem? system, out BuiltInAgentChoice? choice, out string? error, BuiltInAgentChoice? preferred = null)
+    {
+        choice = preferred ?? options.BuiltInAgents;
         system = null;
         error = null;
         if (choice is null)

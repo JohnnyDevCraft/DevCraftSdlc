@@ -422,13 +422,7 @@ public sealed class V1ProjectImporter(DevCraftDbContext db, string? homeFolder =
         return remote.Contains("://", StringComparison.Ordinal) || remote.StartsWith("git@", StringComparison.Ordinal) ? remote : "https://" + remote;
     }
 
-    private static bool SameRemote(string? a, string b)
-    {
-        static string Key(string? r) => (r ?? "").Trim().ToLowerInvariant()
-            .Replace("https://", "").Replace("http://", "").Replace("git@", "").Replace(':', '/').TrimEnd('/')
-            .Replace(".git", "");
-        return Key(a).Length > 0 && Key(a) == Key(b);
-    }
+    private static bool SameRemote(string? a, string b) => Git.RemoteUrl.SameRepository(a, b);
 
     /// <summary>The Version 1 ID when it is a GUID, otherwise a GUID derived from it, so reruns find the same row.</summary>
     public static Guid StableId(string value) =>

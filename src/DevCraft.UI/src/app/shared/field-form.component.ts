@@ -12,7 +12,7 @@ export interface FieldDef {
   key: string;
   label: string;
   /** 'folder' is a filesystem folder path: a text input plus a native folder chooser in the desktop app. */
-  type: 'text' | 'textarea' | 'markdown' | 'number' | 'checkbox' | 'select' | 'date' | 'url' | 'folder';
+  type: 'text' | 'textarea' | 'markdown' | 'number' | 'checkbox' | 'select' | 'date' | 'datetime' | 'url' | 'folder';
   options?: FieldOption[];
   required?: boolean;
   placeholder?: string;
@@ -72,6 +72,9 @@ export interface FieldDef {
             @case ('date') {
               <input type="date" [name]="f.key" [ngModel]="dateValue(f.key)" (ngModelChange)="setDate(f.key, $event)" />
             }
+            @case ('datetime') {
+              <input type="datetime-local" [name]="f.key" [ngModel]="dateTimeValue(f.key)" (ngModelChange)="setDateTime(f.key, $event)" />
+            }
             @default {
               <input [type]="f.type === 'url' ? 'url' : 'text'" [name]="f.key" [placeholder]="f.placeholder ?? ''" [required]="!!f.required" [(ngModel)]="model()[f.key]" />
             }
@@ -99,6 +102,25 @@ export class FieldFormComponent {
   protected setDate(key: string, value: string): void {
     this.model()[key] = value ? value : null;
   }
+
+  /** The model holds an ISO UTC string; the input shows and edits local time. */
+  protected dateTimeValue(key: string): string {
+    const v = this.model()[key];
+    if (typeof v !== 'string' || !v) return '';
+    const date = new Date(v);
+    return Number.isNaN(date.getTime()) ? '' : toLocalInput(date);
+  }
+
+  protected setDateTime(key: string, value: string): void {
+    const date = value ? new Date(value) : null;
+    this.model()[key] = date && !Number.isNaN(date.getTime()) ? date.toISOString() : null;
+  }
+}
+
+/** A date as the value of a datetime-local input, in local time to the minute. */
+export function toLocalInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /** Options for an enum-like list of strings. */

@@ -1,5 +1,5 @@
-import { Component, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { Component, TemplateRef, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { ApiService, errorMessage } from '../core/api.service';
 import { DialogService } from '../core/dialog.service';
 import { FieldDef, FieldFormComponent } from './field-form.component';
@@ -10,6 +10,8 @@ export interface ColumnDef {
   /** turns the value into display text */
   format?: (row: Record<string, unknown>) => string;
   date?: boolean;
+  /** a short badge shown after the value, or null for none */
+  badge?: (row: Record<string, unknown>) => string | null;
 }
 
 type Row = Record<string, unknown> & { id: string };
@@ -17,7 +19,7 @@ type Row = Record<string, unknown> & { id: string };
 /** A list with create / edit / delete for one of the service's generic CRUD routes. */
 @Component({
   selector: 'dc-crud-page',
-  imports: [FieldFormComponent, DatePipe],
+  imports: [FieldFormComponent, DatePipe, NgTemplateOutlet],
   template: `
     <section class="panel crud">
       <header class="panel-head">
@@ -52,7 +54,7 @@ type Row = Record<string, unknown> & { id: string };
               @for (c of columns(); track c.key) {
                 <th>{{ c.label }}</th>
               }
-              @if (!readOnly()) {
+              @if (!readOnly() || rowActions()) {
                 <th class="right">Actions</th>
               }
             </tr>
@@ -69,12 +71,20 @@ type Row = Record<string, unknown> & { id: string };
                     } @else {
                       {{ row[c.key] }}
                     }
+                    @if (c.badge?.(row); as badge) {
+                      <span class="badge warn" [attr.data-missing]="badge === 'missing' ? '' : null">{{ badge }}</span>
+                    }
                   </td>
                 }
-                @if (!readOnly()) {
+                @if (!readOnly() || rowActions()) {
                   <td class="right nowrap">
-                    <button type="button" class="btn ghost small" (click)="edit(row)">Edit</button>
-                    <button type="button" class="btn danger-ghost small" (click)="remove(row)">Delete</button>
+                    @if (rowActions(); as actions) {
+                      <ng-container *ngTemplateOutlet="actions; context: { $implicit: row }" />
+                    }
+                    @if (!readOnly()) {
+                      <button type="button" class="btn ghost small" (click)="edit(row)">Edit</button>
+                      <button type="button" class="btn danger-ghost small" (click)="remove(row)">Delete</button>
+                    }
                   </td>
                 }
               </tr>
@@ -98,9 +108,14 @@ export class CrudPageComponent {
   readonly endpoint = input.required<string>();
   readonly fields = input.required<FieldDef[]>();
   readonly columns = input.required<ColumnDef[]>();
-  readonly defaults = input<Record<string, unknown>>({});
+  /** the model for New; a function is called each time, for values such as "now" */
+  readonly defaults = input<Record<string, unknown> | (() => Record<string, unknown>)>({});
   readonly readOnly = input(false);
   readonly changed = output<void>();
+  /** extra buttons for each row, before Edit and Delete; the row is the template's implicit context */
+  readonly rowActions = input<TemplateRef<{ $implicit: Row }> | null>(null);
+  /** the service's response to a create */
+  readonly created = output<unknown>();
 
   protected readonly rows = signal<Row[]>([]);
   protected readonly editing = signal<Record<string, unknown> | null>(null);
@@ -127,7 +142,8 @@ export class CrudPageComponent {
   }
 
   protected startNew(): void {
-    this.editing.set(structuredClone(this.defaults()));
+    const defaults = this.defaults();
+    this.editing.set(structuredClone(typeof defaults === 'function' ? defaults() : defaults));
   }
 
   protected edit(row: Row): void {
@@ -148,7 +164,7 @@ export class CrudPageComponent {
       if (id) {
         await this.api.update(this.endpoint(), id, model);
       } else {
-        await this.api.create(this.endpoint(), model);
+        this.created.emit(await this.api.create(this.endpoint(), model));
       }
       this.editing.set(null);
       await this.load();

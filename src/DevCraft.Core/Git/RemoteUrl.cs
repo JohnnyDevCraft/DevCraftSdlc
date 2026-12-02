@@ -1,4 +1,4 @@
-namespace DevCraft.Cli;
+namespace DevCraft.Core.Git;
 
 // Normalizes git remote URLs so the SSH and HTTPS forms of one repository compare equal:
 // user info and scheme removed, host lowercased, trailing "/" and ".git" removed; the path keeps its case.
@@ -32,6 +32,13 @@ public static class RemoteUrl
         return scpLike
             ? Join(Host(value[..colon]), value[(colon + 1)..])
             : TrimSuffixes(value);
+    }
+
+    /// <summary>True when both URLs normalize to the same repository, ignoring case.</summary>
+    public static bool SameRepository(string? a, string? b)
+    {
+        string? left = Normalize(a);
+        return left is not null && string.Equals(left, Normalize(b), StringComparison.OrdinalIgnoreCase);
     }
 
     public static string? RepositoryName(string? url)

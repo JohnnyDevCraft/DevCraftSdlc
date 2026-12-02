@@ -1,7 +1,8 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, computed, signal, viewChild } from '@angular/core';
 import { LIBRARY_KINDS, LibraryKind } from '../../core/models';
 import { ColumnDef, CrudPageComponent } from '../../shared/crud-page.component';
 import { FieldDef } from '../../shared/field-form.component';
+import { LibraryImportModalComponent } from './library-import-modal.component';
 
 const TITLES: Record<LibraryKind, [string, string]> = {
   skills: ['Skills', 'skill'],
@@ -13,13 +14,14 @@ const TITLES: Record<LibraryKind, [string, string]> = {
 
 @Component({
   selector: 'dc-library',
-  imports: [CrudPageComponent],
+  imports: [CrudPageComponent, LibraryImportModalComponent],
   template: `
     <header class="page-head">
       <div>
         <p class="label">Shared knowledge</p>
         <h1>Library</h1>
       </div>
+      <button type="button" class="btn ghost" (click)="importOpen.set(true)">Import from GitHub</button>
     </header>
     <nav class="tabs panel" role="tablist" aria-label="Library">
       @for (k of kinds; track k) {
@@ -36,6 +38,9 @@ const TITLES: Record<LibraryKind, [string, string]> = {
       [columns]="columns"
       [defaults]="{ name: '', content: '' }"
     />
+    @if (importOpen()) {
+      <dc-library-import-modal (closed)="importOpen.set(false)" (imported)="page()?.load()" />
+    }
   `,
 })
 export class LibraryComponent {
@@ -43,6 +48,8 @@ export class LibraryComponent {
   protected readonly titles = TITLES;
   protected readonly kind = signal<LibraryKind>('skills');
   protected readonly endpoint = computed(() => `/api/library/${this.kind()}`);
+  protected readonly importOpen = signal(false);
+  protected readonly page = viewChild(CrudPageComponent);
 
   protected readonly fields: FieldDef[] = [
     { key: 'name', label: 'Name', type: 'text', required: true, wide: true },

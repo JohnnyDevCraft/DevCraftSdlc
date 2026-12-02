@@ -192,4 +192,9 @@ describe('WorkItemDetail', () => {
     expect(element.querySelector('[data-feature-running]')).toBeTruthy();
     expect(element.querySelector('[data-release-copy]')).toBeNull();
   });
+
+  it('shows the AI Assistance button in the header', async () => {
+    const element = await render(item({}));
+    expect(element.querySelector('.page-head [data-ai-assist]')).toBeTruthy();
+  });
 });

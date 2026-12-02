@@ -51,6 +51,52 @@ public static class TerminalCommand
         }
     }
 
+    /// <summary>
+    /// The launch for the selected terminal id (R12). An empty selection is the platform default. A selection that is
+    /// unknown or not installed falls back to the default with a warning to log.
+    /// </summary>
+    public static TerminalLaunch Resolve(TerminalPlatform platform, string scriptFile, string windowsShell, string? selected, TerminalProbe probe)
+    {
+        string? warning = null;
+        if (!string.IsNullOrWhiteSpace(selected))
+        {
+            var entry = TerminalCatalog.Find(platform, selected);
+            if (entry is not null && SafeDetect(entry, probe))
+            {
+                return entry.Launch(scriptFile, windowsShell);
+            }
+
+            warning = entry is null
+                ? $"The default terminal '{selected}' is not known on this platform; using the platform default."
+                : $"The default terminal '{selected}' ({entry.Name}) is not installed; using the platform default.";
+        }
+
+        if (platform == TerminalPlatform.Linux && !LinuxTerminals.Any(t => probe.OnPath(t.Name)))
+        {
+            // None of the classic defaults: any other installed terminal from the catalog.
+            var other = TerminalCatalog.Discover(platform, probe).FirstOrDefault(t => t.Available).Entry;
+            if (other is not null)
+            {
+                return other.Launch(scriptFile, windowsShell) with { Warning = warning };
+            }
+        }
+
+        var (file, arguments) = For(platform, scriptFile, windowsShell, probe.OnPath);
+        return new TerminalLaunch(file, arguments, warning);
+    }
+
+    private static bool SafeDetect(TerminalEntry entry, TerminalProbe probe)
+    {
+        try
+        {
+            return entry.Detect(probe);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     public static bool OnPath(string name) =>
         (Environment.GetEnvironmentVariable("PATH") ?? "")
         .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
@@ -99,12 +145,41 @@ public static class TerminalScripts
         """;
 }
 
-public sealed class ProcessTerminalOpener(OperatorShell shell) : ITerminalOpener
+/// <summary>
+/// Opens scripts in the operator's chosen terminal (<c>Terminal.Default</c>, R12). A missing selection or a failed
+/// launch falls back once to the platform default, with a Warning in the service log. On Linux the display variables
+/// are imported from the systemd user manager when the service lacks them.
+/// </summary>
+public sealed class ProcessTerminalOpener(OperatorShell shell, Func<string?>? selected = null, Logging.IServiceActivityLog? log = null) : ITerminalOpener
 {
+    private readonly Logging.IServiceActivityLog _log = log ?? Logging.NullServiceActivityLog.Instance;
+
     public void Open(string scriptFile, string workingDirectory)
     {
         var platform = TerminalCommand.Current;
-        var (file, arguments) = TerminalCommand.For(platform, scriptFile, shell.Executable, TerminalCommand.OnPath);
+        var probe = TerminalProbe.System();
+        var choice = selected?.Invoke();
+        var launch = TerminalCommand.Resolve(platform, scriptFile, shell.Executable, choice, probe);
+        if (launch.Warning is not null)
+        {
+            Logging.ServiceActivityLogExtensions.Log(_log, Microsoft.Extensions.Logging.LogLevel.Warning, "Terminal", "resolve", launch.Warning);
+        }
+
+        try
+        {
+            Start(platform, launch, workingDirectory);
+        }
+        catch (Exception exception) when (!string.IsNullOrWhiteSpace(choice) && launch.Warning is null)
+        {
+            Logging.ServiceActivityLogExtensions.Log(_log, Microsoft.Extensions.Logging.LogLevel.Warning, "Terminal", "launch",
+                $"The default terminal '{choice}' failed to open ({exception.Message}); trying the platform default.", exception);
+            Start(platform, TerminalCommand.Resolve(platform, scriptFile, shell.Executable, null, probe), workingDirectory);
+        }
+    }
+
+    private static void Start(TerminalPlatform platform, TerminalLaunch launch, string workingDirectory)
+    {
+        var (file, arguments) = (launch.File, launch.Arguments);
         var info = new ProcessStartInfo(file)
         {
             WorkingDirectory = workingDirectory,
@@ -124,10 +199,39 @@ public sealed class ProcessTerminalOpener(OperatorShell shell) : ITerminalOpener
             }
         }
 
+        if (platform == TerminalPlatform.Linux)
+        {
+            var (variables, error) = LinuxDisplay.Resolve(Environment.GetEnvironmentVariable, SystemdEnvironment);
+            if (error is not null)
+            {
+                throw new InvalidOperationException(error);
+            }
+
+            foreach (var (key, value) in variables)
+            {
+                info.Environment[key] = value;
+            }
+        }
+
         using var process = Process.Start(info) ?? throw new InvalidOperationException($"Could not start {file}.");
         if (platform != TerminalPlatform.Windows && process.WaitForExit(TimeSpan.FromSeconds(10)) && process.ExitCode != 0)
         {
             throw new InvalidOperationException($"{file} could not open a console window (exit {process.ExitCode}).");
         }
+    }
+
+    private static string? SystemdEnvironment()
+    {
+        var info = new ProcessStartInfo("systemctl") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        info.ArgumentList.Add("--user");
+        info.ArgumentList.Add("show-environment");
+        using var process = Process.Start(info);
+        if (process is null)
+        {
+            return null;
+        }
+
+        var output = process.StandardOutput.ReadToEnd();
+        return process.WaitForExit(TimeSpan.FromSeconds(5)) && process.ExitCode == 0 ? output : null;
     }
 }

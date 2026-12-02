@@ -62,5 +62,10 @@ export const routes: Routes = [
     title: 'Settings · DevCraft',
     loadComponent: () => import('./features/settings/settings.component').then((m) => m.SettingsComponent),
   },
+  {
+    path: 'settings/agent-instructions',
+    title: 'Desktop Agent Instructions · DevCraft',
+    loadComponent: () => import('./features/settings/agent-instructions.component').then((m) => m.AgentInstructionsComponent),
+  },
   { path: '**', redirectTo: 'board' },
 ];

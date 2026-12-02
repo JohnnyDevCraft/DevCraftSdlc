@@ -102,6 +102,9 @@ public class Repo
     public Guid? RepoGroupId { get; set; }
     public RepoGroup? RepoGroup { get; set; }
     public string FolderName { get; set; } = "";
+
+    /// <summary>The folder was gone at the last Repo Group rescan; the record is kept for clone-on-demand (CL-014).</summary>
+    public bool Missing { get; set; }
 }
 
 public class Feature
@@ -196,6 +199,11 @@ public class LogSummary
     public SummaryType SummaryType { get; set; }
     public Guid? SummaryId { get; set; }
     public LogSummary? Summary { get; set; }
+
+    /// <summary>Earliest and latest date of the records this summary covers (R5.5).</summary>
+    public DateTime? CoveredFrom { get; set; }
+
+    public DateTime? CoveredTo { get; set; }
 }
 
 public abstract class LibraryItem
@@ -203,6 +211,15 @@ public abstract class LibraryItem
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string Content { get; set; } = "";
+
+    /// <summary>Catalog slug, set by a library import (CL-006).</summary>
+    public string? Slug { get; set; }
+
+    /// <summary><c>bundled</c> or the normalized repository URL the item was imported from; null when entered by hand.</summary>
+    public string? Source { get; set; }
+
+    /// <summary>SHA-256 of <see cref="Content"/> at its last import; a different current hash means a local edit.</summary>
+    public string? ImportedHash { get; set; }
 }
 
 public class Skill : LibraryItem;
@@ -261,6 +278,9 @@ public class AgentSystem
     public string ThinkingLevelArg { get; set; } = "";
     public string? Version { get; set; }
     public bool Active { get; set; } = true;
+
+    /// <summary>Absolute path found by the scan (<c>command -v</c>); launches prefer it over the bare executable (R10).</summary>
+    public string? ResolvedPath { get; set; }
 
     public List<AgentSystemModel> Models { get; set; } = [];
     public List<AgentThinkingLevel> ThinkingLevels { get; set; } = [];
@@ -388,6 +408,9 @@ public class AgentRun
 
     /// <summary>The working directory the run used.</summary>
     public string? WorkingDirectory { get; set; }
+
+    /// <summary>Kind-specific JSON captured at start; a Summary run stores its level and source ids (ANALYSIS-004).</summary>
+    public string? Payload { get; set; }
 }
 
 /// <summary>
@@ -431,4 +454,7 @@ public class SchemaInfo
     public int Id { get; set; }
     public int Version { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Product version and bundled-catalog hash of the last automatic library import (CL-007).</summary>
+    public string? LibraryMarker { get; set; }
 }

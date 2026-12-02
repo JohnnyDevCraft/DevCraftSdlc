@@ -1,25 +1,30 @@
 using System.Text.Json;
 using DevCraft.Core.Data;
-using DevCraft.Core.Domain;
-using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Core.Library;
 
-public sealed record LibraryKindResult(string Kind, int Added, int Skipped);
+public sealed record LibraryKindResult(string Kind, int Added, int Skipped, int Updated = 0, int Unchanged = 0, int LocallyModified = 0, int Failed = 0);
 
 public sealed class LibraryImportResult
 {
     public string ProfileFolder { get; init; } = "";
     public int Added => Kinds.Sum(k => k.Added);
+
+    /// <summary>Unchanged plus locally modified items: everything that was not added, updated or failed.</summary>
     public int Skipped => Kinds.Sum(k => k.Skipped);
+
+    public int Updated => Kinds.Sum(k => k.Updated);
+    public int Unchanged => Kinds.Sum(k => k.Unchanged);
+    public int LocallyModified => Kinds.Sum(k => k.LocallyModified);
+    public int Failed => Kinds.Sum(k => k.Failed);
     public List<LibraryKindResult> Kinds { get; } = [];
     public List<string> Errors { get; } = [];
 }
 
 /// <summary>
-/// Imports the DevCraft 1.x library (skills, standards, architectures, project types) from a profile folder's
-/// <c>configure.json</c> into the database (UI-18). Items that already exist by name are kept as they are, so operator
-/// edits in Version 2 are never overwritten and the import can run again.
+/// Imports the DevCraft 1.x profile library (<c>configure.json</c>) into the database with source <c>bundled</c>
+/// (UI-18, TASK-023), using the shared <see cref="LibraryCatalogImporter"/> rules: items edited in DevCraft are never
+/// overwritten and the import can run again.
 /// </summary>
 public sealed class V1LibraryImporter(DevCraftDbContext db)
 {
@@ -31,17 +36,16 @@ public sealed class V1LibraryImporter(DevCraftDbContext db)
     public LibraryImportResult Import(string profileFolder)
     {
         var result = new LibraryImportResult { ProfileFolder = profileFolder };
-        var catalogPath = Path.Combine(profileFolder, "configure.json");
-        if (!File.Exists(catalogPath))
+        if (!File.Exists(Path.Combine(profileFolder, "configure.json")))
         {
             result.Errors.Add($"No DevCraft 1.x catalog (configure.json) in {profileFolder}.");
             return result;
         }
 
-        JsonElement catalog;
+        LibraryImportReport report;
         try
         {
-            catalog = JsonDocument.Parse(File.ReadAllText(catalogPath)).RootElement;
+            report = new LibraryCatalogImporter(db).Import(profileFolder, BundledLibraryImport.Source);
         }
         catch (JsonException exception)
         {
@@ -49,70 +53,22 @@ public sealed class V1LibraryImporter(DevCraftDbContext db)
             return result;
         }
 
-        Import(catalog, "Skills", "skills", db.Skills, profileFolder, result);
-        Import(catalog, "Standards", "standards", db.Standards, profileFolder, result);
-        Import(catalog, "Architectures", "architectures", db.Architectures, profileFolder, result);
-        Import(catalog, "ProjectTypes", "templates", db.ProjectTemplates, profileFolder, result);
-        db.SaveChanges();
+        return From(report, profileFolder, result);
+    }
+
+    public static LibraryImportResult From(LibraryImportReport report, string folder, LibraryImportResult? into = null)
+    {
+        var result = into ?? new LibraryImportResult { ProfileFolder = folder };
+        foreach (var k in report.Kinds)
+        {
+            result.Kinds.Add(new LibraryKindResult(k.Kind, k.Added, k.Unchanged + k.LocallyModified, k.Updated, k.Unchanged, k.LocallyModified, k.Failed));
+        }
+
+        foreach (var item in report.Items.Where(i => i.Outcome == LibraryImportOutcome.Failed))
+        {
+            result.Errors.Add($"{item.Name}: {item.Reason}");
+        }
+
         return result;
-    }
-
-    private static void Import<T>(JsonElement catalog, string key, string kind, DbSet<T> set, string profileFolder, LibraryImportResult result)
-        where T : LibraryItem, new()
-    {
-        int added = 0, skipped = 0;
-        foreach (var entry in Entries(catalog, key))
-        {
-            var name = Text(entry, "Name");
-            var relative = Text(entry, "Path");
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                continue;
-            }
-
-            if (set.Any(item => item.Name == name) || set.Local.Any(item => item.Name == name))
-            {
-                skipped++;
-                continue;
-            }
-
-            var path = string.IsNullOrWhiteSpace(relative) ? "" : Path.Combine(profileFolder, relative);
-            if (!File.Exists(path))
-            {
-                result.Errors.Add($"{name}: file {relative} not found.");
-                continue;
-            }
-
-            set.Add(new T { Name = name, Content = File.ReadAllText(path) });
-            added++;
-        }
-
-        result.Kinds.Add(new LibraryKindResult(kind, added, skipped));
-    }
-
-    private static IEnumerable<JsonElement> Entries(JsonElement catalog, string key)
-    {
-        foreach (var property in catalog.EnumerateObject())
-        {
-            if (property.Name.Equals(key, StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind == JsonValueKind.Array)
-            {
-                return property.Value.EnumerateArray().ToList();
-            }
-        }
-
-        return [];
-    }
-
-    private static string? Text(JsonElement entry, string key)
-    {
-        foreach (var property in entry.EnumerateObject())
-        {
-            if (property.Name.Equals(key, StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind == JsonValueKind.String)
-            {
-                return property.Value.GetString();
-            }
-        }
-
-        return null;
     }
 }

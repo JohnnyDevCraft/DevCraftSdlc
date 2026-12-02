@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { Subject } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { SettingsComponent } from './settings.component';
 import { ApiService } from '../../core/api.service';
 import { ConnectionService } from '../../core/connection.service';
@@ -75,6 +76,19 @@ async function render() {
     deleteTrelloWatcher: vi.fn().mockResolvedValue(null),
     trelloConnection: vi.fn().mockResolvedValue({ hasApiKey: true, connected: true, username: 'john', error: null }),
     saveSettings: vi.fn().mockResolvedValue({ ok: true, restartRequired: true }),
+    terminals: vi.fn().mockResolvedValue({
+      platform: 'Linux',
+      default: 'konsole',
+      selected: '',
+      terminals: [
+        { id: 'gnome-terminal', name: 'GNOME Terminal', available: false },
+        { id: 'konsole', name: 'Konsole', available: true },
+        { id: 'kitty', name: 'kitty', available: true },
+      ],
+    }),
+    scanAgentSystems: vi.fn().mockResolvedValue({ found: ['Claude Code'], missing: ['Codex'] }),
+    serviceLogDates: vi.fn().mockResolvedValue([]),
+    serviceLog: vi.fn().mockResolvedValue({ total: 0, page: 1, pageSize: 50, items: [] }),
     importLibraryV1: vi.fn().mockResolvedValue({
       profileFolder: '/Users/someone/.DevCraft',
       added: 5,
@@ -100,6 +114,7 @@ async function render() {
   await TestBed.configureTestingModule({
     imports: [SettingsComponent],
     providers: [
+      provideRouter([]),
       { provide: ApiService, useValue: api },
       { provide: DialogService, useValue: dialogs },
       { provide: EventsService, useValue: { restart: vi.fn(), messages: events.asObservable() } },
@@ -300,5 +315,76 @@ describe('Settings', () => {
     await settle(fixture);
     expect(api.saveSettings).toHaveBeenCalledTimes(1);
     expect(api.saveSettings.mock.calls[0][0]).not.toHaveProperty('trelloWatchers');
+  });
+
+  it('opens the service log modal', async () => {
+    const { fixture, element } = await render();
+    expect(element.querySelector('dc-service-log-modal')).toBeNull();
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Service log')!
+      .click();
+    await settle(fixture);
+    expect(element.querySelector('dc-service-log-modal')).toBeTruthy();
+  });
+
+  it('rescan agents calls the API and reloads systems', async () => {
+    const { fixture, element, api } = await render();
+    const before = api.agentSystems.mock.calls.length;
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Rescan agents')!
+      .click();
+    await settle(fixture);
+    expect(api.scanAgentSystems).toHaveBeenCalledTimes(1);
+    expect(api.agentSystems.mock.calls.length).toBeGreaterThan(before);
+    expect(element.textContent).toContain('Found: Claude Code');
+  });
+
+  it('shows situation scale as a sprint/weeks select', async () => {
+    const { element } = await render();
+    expect(optionValues(element, 'select[name="scale"]')).toEqual(['sprint', 'weeks']);
+    expect((element.querySelector('select[name="scale"]') as HTMLSelectElement).value).toBe('weeks');
+  });
+
+  it('saves and clears the summary agent', async () => {
+    const { fixture, element, api } = await render();
+    const system = element.querySelector('select[name="saSystem"]') as HTMLSelectElement;
+    system.value = 'Codex';
+    system.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    expect(optionValues(element, 'select[name="saModel"]')).toContain('gpt-5');
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
+    await settle(fixture);
+    expect(api.saveSettings.mock.calls[0][0].situation.summaryAgent).toEqual({ system: 'Codex', model: 'gpt-5', thinkingLevel: '' });
+
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Use built-in agent default')!.click();
+    await settle(fixture);
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
+    await settle(fixture);
+    expect(api.saveSettings.mock.calls[1][0].situation.summaryAgent).toEqual({ system: '', model: '', thinkingLevel: '' });
+  });
+
+  it('lists available terminals in the default terminal select and saves the choice', async () => {
+    const { fixture, element, api } = await render();
+    expect(optionValues(element, 'select[name="terminal"]')).toEqual(['', 'konsole', 'kitty']);
+    const select = element.querySelector('select[name="terminal"]') as HTMLSelectElement;
+    expect(select.options[0].textContent).toContain('(platform default');
+    select.value = 'kitty';
+    select.dispatchEvent(new Event('change'));
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
+    await settle(fixture);
+    expect(api.saveSettings.mock.calls[0][0].terminal).toEqual({ default: 'kitty' });
+  });
+
+  it('rescan reloads the terminal list', async () => {
+    const { fixture, element, api } = await render();
+    const before = api.terminals.mock.calls.length;
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Rescan terminals')!.click();
+    await settle(fixture);
+    expect(api.terminals.mock.calls.length).toBe(before + 1);
+  });
+
+  it('links to the Desktop Agent Instructions page', async () => {
+    const { element } = await render();
+    expect(element.querySelector('a[data-agent-instructions]')?.getAttribute('href')).toBe('/settings/agent-instructions');
   });
 });

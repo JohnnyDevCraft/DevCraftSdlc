@@ -53,4 +53,18 @@ describe('WorkItems', () => {
     expect(api.workItems).toHaveBeenCalledTimes(2);
     expect(element.querySelector('[data-running]')).toBeNull();
   });
+
+  it('shows the AI Assistance button on each row', async () => {
+    const api = { workItems: vi.fn().mockResolvedValue([summary()]) };
+    await TestBed.configureTestingModule({
+      imports: [WorkItemsComponent],
+      providers: [provideRouter([]), { provide: ApiService, useValue: api }, { provide: EventsService, useValue: { messages: new Subject<ServiceEvent>() } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(WorkItemsComponent);
+    await new Promise((r) => setTimeout(r));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr [data-ai-assist]').length).toBe(1);
+  });
 });

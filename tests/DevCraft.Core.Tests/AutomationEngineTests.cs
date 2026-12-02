@@ -36,12 +36,13 @@ public class AutomationEngineTests
         public FakeAgentLauncher Launcher { get; } = new();
         public FakeGitInspector Git { get; } = new();
         public FakeShellRunner Shell { get; } = new();
+        public RecordingServiceLog Log { get; } = new();
         public AgentSystem System { get; }
         public AgentSystemModel Model { get; }
         public RepoGroup Group { get; }
 
         public AutomationEngine Engine() =>
-            new(Context, Options, Clock, Launcher, Git, new PullRequestService(Shell), new AgentPromptBuilder(Options));
+            new(Context, Options, Clock, Launcher, Git, new PullRequestService(Shell), new AgentPromptBuilder(Options), Log);
 
         public Agent AddAgent(FeatureStatus status, bool gated = false, Project? project = null)
         {
@@ -487,6 +488,50 @@ public class AutomationEngineTests
         Assert.Contains("gh pr edit", h.Shell.Calls.Single().Command);
         Assert.Equal(FeatureStatus.Approval, h.Context.Features.Single().Status);
     }
+
+    [Fact]
+    public async Task WorkInit_AgentExitsWithoutReporting_LastErrorHasExitCodeAndTail()
+    {
+        using var h = new Harness();
+        h.Options.BuiltInAgents = new BuiltInAgentChoice("Claude Code", "opus", null);
+        var item = new WorkItemWorkflow(h.Context, h.Clock).Create(new WorkItem { Name = "New", AutomationLevel = AutomationLevel.Full });
+        var project = new Project { Name = "Api", RemoteRepoUrl = "https://example.test/api" };
+        h.Context.Projects.Add(project);
+        h.Context.SaveChanges();
+        new WorkItemProjectWorkflow(h.Context, h.Clock).Add(item.Id, project.Id, writes: true);
+        Assert.True(new WorkItemWorkflow(h.Context, h.Clock).MarkReady(item.Id).Ok);
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+        var launch = Assert.Single(h.Launcher.Launches);
+        File.WriteAllLines(launch.LogFile, ["$ claude -p", "DEVCRAFT_PATH=/usr/bin:/bin", "zsh:1: command not found: claude", "[exit 127]"]);
+
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync();
+
+        var error = h.Context.WorkItems.Single(w => w.Id == item.Id).LastError!;
+        Assert.StartsWith("WorkInit failed (exit 127):", error);
+        Assert.Contains("command not found: claude", error);
+        Assert.DoesNotContain("DEVCRAFT_PATH", error);
+        Assert.Contains(h.Log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Message.Contains("exit 127"));
+    }
+
+    [Fact]
+    public async Task Tick_BuiltInAgentUnresolved_LogsErrorAndRequestsRescan()
+    {
+        using var h = new Harness();
+        h.Options.BuiltInAgents = new BuiltInAgentChoice("Missing Agent", "opus", null);
+        var item = new WorkItemWorkflow(h.Context, h.Clock).Create(new WorkItem { Name = "New", AutomationLevel = AutomationLevel.Full });
+        var project = new Project { Name = "Api", RemoteRepoUrl = "https://example.test/api" };
+        h.Context.Projects.Add(project);
+        h.Context.SaveChanges();
+        new WorkItemProjectWorkflow(h.Context, h.Clock).Add(item.Id, project.Id, writes: true);
+        Assert.True(new WorkItemWorkflow(h.Context, h.Clock).MarkReady(item.Id).Ok);
+
+        var report = await h.Engine().TickAsync();
+
+        Assert.True(report.RescanAgents);
+        Assert.Contains(h.Log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Message.Contains("Missing Agent"));
+    }
 }
 
 public class WorkingCopyAllocatorTests
@@ -685,6 +730,42 @@ public class AgentCommandBuilderTests
         var command = AgentCommandBuilder.Build(system, "opus", "low", @"C:\d\p.md", new FakeShellRunner(), windows: true);
 
         Assert.Equal(@"Get-Content -Raw -LiteralPath 'C:\d\p.md' | claude -p --model 'opus' --effort 'low'", command);
+    }
+
+    [Fact]
+    public void Build_UsesResolvedPathWhenPresent()
+    {
+        using var directory = new TestDirectory();
+        var path = directory.File("claude");
+        File.WriteAllText(path, "");
+        var system = new AgentSystem { Executable = "claude", ResolvedPath = path, Arguments = "-p", ModelArg = "--model" };
+
+        var command = AgentCommandBuilder.Build(system, "opus", null, "/tmp/p.md", new FakeShellRunner(), windows: false);
+
+        Assert.Equal($"'{path}' -p --model 'opus' < '/tmp/p.md'", command);
+    }
+
+    [Fact]
+    public void Build_ResolvedPathGone_UsesExecutable()
+    {
+        var system = new AgentSystem { Executable = "claude", ResolvedPath = "/nonexistent/claude", Arguments = "-p" };
+
+        var command = AgentCommandBuilder.Build(system, null, null, "/tmp/p.md", new FakeShellRunner(), windows: false);
+
+        Assert.Equal("claude -p < '/tmp/p.md'", command);
+    }
+
+    [Fact]
+    public void Build_WindowsResolvedPath_UsesCallOperator()
+    {
+        using var directory = new TestDirectory();
+        var path = directory.File("claude.exe");
+        File.WriteAllText(path, "");
+        var system = new AgentSystem { Executable = "claude", ResolvedPath = path, Arguments = "-p" };
+
+        var command = AgentCommandBuilder.Build(system, null, null, @"C:\d\p.md", new FakeShellRunner(), windows: true);
+
+        Assert.Equal($"Get-Content -Raw -LiteralPath 'C:\\d\\p.md' | & '{path}' -p", command);
     }
 }
 
