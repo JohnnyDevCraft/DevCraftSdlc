@@ -73,11 +73,19 @@ public sealed class WorkingCopyRelease(DevCraftDbContext db, IGitInspector git, 
             return Failed("push", pushed);
         }
 
-        if (!git.Checkout(path!, target))
+        var reset = git.ResetToBase(path!, target);
+        if (!reset.Succeeded)
         {
-            return WorkflowResult.Fail($"git checkout {target} failed in {path}; the copy is still assigned.");
+            // The work is safe on the remote, so the Feature is released; the copy stays quarantined until it is fixed.
+            var reason = RepoAvailability.RecoveryFor(reset, target, path!);
+            RepoCleanup.MarkFailed(feature.Repo!, reason, clock.UtcNow);
+            var warning = $"{feature.Branch} was pushed and the Feature released, but the copy could not return to {target}: {reason} " +
+                          "It is held back from new work until Retry cleanup succeeds.";
+            Release(feature, warning);
+            return new WorkflowResult(true, null, warning);
         }
 
+        RepoCleanup.Clear(feature.Repo!);
         Release(feature, $"Working copy made safe (committed, pushed {feature.Branch}, switched to {target}) and released by the operator.");
         return WorkflowResult.Success;
 

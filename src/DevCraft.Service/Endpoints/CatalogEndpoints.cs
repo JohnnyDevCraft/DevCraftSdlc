@@ -1,3 +1,4 @@
+using DevCraft.Core;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
@@ -30,6 +31,9 @@ public static class CatalogEndpoints
 
     public sealed record ValueRequest(string? Name, string? Value);
 
+    /// <summary>Reset Repository. <paramref name="ExpectedFeatureIds"/> are the holders the operator saw in the preview.</summary>
+    public sealed record ResetRequest(bool Confirmed, Guid[]? ExpectedFeatureIds = null);
+
     public static void Map(WebApplication app)
     {
         MapProjects(app);
@@ -55,6 +59,14 @@ public static class CatalogEndpoints
 
             return Results.Ok(await ScanRepoGroupAsync(db, id, services));
         });
+        // The group's copies with live Git state and holders (Req 21-22). Read-only, outside the gate; never clones.
+        app.MapGet("/api/repo-groups/{id:guid}/details", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, IGitInspector git, AutomationOptions options) =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var details = new RepoGroupDetails(db, git, options.BaseBranch).Build(id);
+            return details is null ? ApiResults.NotFound(nameof(RepoGroup)) : Results.Ok(details);
+        });
+        MapRepoReset(app);
         MapCrud<Repo>(app, "/api/repos", db => db.Repos, (target, source) =>
         {
             target.ProjectId = source.ProjectId;
@@ -172,6 +184,72 @@ public static class CatalogEndpoints
         MapSituation(app);
         MapAgentSystems(app);
         MapAgents(app);
+    }
+
+    /// <summary>
+    /// Reset Repository and Retry cleanup for one working copy (Spec D, Req 15-20). The preview only reads; the two commands
+    /// run entirely inside the tick gate so the allocator never sees a copy mid-reset.
+    /// </summary>
+    private static void MapRepoReset(WebApplication app)
+    {
+        app.MapGet("/api/repos/{id:guid}/reset-preview", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, IGitInspector git, AutomationOptions options) =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var preview = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { }).Preview(id);
+            return preview is null ? ApiResults.NotFound(nameof(Repo)) : Results.Ok(preview);
+        });
+        app.MapPost("/api/repos/{id:guid}/reset", async (Guid id, ResetRequest? body, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        {
+            var outcome = await coordinator.WithEngineAsync((engine, db) =>
+            {
+                if (!db.Repos.Any(r => r.Id == id))
+                {
+                    return null;
+                }
+
+                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, featureId => engine.StopRuns(featureId, null));
+                var result = reset.Reset(id, body?.Confirmed == true, body?.ExpectedFeatureIds);
+                engine.LogCleanupChanges(reset.Report);
+                return new RepoCommandOutcome(result, reset.Changed);
+            }, CancellationToken.None);
+            return RepoChanged(id, outcome, coordinator, events);
+        });
+        app.MapPost("/api/repos/{id:guid}/cleanup/retry", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        {
+            var outcome = await coordinator.WithEngineAsync((engine, db) =>
+            {
+                if (!db.Repos.Any(r => r.Id == id))
+                {
+                    return null;
+                }
+
+                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { });
+                var result = reset.Retry(id);
+                engine.LogCleanupChanges(reset.Report);
+                return new RepoCommandOutcome(result, reset.Changed);
+            }, CancellationToken.None);
+            return RepoChanged(id, outcome, coordinator, events);
+        });
+    }
+
+    private sealed record RepoCommandOutcome(DevCraft.Core.Workflow.WorkflowResult Result, bool Changed);
+
+    private static IResult RepoChanged(Guid id, RepoCommandOutcome? outcome, TickCoordinator coordinator, EventHub events)
+    {
+        if (outcome is null)
+        {
+            return ApiResults.NotFound(nameof(Repo));
+        }
+
+        if (outcome.Changed)
+        {
+            // Refusals and confirmation requests change nothing; a failed reset still can (Features blocked, copy quarantined).
+            events.Publish("repo", id);
+            events.Publish("feature");
+            coordinator.Trigger();
+        }
+
+        return ApiResults.From(outcome.Result);
     }
 
     private static void MapProjects(WebApplication app)

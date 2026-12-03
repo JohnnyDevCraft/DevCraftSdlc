@@ -10,6 +10,12 @@ public sealed class TickReport
     public List<string> DirtyCopies { get; } = [];
     public List<string> OffBaseBranch { get; } = [];
     public List<string> ResetCopies { get; } = [];
+
+    /// <summary>Copies that could not be recycled; they stay quarantined. Not errors: they do not raise the log level (D8).</summary>
+    public List<CleanupFailure> CleanupFailures { get; } = [];
+
+    /// <summary>Copies that were Failed and are now verified back on their base branch.</summary>
+    public List<string> RecoveredCopies { get; } = [];
     public List<Guid> WaitingForRepoGroup { get; } = [];
     public List<Guid> NoAgent { get; } = [];
     public List<Guid> WaitingForSlot { get; } = [];
@@ -38,6 +44,11 @@ public sealed class TickReport
             parts.Add($"waiting for a slot {WaitingForSlot.Count}");
         }
 
+        if (CleanupFailures.Count > 0)
+        {
+            parts.Add($"copies failing cleanup {CleanupFailures.Count}");
+        }
+
         var text = "Automation pass: " + string.Join(", ", parts) + ".";
         return Errors.Count == 0 ? text : text + " Errors: " + string.Join(" | ", Errors);
     }
@@ -51,6 +62,15 @@ public enum CopyBlockReason
     NoCopyInGroup,
     CloneFailed,
     PathNotRooted,
+
+    /// <summary>The copy's folder is not there; the allocator clones it, a read-only view only reports it.</summary>
+    Missing,
+
+    /// <summary>The copy's last Feature completed and the copy has not been verified back on its base branch yet.</summary>
+    CleanupPending,
+
+    /// <summary>Recycling the copy failed; the stored error says how to fix it.</summary>
+    CleanupFailed,
 }
 
 /// <summary>One reason a Repo Group could not give a Work Item a copy of one Project (AFC-5, AFC-6).</summary>

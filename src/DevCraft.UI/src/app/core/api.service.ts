@@ -22,6 +22,9 @@ import {
   LibraryRepoImportReport,
   ProjectImportResult,
   ProjectLinks,
+  FeatureMoveTarget,
+  RepoGroupDetails,
+  RepoResetPreview,
   RepoScanReport,
   SummarizeResult,
   SummaryType,
@@ -213,6 +216,11 @@ export class ApiService {
     return this.post(`/api/features/${id}/complete`, { confirmed });
   }
 
+  /** Moves an Implementation Feature to Approval or Complete by hand; unconfirmed it answers 409 with a warning. */
+  moveFeature(id: string, target: FeatureMoveTarget, confirmed: boolean): Promise<unknown> {
+    return this.post(`/api/features/${id}/move`, { target, confirmed });
+  }
+
   cancelFeature(id: string): Promise<unknown> {
     return this.post(`/api/features/${id}/cancel`);
   }
@@ -358,6 +366,27 @@ export class ApiService {
   /** Scans a Repo Group folder again: adds new working copies and marks missing ones (R7). */
   rescanRepoGroup(id: string): Promise<RepoScanReport> {
     return this.post(`/api/repo-groups/${id}/rescan`);
+  }
+
+  /** The group's copies with live Git state and holders (WI-6 Req 21). Read-only. */
+  repoGroupDetails(id: string): Promise<RepoGroupDetails> {
+    return this.get(`/api/repo-groups/${id}/details`);
+  }
+
+  /** What Reset Repository would do to one copy; changes nothing. */
+  repoResetPreview(id: string): Promise<RepoResetPreview> {
+    return this.get(`/api/repos/${id}/reset-preview`);
+  }
+
+  /** Reset Repository. Unconfirmed, the service answers 409 with a warning describing the effects. */
+  resetRepo(id: string, confirmed: boolean, expectedFeatureIds?: string[]): Promise<{ ok: boolean }> {
+    // The holders the operator saw; the service asks again (409 warning) when they changed since the preview.
+    return this.post(`/api/repos/${id}/reset`, expectedFeatureIds ? { confirmed, expectedFeatureIds } : { confirmed });
+  }
+
+  /** Runs the verified reset again for a copy whose cleanup failed. */
+  retryRepoCleanup(id: string): Promise<{ ok: boolean }> {
+    return this.post(`/api/repos/${id}/cleanup/retry`);
   }
 
   /** The Desktop Agent Instructions text, from the shared preamble (R2). */

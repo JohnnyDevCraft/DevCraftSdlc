@@ -35,7 +35,31 @@ public class RepoAvailabilityTests
         public Project Web { get; }
         public Project Other { get; }
 
-        public RepoAvailability Availability(string baseBranch = "") => new(Db, Git, baseBranch);
+        public FakeClock Clock { get; } = new();
+
+        public RepoAvailability Availability(string baseBranch = "") => new(Db, Git, baseBranch, Clock);
+
+        public Feature AddFeature(Project project, RepoGroup? group, FeatureStatus status, int number, string? branch = null, WorkItem? workItem = null)
+        {
+            workItem ??= new WorkItem { Name = "Item " + number, Number = number, Status = WorkItemStatus.InProgress };
+            var feature = new Feature
+            {
+                Name = "Feature " + number, Project = project, WorkItem = workItem, Status = status, Branch = branch,
+                Repo = group is null ? null : RepoOf(group, project),
+            };
+            Db.Features.Add(feature);
+            Db.SaveChanges();
+            return feature;
+        }
+
+        public void Mark(Repo repo, RepoCleanupStatus status, Guid? featureId = null, string? error = null)
+        {
+            repo.CleanupStatus = status;
+            repo.CleanupFeatureId = featureId;
+            repo.CleanupError = error;
+            repo.CleanupAt = Clock.UtcNow;
+            Db.SaveChanges();
+        }
 
         public Repo RepoOf(RepoGroup group, Project project) => Db.Repos.Single(r => r.RepoGroupId == group.Id && r.ProjectId == project.Id);
 
@@ -283,5 +307,368 @@ public class RepoAvailabilityTests
         Assert.NotNull(w.Availability().FindGroup([w.Api.Id], [], report, Waiting));
 
         Assert.False(report.WaitReasons.ContainsKey(Waiting));
+    }
+
+    [Fact]
+    public void FindGroup_CleanupFailed_RefusesCopyWithStoredError()
+    {
+        using var w = new World();
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        repo.CleanupStatus = RepoCleanupStatus.Failed;
+        repo.CleanupError = "git pull --ff-only failed: could not read from remote";
+        w.Db.SaveChanges();
+        var calls = new CountingGit(w.Git);
+        var report = new TickReport();
+
+        var found = new RepoAvailability(w.Db, calls, "").FindGroup([w.Api.Id], [], report, Waiting);
+
+        Assert.Equal(w.GroupB.Id, found!.Group.Id);
+        Assert.DoesNotContain(Path.Combine("/a", "api"), calls.Paths);
+        Assert.False(report.WaitReasons.ContainsKey(Waiting));
+    }
+
+    [Fact]
+    public void FindGroup_CleanupFailed_ReasonCarriesStoredError()
+    {
+        using var w = new World();
+        foreach (var group in new[] { w.GroupA, w.GroupB })
+        {
+            var repo = w.RepoOf(group, w.Api);
+            repo.CleanupStatus = RepoCleanupStatus.Failed;
+            repo.CleanupError = "could not read from remote";
+        }
+
+        w.Db.SaveChanges();
+        var report = new TickReport();
+
+        Assert.Null(w.Availability().FindGroup([w.Api.Id], [], report, Waiting));
+
+        var reason = Reasons(report).Single(r => r.GroupName == "A");
+        Assert.Equal(CopyBlockReason.CleanupFailed, reason.Reason);
+        Assert.Contains("could not read from remote", reason.Message);
+        Assert.Contains(Path.Combine("/a", "api"), reason.Message);
+    }
+
+    [Fact]
+    public void FindGroup_CleanupPending_RefusesCopy()
+    {
+        using var w = new World();
+        foreach (var group in new[] { w.GroupA, w.GroupB })
+        {
+            w.RepoOf(group, w.Api).CleanupStatus = RepoCleanupStatus.Pending;
+        }
+
+        w.Db.SaveChanges();
+        var report = new TickReport();
+
+        Assert.Null(w.Availability().FindGroup([w.Api.Id], [], report, Waiting));
+
+        Assert.All(Reasons(report), r => Assert.Equal(CopyBlockReason.CleanupPending, r.Reason));
+    }
+
+    [Fact]
+    public void FindGroup_CleanupFailed_StillRefusedAfterRestart()
+    {
+        using var w = new World();
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        repo.CleanupStatus = RepoCleanupStatus.Failed;
+        repo.CleanupError = "diverged";
+        w.Db.SaveChanges();
+
+        using var restarted = w.Dir.CreateContext();
+        var found = new RepoAvailability(restarted, w.Git, "").FindGroup([w.Api.Id], [], new TickReport());
+
+        Assert.Equal(w.GroupB.Id, found!.Group.Id);
+    }
+
+    /// <summary>Records which paths git was asked about, so a test can prove a refused copy was never touched.</summary>
+    private sealed class CountingGit(FakeGitInspector inner) : IGitInspector
+    {
+        public List<string> Paths { get; } = [];
+
+        private T Note<T>(string path, T value)
+        {
+            Paths.Add(path);
+            return value;
+        }
+
+        public bool Exists(string path) => Note(path, inner.Exists(path));
+        public bool IsDirty(string path) => Note(path, inner.IsDirty(path));
+        public void Clone(string remote, string path) => Note(path, 0);
+        public string? CurrentBranch(string path) => Note(path, inner.CurrentBranch(path));
+        public string DefaultBranch(string path) => Note(path, inner.DefaultBranch(path));
+        public GitSyncResult ResetToBase(string path, string baseBranch) => Note(path, inner.ResetToBase(path, baseBranch));
+        public GitStatusSummary Status(string path) => Note(path, inner.Status(path));
+        public int UnpushedCount(string path) => Note(path, inner.UnpushedCount(path));
+        public bool HasRemote(string path) => Note(path, inner.HasRemote(path));
+        public GitResult AddAll(string path) => Note(path, inner.AddAll(path));
+        public bool HasStagedChanges(string path) => Note(path, inner.HasStagedChanges(path));
+        public GitResult Commit(string path, string message) => Note(path, inner.Commit(path, message));
+        public GitResult PushWithUpstream(string path, string branch) => Note(path, inner.PushWithUpstream(path, branch));
+    }
+
+    [Fact]
+    public void Holders_ListsWritersAndAllReaders()
+    {
+        using var w = new World();
+        var writer = w.AddFeature(w.Api, w.GroupA, FeatureStatus.Implementation, 60, "john/feature/wi-60");
+        foreach (var number in new[] { 61, 62 })
+        {
+            var reader = new WorkItem { Name = "Reader " + number, Number = number, Status = WorkItemStatus.InProgress };
+            reader.Projects.Add(new WorkItemProject { Project = w.Web, Writes = false });
+            w.AddFeature(w.Other, w.GroupA, FeatureStatus.Research, number, workItem: reader);
+        }
+
+        var holders = w.Availability().Holders(null);
+
+        var api = Assert.Single(holders, h => h.RepoId == w.RepoOf(w.GroupA, w.Api).Id);
+        Assert.Equal(CopyHolderKind.Writes, api.Kind);
+        Assert.Equal(writer.Id, api.FeatureId);
+        Assert.Equal("john/feature/wi-60", api.Branch);
+        var web = holders.Where(h => h.RepoId == w.RepoOf(w.GroupA, w.Web).Id).ToList();
+        Assert.Equal([61, 62], web.Select(h => h.Number).Order());
+        Assert.All(web, h => Assert.Equal(CopyHolderKind.ReadOnly, h.Kind));
+    }
+
+    [Fact]
+    public void Holders_OpenReviewRunInPrCopy_IsReviewHolderButNotOccupied()
+    {
+        using var w = new World();
+        var prGroup = new RepoGroup { Name = "PR", Path = "/pr", ForPrs = true, SortOrder = 3 };
+        var prRepo = new Repo { Project = w.Api, RepoGroup = prGroup, FolderName = "api" };
+        w.Db.Repos.Add(prRepo);
+        var feature = w.AddFeature(w.Api, null, FeatureStatus.Approval, 63);
+        w.Db.AgentRuns.Add(new AgentRun { Kind = AgentRunKind.Review, FeatureId = feature.Id, Status = FeatureStatus.Approval, WorkingDirectory = Path.Combine("/pr", "api") });
+        w.Db.SaveChanges();
+
+        var availability = w.Availability();
+
+        var holder = Assert.Single(availability.Holders(null));
+        Assert.Equal(CopyHolderKind.Review, holder.Kind);
+        Assert.Equal(prRepo.Id, holder.RepoId);
+        Assert.Equal(feature.Id, holder.FeatureId);
+        Assert.DoesNotContain(prRepo.Id, availability.OccupiedRepoIds(null));
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_Pending_ResetsAndClears()
+    {
+        using var w = new World();
+        var feature = w.AddFeature(w.Api, null, FeatureStatus.Complete, 64, "john/feature/wi-64");
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        w.Mark(repo, RepoCleanupStatus.Pending, feature.Id);
+        w.Git.Branches[Path.Combine("/a", "api")] = "john/feature/wi-64";
+        var report = new TickReport();
+
+        w.Availability().ResetReleasedCopies(report);
+
+        Assert.Equal([(Path.Combine("/a", "api"), "main")], w.Git.Resets);
+        Assert.Equal(RepoCleanupStatus.None, w.Db.Repos.Single(r => r.Id == repo.Id).CleanupStatus);
+        Assert.Null(w.Db.Repos.Single(r => r.Id == repo.Id).CleanupFeatureId);
+        Assert.Contains(Path.Combine("/a", "api"), report.ResetCopies);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_PullFails_MarksFailedWithRecovery()
+    {
+        using var w = new World();
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        w.Mark(repo, RepoCleanupStatus.Pending);
+        w.Git.ResetOutcomes[Path.Combine("/a", "api")] = GitSyncOutcome.PullFailed;
+        var report = new TickReport();
+
+        w.Availability().ResetReleasedCopies(report);
+
+        var stored = w.Db.Repos.Single(r => r.Id == repo.Id);
+        Assert.Equal(RepoCleanupStatus.Failed, stored.CleanupStatus);
+        Assert.Contains("pull", stored.CleanupError);
+        Assert.Contains("credentials", stored.CleanupError);
+        var failure = Assert.Single(report.CleanupFailures);
+        Assert.Equal(Path.Combine("/a", "api"), failure.Path);
+        Assert.True(failure.Changed);
+        Assert.Empty(report.Errors);
+        Assert.Empty(report.ResetCopies);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_OccupiedByOpenFeature_IsSkipped()
+    {
+        using var w = new World();
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        w.Mark(repo, RepoCleanupStatus.Pending);
+        w.AddFeature(w.Api, w.GroupA, FeatureStatus.Implementation, 65);
+
+        w.Availability().ResetReleasedCopies(new TickReport());
+
+        Assert.Empty(w.Git.Resets);
+        Assert.Equal(RepoCleanupStatus.Pending, w.Db.Repos.Single(r => r.Id == repo.Id).CleanupStatus);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_ReferenceOnlyReservation_IsSkipped()
+    {
+        using var w = new World();
+        var repo = w.RepoOf(w.GroupA, w.Web);
+        w.Mark(repo, RepoCleanupStatus.Pending);
+        var reader = new WorkItem { Name = "Reader", Number = 66, Status = WorkItemStatus.InProgress };
+        reader.Projects.Add(new WorkItemProject { Project = w.Web, Writes = false });
+        w.AddFeature(w.Api, w.GroupA, FeatureStatus.Research, 66, workItem: reader);
+
+        w.Availability().ResetReleasedCopies(new TickReport());
+
+        Assert.DoesNotContain(w.Git.Resets, r => r.Path == Path.Combine("/a", "web"));
+        Assert.Equal(RepoCleanupStatus.Pending, w.Db.Repos.Single(r => r.Id == repo.Id).CleanupStatus);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_Dirty_MarksFailedWithoutGitChanges()
+    {
+        using var w = new World();
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        w.Mark(repo, RepoCleanupStatus.Pending);
+        w.Git.Dirty.Add(Path.Combine("/a", "api"));
+
+        w.Availability().ResetReleasedCopies(new TickReport());
+
+        Assert.Empty(w.Git.Resets);
+        var stored = w.Db.Repos.Single(r => r.Id == repo.Id);
+        Assert.Equal(RepoCleanupStatus.Failed, stored.CleanupStatus);
+        Assert.Contains("commit or stash", stored.CleanupError);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_PendingWithUnpushedFeatureCommits_MarksFailed()
+    {
+        using var w = new World();
+        var feature = w.AddFeature(w.Api, null, FeatureStatus.Complete, 67, "john/feature/wi-67");
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        w.Mark(repo, RepoCleanupStatus.Pending, feature.Id);
+        w.Git.Branches[Path.Combine("/a", "api")] = "john/feature/wi-67";
+        w.Git.Unpushed[Path.Combine("/a", "api")] = 2;
+
+        w.Availability().ResetReleasedCopies(new TickReport());
+
+        Assert.Empty(w.Git.Resets);
+        var stored = w.Db.Repos.Single(r => r.Id == repo.Id);
+        Assert.Equal(RepoCleanupStatus.Failed, stored.CleanupStatus);
+        Assert.Contains("2 commit", stored.CleanupError);
+        Assert.Contains("Make safe and release", stored.CleanupError);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_LegacyCopyWithUnpushedCommits_StillRecycles()
+    {
+        using var w = new World();
+        w.AddFeature(w.Api, w.GroupA, FeatureStatus.Complete, 68, "john/feature/wi-68");
+        w.Git.Branches[Path.Combine("/a", "api")] = "john/feature/wi-68";
+        w.Git.Unpushed[Path.Combine("/a", "api")] = 2;
+
+        w.Availability().ResetReleasedCopies(new TickReport());
+
+        Assert.Equal([(Path.Combine("/a", "api"), "main")], w.Git.Resets);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_OnUnexpectedBranch_MarksFailed()
+    {
+        using var w = new World();
+        var feature = w.AddFeature(w.Api, null, FeatureStatus.Complete, 69, "john/feature/wi-69");
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        w.Mark(repo, RepoCleanupStatus.Pending, feature.Id);
+        w.Git.Branches[Path.Combine("/a", "api")] = "operator/experiment";
+
+        w.Availability().ResetReleasedCopies(new TickReport());
+
+        Assert.Empty(w.Git.Resets);
+        var stored = w.Db.Repos.Single(r => r.Id == repo.Id);
+        Assert.Equal(RepoCleanupStatus.Failed, stored.CleanupStatus);
+        Assert.Contains("operator/experiment", stored.CleanupError);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_FailedWithinBackoff_NotRetried()
+    {
+        using var w = new World();
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        w.Mark(repo, RepoCleanupStatus.Failed, error: "pull failed");
+        w.Clock.Advance(TimeSpan.FromMinutes(9));
+
+        w.Availability().ResetReleasedCopies(new TickReport());
+
+        Assert.Empty(w.Git.Resets);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_FailedAfterBackoff_Retried()
+    {
+        using var w = new World();
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        w.Mark(repo, RepoCleanupStatus.Failed, error: "pull failed");
+        w.Clock.Advance(RepoCleanup.RetryBackoff);
+        var report = new TickReport();
+
+        w.Availability().ResetReleasedCopies(report);
+
+        Assert.Single(w.Git.Resets);
+        Assert.Equal(RepoCleanupStatus.None, w.Db.Repos.Single(r => r.Id == repo.Id).CleanupStatus);
+        Assert.Contains(Path.Combine("/a", "api"), report.RecoveredCopies);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_ReleasedCompleteFeature_StillRecycles()
+    {
+        using var w = new World();
+        var feature = w.AddFeature(w.Api, w.GroupA, FeatureStatus.Complete, 70, "john/feature/wi-70");
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        w.Mark(repo, RepoCleanupStatus.Pending, feature.Id);
+        feature.RepoId = null;
+        w.Db.SaveChanges();
+        w.Git.Branches[Path.Combine("/a", "api")] = "john/feature/wi-70";
+
+        w.Availability().ResetReleasedCopies(new TickReport());
+
+        Assert.Equal([(Path.Combine("/a", "api"), "main")], w.Git.Resets);
+        Assert.Equal(RepoCleanupStatus.None, w.Db.Repos.Single(r => r.Id == repo.Id).CleanupStatus);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_LegacyCopyNoState_UsesVerifiedReset()
+    {
+        using var w = new World();
+        w.AddFeature(w.Api, w.GroupA, FeatureStatus.Complete, 71, "john/feature/wi-71");
+        w.Git.Branches[Path.Combine("/a", "api")] = "john/feature/wi-71";
+        w.Git.ResetOutcomes[Path.Combine("/a", "api")] = GitSyncOutcome.Diverged;
+        var report = new TickReport();
+
+        w.Availability().ResetReleasedCopies(report);
+
+        Assert.Single(w.Git.Resets);
+        var stored = w.Db.Repos.Single(r => r.Id == w.RepoOf(w.GroupA, w.Api).Id);
+        Assert.Equal(RepoCleanupStatus.Failed, stored.CleanupStatus);
+        Assert.Empty(report.ResetCopies);
+        Assert.Single(report.CleanupFailures);
+    }
+
+    [Fact]
+    public void ResetReleasedCopies_LegacyCheckoutFailsOnce_RecoversAfterBackoff()
+    {
+        using var w = new World();
+        var feature = w.AddFeature(w.Api, w.GroupA, FeatureStatus.Complete, 72, "john/feature/wi-72");
+        var path = Path.Combine("/a", "api");
+        w.Git.Branches[path] = "john/feature/wi-72";
+        w.Git.ResetOutcomes[path] = GitSyncOutcome.CheckoutFailed;
+        w.Availability().ResetReleasedCopies(new TickReport());
+        var failed = w.Db.Repos.Single(r => r.Id == w.RepoOf(w.GroupA, w.Api).Id);
+        Assert.Equal(RepoCleanupStatus.Failed, failed.CleanupStatus);
+        Assert.Equal(feature.Id, failed.CleanupFeatureId);
+
+        w.Git.ResetOutcomes.Remove(path);
+        w.Clock.Advance(RepoCleanup.RetryBackoff);
+        var report = new TickReport();
+        w.Availability().ResetReleasedCopies(report);
+
+        Assert.Equal(2, w.Git.Resets.Count);
+        Assert.Equal(RepoCleanupStatus.None, w.Db.Repos.Single(r => r.Id == failed.Id).CleanupStatus);
+        Assert.Contains(path, report.RecoveredCopies);
     }
 }

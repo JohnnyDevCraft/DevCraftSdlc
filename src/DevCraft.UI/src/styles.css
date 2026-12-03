@@ -620,6 +620,10 @@ nav.tabs.panel {
   background: rgba(255, 200, 87, 0.1);
   border-color: rgba(255, 200, 87, 0.55);
 }
+.badge.reserved {
+  border-style: dashed;
+  background: transparent;
+}
 .badges {
   display: flex;
   flex-wrap: wrap;

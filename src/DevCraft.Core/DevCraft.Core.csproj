@@ -12,4 +12,8 @@
     <PackageReference Include="MySql.EntityFrameworkCore" Version="10.0.12" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="DevCraft.Core.Tests" />
+  </ItemGroup>
+
 </Project>

@@ -46,12 +46,30 @@ public sealed class AutomationEngine(
     {
         var report = new TickReport { At = clock.UtcNow };
         Housekeeping(startup);
-        new RepoAvailability(db, git, options.BaseBranch).ResetReleasedCopies(report);
+        new RepoAvailability(db, git, options.BaseBranch, clock).ResetReleasedCopies(report);
+        LogCleanupChanges(report);
         AssignInitPlans(report);
         new WorkingCopyAllocator(db, git, options.BaseBranch).Allocate(report);
         await CreatePendingPullRequestsAsync(report, cancellationToken);
         StartEligibleRuns(report);
         return report;
+    }
+
+    /// <summary>
+    /// Writes cleanup state changes to the service log once, not on every tick (D8). The operator's Reset and Retry call it
+    /// too, so their failures and recoveries read the same as the loop's.
+    /// </summary>
+    public void LogCleanupChanges(TickReport report)
+    {
+        foreach (var failure in report.CleanupFailures.Where(f => f.Changed))
+        {
+            _log.Log(LogLevel.Warning, "Automation", "cleanup", $"Working copy {failure.Path} could not return to its base branch and is held back: {failure.Reason}");
+        }
+
+        foreach (var path in report.RecoveredCopies)
+        {
+            _log.Log(LogLevel.Information, "Automation", "cleanup", $"Working copy {path} is back on its base branch and available again.");
+        }
     }
 
     /// <summary>Starts an import run for a tracker Work Item (WI-7, CL-027). Counts against the agent limit.</summary>
@@ -597,6 +615,12 @@ public sealed class AutomationEngine(
                 continue;
             }
 
+            // A quarantined copy starts no automatic run, for example when a stopped agent left it dirty (D7).
+            if (feature.Repo!.CleanupStatus != RepoCleanupStatus.None && !feature.RunRequested)
+            {
+                continue;
+            }
+
             var agent = AgentSelector.Find(db, feature);
             if (agent is null)
             {
@@ -716,7 +740,7 @@ public sealed class AutomationEngine(
             .Select(r => r.WorkingDirectory!)
             .ToHashSet();
         var reviewCopies = db.Repos.Include(r => r.RepoGroup)
-            .Where(r => r.ProjectId == feature.ProjectId && r.RepoGroup != null && r.RepoGroup.ForPrs)
+            .Where(r => r.ProjectId == feature.ProjectId && r.RepoGroup != null && r.RepoGroup.ForPrs && r.CleanupStatus == RepoCleanupStatus.None)
             .OrderBy(r => r.RepoGroup!.SortOrder)
             .ToList();
         foreach (var repo in reviewCopies)

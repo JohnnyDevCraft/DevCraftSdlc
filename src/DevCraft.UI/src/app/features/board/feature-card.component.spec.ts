@@ -72,4 +72,11 @@ describe('FeatureCard', () => {
     expect(labels(element)).not.toContain('Branch');
     expect(element.querySelector('[data-repo-group]')).toBeNull();
   });
+  it('shows both move buttons on an Implementation card', async () => {
+    const element = await render(card({ status: 'Implementation' }));
+
+    const buttons = Array.from(element.querySelectorAll('.card-actions button')).map((b) => b.textContent?.trim());
+    expect(buttons).toContain('Move to Approval');
+    expect(buttons).toContain('Move to Complete');
+  });
 });

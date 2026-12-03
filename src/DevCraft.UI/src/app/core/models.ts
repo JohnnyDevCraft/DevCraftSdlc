@@ -236,7 +236,16 @@ export interface WaitReason {
   projectName: string;
   groupName: string;
   path: string | null;
-  reason: 'Occupied' | 'Dirty' | 'OffBaseBranch' | 'NoCopyInGroup' | 'CloneFailed' | 'PathNotRooted';
+  reason:
+    | 'Occupied'
+    | 'Dirty'
+    | 'OffBaseBranch'
+    | 'NoCopyInGroup'
+    | 'CloneFailed'
+    | 'PathNotRooted'
+    | 'Missing'
+    | 'CleanupPending'
+    | 'CleanupFailed';
   message: string;
 }
 
@@ -290,6 +299,89 @@ export interface RepoGroup {
   forPrs: boolean;
   sortOrder: number;
 }
+
+/** Whether a copy waits to be, or failed to be, returned to its base branch (WI-6 Spec B). */
+export type RepoCleanupStatus = 'None' | 'Pending' | 'Failed';
+
+/** How a Work Item holds a working copy: writes it, reads it (Reference Only), or reviews in it. */
+export type CopyHolderKind = 'Writes' | 'ReadOnly' | 'Review';
+
+export interface CopyHolder {
+  repoId: string;
+  kind: CopyHolderKind;
+  workItemId: string;
+  number: number;
+  title: string;
+  featureId: string | null;
+  featureName: string | null;
+  status: FeatureStatus | null;
+  /** The branch DevCraft assigned the Feature; compare with the copy's live branch. */
+  branch: string | null;
+  isActive: boolean;
+  runId: string | null;
+}
+
+export type RepoAvailabilityState = 'Available' | 'Held' | 'Reserved' | 'Reviewing' | 'Blocked';
+
+/** One working copy in the group detail view, with live Git state (WI-6 Req 21). */
+export interface RepoDetailRow {
+  repoId: string;
+  projectId: string;
+  projectName: string;
+  folderName: string;
+  path: string;
+  branch: string | null;
+  detached: boolean;
+  baseBranch: string | null;
+  dirty: boolean;
+  dirtyCount: number;
+  missing: boolean;
+  upstream: string | null;
+  /** Measured against the upstream as of the last fetch. */
+  ahead: number;
+  behind: number;
+  unpushed: number;
+  cleanupStatus: RepoCleanupStatus;
+  cleanupError: string | null;
+  cleanupAt: string | null;
+  availability: RepoAvailabilityState;
+  blockedReason: string | null;
+  holders: CopyHolder[];
+  /** The copy's Git state could not be read; the rest of the row is partial. */
+  error: string | null;
+}
+
+export interface RepoGroupDetails {
+  id: string;
+  name: string;
+  path: string;
+  forPrs: boolean;
+  sortOrder: number;
+  repos: RepoDetailRow[];
+}
+
+/** What Reset Repository would do (WI-6 Req 15): blockers carry recovery steps, effects describe held work. */
+export interface RepoResetPreview {
+  repoId: string;
+  path: string;
+  branch: string | null;
+  detached: boolean;
+  baseBranch: string;
+  dirtyCount: number;
+  unpushedCount: number;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  cleanupStatus: RepoCleanupStatus;
+  cleanupError: string | null;
+  holders: CopyHolder[];
+  blockers: string[];
+  effects: string[];
+  error: string | null;
+}
+
+/** Where an Implementation Feature can be moved by hand (WI-6 Req 23). */
+export type FeatureMoveTarget = 'Approval' | 'Complete';
 
 export interface Repo {
   id: string;
