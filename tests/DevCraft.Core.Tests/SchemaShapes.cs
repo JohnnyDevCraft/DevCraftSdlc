@@ -1,0 +1,107 @@
+using DevCraft.Core.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace DevCraft.Core.Tests;
+
+/// <summary>
+/// Turns a database created at the current schema into one shaped exactly like an older schema version: every column
+/// and table added after that version is physically removed. Seed rows with EF first, then shape; the rows survive.
+/// </summary>
+internal static class SchemaShapes
+{
+    /// <summary>What each schema version added. Mirrors <c>SchemaUpgrader.StepsFrom</c> and <c>TablesFrom</c>.</summary>
+    private static readonly (int Version, string Table, string? Column)[] Added =
+    [
+        (2, "WorkItems", "InitPlan"),
+        (3, "AgentSystems", "InteractiveArguments"),
+        (3, "AgentRuns", "Interactive"),
+        (3, "TrelloWatchers", null),
+        (4, "FeatureDocs", "FileName"),
+        (5, "WorkItemProjects", "AddedBy"),
+        (5, "WorkItemProjects", "ChangedByAgent"),
+        (5, "TrelloCardFailures", null),
+        .. from table in new[] { "Skills", "Standards", "Architectures", "Governance", "ProjectTemplates" }
+           from column in new[] { "Slug", "Source", "ImportedHash" }
+           select (6, table, (string?)column),
+        (6, "LogSummaries", "CoveredFrom"),
+        (6, "LogSummaries", "CoveredTo"),
+        (6, "Repos", "Missing"),
+        (6, "SchemaInfo", "LibraryMarker"),
+        (6, "AgentSystems", "ResolvedPath"),
+        (6, "AgentRuns", "Payload"),
+        (7, "WorkItems", "LastErrorAt"),
+        (7, "WorkItems", "LastErrorDismissedAt"),
+        (8, "Repos", "CleanupStatus"),
+        (8, "Repos", "CleanupError"),
+        (8, "Repos", "CleanupAt"),
+        (8, "Repos", "CleanupFeatureId"),
+    ];
+
+    /// <summary>Removes everything added after <paramref name="version"/> and records that version.</summary>
+    public static void ShapeAsVersion(DevCraftDbContext context, int version, int? recordedVersion = null)
+    {
+        foreach (var (_, table, column) in Added.Where(a => a.Version > version).Reverse())
+        {
+#pragma warning disable EF1002 // Table and column names are constants from this class.
+            context.Database.ExecuteSqlRaw(column is null
+                ? $"DROP TABLE IF EXISTS \"{table}\""
+                : $"ALTER TABLE \"{table}\" DROP COLUMN \"{column}\"");
+#pragma warning restore EF1002
+        }
+
+        context.Database.ExecuteSqlRaw("DELETE FROM \"SchemaInfo\"");
+        context.Database.ExecuteSqlRaw(
+            "INSERT INTO \"SchemaInfo\" (\"Id\", \"Version\", \"CreatedAt\") VALUES (1, {0}, '2026-12-01 00:00:00')",
+            recordedVersion ?? version);
+    }
+
+    /// <summary>Every table and its columns, sorted, for comparing two databases.</summary>
+    public static SortedDictionary<string, string> Describe(DevCraftDbContext context)
+    {
+        var connection = context.Database.GetDbConnection();
+        var opened = connection.State != System.Data.ConnectionState.Open;
+        if (opened)
+        {
+            connection.Open();
+        }
+
+        try
+        {
+            var tables = new List<string>();
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    tables.Add(reader.GetString(0));
+                }
+            }
+
+            var result = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var table in tables)
+            {
+                var columns = new List<string>();
+                using var command = connection.CreateCommand();
+                command.CommandText = $"SELECT name FROM pragma_table_info('{table}')";
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    columns.Add(reader.GetString(0));
+                }
+
+                columns.Sort(StringComparer.Ordinal);
+                result[table] = string.Join(",", columns);
+            }
+
+            return result;
+        }
+        finally
+        {
+            if (opened)
+            {
+                connection.Close();
+            }
+        }
+    }
+}
