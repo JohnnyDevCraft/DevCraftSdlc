@@ -11,8 +11,7 @@ namespace DevCraft.Cli.Tests.Beta12;
 public sealed class NoDuplicateSettingsStoreTests : IDisposable
 {
     /// <summary>
-    /// Writers still allowed, each with its reason. The Phase 5 and Phase 6 entries go when those packages replace
-    /// <c>devcraft select-agent</c> (TASK-061) and <c>devcraft merge</c> (Library import); see results-phase8.md.
+    /// Writers still allowed, each with its reason.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> AllowedWriters = new Dictionary<string, string>
     {
@@ -22,8 +21,6 @@ public sealed class NoDuplicateSettingsStoreTests : IDisposable
         ["DevCraftProfileConfigurationWriter.cs"] = "the writer itself",
         ["SoulDefaultAgentStore.cs"] = "the store itself",
         ["V1Migrator.cs"] = "devcraft migrate copies profile values into AppConfig.json; it reads the profile only",
-        ["CatalogMergeCommand.cs"] = "devcraft merge; replaced by Library > Import Existing Library in Phase 6",
-        ["AgentSelectionCommand.cs"] = "devcraft select-agent; redirected to Agents > Agent Systems in Phase 5 (TASK-061)",
     };
 
     private static readonly Regex Writer = new(

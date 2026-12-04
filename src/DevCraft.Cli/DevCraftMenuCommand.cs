@@ -860,8 +860,6 @@ public static class DevCraftMenuCommand
             : string.Empty;
     }
 
-    }
-
     private static string? RunSkillsMenu(
         StartupContext context,
         IConsoleInteraction console,
