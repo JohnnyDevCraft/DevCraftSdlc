@@ -63,7 +63,7 @@ public static class ProjectDocumentMapping
             string governance = values.TryGetValue(ProjectFields.Governance.Key, out string? fromAgent) && fromAgent is not null
                 ? fromAgent
                 : current[ProjectFields.Governance.Key]?.GetValue<string>() ?? "";
-            values[ProjectFields.Governance.Key] = MarkdownSection.Upsert(governance, ConstitutionHeading, constitutionSection);
+            values[ProjectFields.Governance.Key] = MarkdownSection.UpsertLast(governance, ConstitutionHeading, constitutionSection);
         }
 
         string summary = reply.TryGetProperty("summary", out JsonElement s) && s.ValueKind == JsonValueKind.String ? s.GetString() ?? "" : "";

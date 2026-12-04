@@ -22,6 +22,24 @@ public static class MarkdownSection
         return string.Join("\n\n", new[] { head, section, tail }.Where(p => p.Length > 0));
     }
 
+    /// <summary>Removes the <c>## heading</c> section wherever it is and appends the new one at the end (R4.11).</summary>
+    public static string UpsertLast(string? document, string heading, string body)
+    {
+        string text = (document ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+        List<string> lines = text.Length == 0 ? [] : text.Split('\n').ToList();
+        int start = lines.FindIndex(l => l.Trim().Equals($"## {heading}", StringComparison.OrdinalIgnoreCase));
+        if (start >= 0)
+        {
+            int end = lines.FindIndex(start + 1, l => l.StartsWith("# ", StringComparison.Ordinal) || l.StartsWith("## ", StringComparison.Ordinal));
+            string head = string.Join('\n', lines.Take(start)).TrimEnd();
+            string tail = end < 0 ? "" : string.Join('\n', lines.Skip(end)).Trim();
+            text = string.Join("\n\n", new[] { head, tail }.Where(p => p.Length > 0));
+        }
+
+        string section = $"## {heading}\n\n{body.Trim()}";
+        return text.Length == 0 ? section : $"{text}\n\n{section}";
+    }
+
     /// <summary>The body of the <c>## heading</c> section, or null when there is none.</summary>
     public static string? Read(string? document, string heading)
     {
