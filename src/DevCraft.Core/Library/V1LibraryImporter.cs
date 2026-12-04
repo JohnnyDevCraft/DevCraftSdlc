@@ -68,7 +68,7 @@ public sealed class V1LibraryImporter(DevCraftDbContext db)
             return null;
         }
 
-        var canonical = Scope.PathCanonicalizer.Canonicalize(expanded);
+        var canonical = OnDiskCase(Scope.PathCanonicalizer.Canonicalize(expanded));
         if (!File.Exists(Path.Combine(canonical, "configure.json")))
         {
             error = $"The folder {canonical} has no configure.json, so it is not a DevCraft library folder.";
@@ -83,7 +83,44 @@ public sealed class V1LibraryImporter(DevCraftDbContext db)
     public static string SourceFor(string canonicalFolder) =>
         Scope.PathCanonicalizer.Same(canonicalFolder, DefaultProfileFolder())
             ? BundledLibraryImport.Source
-            : FolderSourcePrefix + canonicalFolder;
+            : FolderSourcePrefix + OnDiskCase(canonicalFolder);
+
+    /// <summary>
+    /// The path as the volume spells it, segment by segment, on case-insensitive volumes (macOS, Windows), so
+    /// <c>~/Lib/.devcraft</c> and <c>~/lib/.devcraft</c> give one source. Unchanged on Linux or for a segment that
+    /// cannot be listed.
+    /// </summary>
+    private static string OnDiskCase(string path)
+    {
+        if (!Scope.PathCanonicalizer.IgnoreCase)
+        {
+            return path;
+        }
+
+        var root = Path.GetPathRoot(path) ?? "";
+        var current = root;
+        foreach (var segment in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, EntryName(current, segment));
+        }
+
+        return Path.TrimEndingDirectorySeparator(current);
+    }
+
+    private static string EntryName(string parent, string segment)
+    {
+        try
+        {
+            var names = new DirectoryInfo(parent).EnumerateFileSystemInfos().Select(e => e.Name).ToList();
+            return names.FirstOrDefault(n => n == segment)
+                   ?? names.FirstOrDefault(n => string.Equals(n, segment, StringComparison.OrdinalIgnoreCase))
+                   ?? segment;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return segment;
+        }
+    }
 
     public LibraryImportResult Import(string profileFolder) => Import(profileFolder, BundledLibraryImport.Source, confined: false);
 

@@ -98,10 +98,10 @@ public sealed class V1SituationRowMapper(DevCraftDbContext db, string? scale)
         }
 
         var existing = db.SALogEntries.Find(id);
-        if (existing is null && derived && date is not null)
+        if (existing is null && derived)
         {
             existing = db.SALogEntries.Local.Concat(db.SALogEntries.Where(e => e.Contents == row.Text).AsEnumerable())
-                .FirstOrDefault(e => e.Contents == row.Text && e.LogDate.Ticks == date.Value.Ticks);
+                .FirstOrDefault(e => e.Contents == row.Text && SameDate(e.LogDate, date));
         }
 
         if (existing is not null)
@@ -140,10 +140,10 @@ public sealed class V1SituationRowMapper(DevCraftDbContext db, string? scale)
         }
 
         var existing = db.LogSummaries.Find(id);
-        if (existing is null && derived && date is not null)
+        if (existing is null && derived)
         {
-            existing = db.LogSummaries.Local.Concat(db.LogSummaries.Where(s => s.Contents == row.Text).AsEnumerable())
-                .FirstOrDefault(s => s.Contents == row.Text && s.DateCreated.Ticks == date.Value.Ticks);
+            existing = db.LogSummaries.Local.Concat(db.LogSummaries.Where(s => s.Contents == row.Text && s.SummaryType == type).AsEnumerable())
+                .FirstOrDefault(s => s.Contents == row.Text && s.SummaryType == type && SameDate(s.DateCreated, date));
         }
 
         if (existing is not null)
@@ -214,6 +214,14 @@ public sealed class V1SituationRowMapper(DevCraftDbContext db, string? scale)
         { Kind: DateTimeKind.Unspecified } unspecified => DateTime.SpecifyKind(unspecified, DateTimeKind.Utc),
         { } utc => utc,
     };
+
+    /// <summary>
+    /// Whether a stored date matches a RowId-less row's date (R7.11): within a microsecond, because MySQL
+    /// <c>datetime(6)</c> drops (or rounds) the seventh fractional digit. A date-less row matches any date, because
+    /// beta.11 stored such rows with the import time; its kind and contents alone identify it.
+    /// </summary>
+    private static bool SameDate(DateTime stored, DateTime? date) =>
+        date is null || Math.Abs(stored.Ticks - date.Value.Ticks) < TimeSpan.TicksPerMicrosecond;
 
     private static string Key(DateTime? date) => date?.ToString("O") ?? "";
 }

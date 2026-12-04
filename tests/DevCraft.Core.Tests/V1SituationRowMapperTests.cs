@@ -131,6 +131,48 @@ public sealed class V1SituationRowMapperTests : IDisposable
         Assert.Single(_db.LogSummaries);
     }
 
+    [Fact]
+    public void MissingRowIdSummaryOfAnotherTypeIsNotAMatch()
+    {
+        _db.LogSummaries.Add(new LogSummary { Id = Guid.NewGuid(), DateCreated = Day, Contents = "Same words", SummaryType = SummaryType.Weekly });
+        _db.SaveChanges();
+
+        var report = Apply([], [Summary(null, "Same words", "month")]);
+
+        Assert.Equal(1, report.SummariesAdded);
+        Assert.Equal(2, _db.LogSummaries.Count());
+    }
+
+    [Fact]
+    public void MissingRowIdMatchesStoredDateAtMicrosecondPrecision()
+    {
+        // MySQL datetime(6) keeps six fractional digits; a v1 date with seven reads back one tick or more off.
+        var precise = Day.AddTicks(1_234_567);
+        var stored = Day.AddTicks(1_234_570);
+        _db.SALogEntries.Add(new SALogEntry { Id = Guid.NewGuid(), LogDate = stored, Contents = "Seven digits" });
+        _db.SaveChanges();
+
+        var report = Apply(new V1SituationRow(null, precise, "Seven digits", null, false));
+
+        Assert.Equal(0, report.LogEntriesAdded);
+        Assert.Single(_db.SALogEntries);
+    }
+
+    [Fact]
+    public void MissingRowIdAndDateMatchesExistingBeta11RowByContent()
+    {
+        // beta.11 stored a date-less row with a random id and the import time as its date.
+        _db.SALogEntries.Add(new SALogEntry { Id = Guid.NewGuid(), LogDate = DateTime.UtcNow, Contents = "No date entry" });
+        _db.LogSummaries.Add(new LogSummary { Id = Guid.NewGuid(), DateCreated = DateTime.UtcNow, Contents = "No date summary", SummaryType = SummaryType.Weekly });
+        _db.SaveChanges();
+
+        var report = Apply([new V1SituationRow(null, null, "No date entry", null, false)], [new V1SituationRow(null, null, "No date summary", "week", false)]);
+
+        Assert.Equal(0, report.LogEntriesAdded + report.SummariesAdded);
+        Assert.Single(_db.SALogEntries);
+        Assert.Single(_db.LogSummaries);
+    }
+
     [Theory]
     [InlineData("day", SummaryType.Daily)]
     [InlineData("Daily", SummaryType.Daily)]
