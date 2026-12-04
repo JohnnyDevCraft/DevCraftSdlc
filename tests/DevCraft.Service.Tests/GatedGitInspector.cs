@@ -39,4 +39,16 @@ public sealed class GatedGitInspector : IGitInspector
 
         return _inner.ResetToBase(path, baseBranch);
     }
+
+    /// <summary>Held the same way as <see cref="ResetToBase"/>, so a test can watch an update from remote in flight.</summary>
+    public GitFastForwardResult FastForward(string path)
+    {
+        if (Armed)
+        {
+            Entered.Set();
+            Release.Wait(TimeSpan.FromSeconds(30));
+        }
+
+        return _inner.FastForward(path);
+    }
 }

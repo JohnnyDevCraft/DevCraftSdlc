@@ -76,12 +76,10 @@ When DevCraft launches a terminal AI client, it should pass or reference `soul.m
 
 Before every interactive handoff, DevCraft asks the operator for an optional starting prompt in a multi-line editor, then asks which AI client to use. When the operator provides one, it is the final section of the handoff prompt under `Operator starting prompt:`. Treat it as the operator's opening message for the session, still bound by DevCraft rules and feature-state gates.
 
-Project Management also offers two headless runs of the operator's default agent (the soul's `Default terminal AI agent`). In these runs the agent reads files and returns a JSON object `{ "success", "summary", "files": [{ "name", "content" }] }`. DevCraft writes only allow-listed `.devcraft` files whose content changed:
+`Projects` on the main menu also runs the project flows against the DevCraft service. They write the Project record through the API and never write `.devcraft` files:
 
-- `Import SpecKit Constitution` reads `.specify/memory/constitution.md` and updates AGENT.md, README.md, DISCOVERY.md, ARCH.md, GOV.md, MODEL.md, and THEME.md. After a successful run, DevCraft records the constitution path and its MD5 hash under `## SpecKit Constitution` in `.devcraft/README.md`. When the hash still matches, DevCraft reports that the constitution is already imported and runs the agent again only if the operator confirms.
-- `Infer Project Details` infers ARCH.md, DISCOVERY.md, MODEL.md, GOV.md, and THEME.md (only when the app has a theme) from the repository, and from the SpecKit constitution and `specs/` when present.
-
-Both runs must preserve the Project Status and Discovery Stage values.
+- `Project Discovery`, `Project Design`, `Project Theme`, `Project Setup` and `Create Project` start an interactive agent in the project's checkout (or the new project's folder). DevCraft writes the current Project fields to a temporary hand-back folder (`DESCRIPTION.md`, `ARCH.md`, `DISCOVERY.md`, `THEME.md`, `DESIGN.md`, `STANDARDS.md`, `MODEL.md`, `GOV.md`); the agent edits only those files. After the session DevCraft lists the changed fields, saves the ones the operator confirms, and deletes the folder.
+- `Import SpecKit Constitution` and `Infer Project Details` run the built-in agent headless; it returns `{ "success", "summary", "files": [{ "name", "content" }], "projectConventions" }`. ARCH, DISCOVERY, THEME, DESIGN, MODEL and GOV go to their fields, the README overview becomes a short description, project facts go to standards under `## Project conventions`, and the constitution path and MD5 go to `## SpecKit Constitution` in governance. AGENT.md workflow state and working agreements are not stored. Only fields whose content changed are written.
 
 ## Git Tooling
 
@@ -95,7 +93,7 @@ DevCraft runs everyday git work itself, so it does not need an AI agent session 
 
 `FeatureTypes` (default `["enabler", "bug", "story"]`) is the list offered for `{FeatureType}`. It is separate from the spec `Type` values.
 
-`Feature actions` also offers `Edit Work Item` (Work Item ID, Title, and URL), `Set Feature to Current Branch` (links the working copy's current branch; one branch per feature and one feature per branch, confirmed before replacing or moving), and `Clear Feature Branch`. List Features shows the feature linked to the current branch first and marks where other working copies have features checked out. `Project Management` → `Remove Working Copy` removes a recorded working copy. Changing feature storage between Repo Central and System Central offers to move selected active features. New Feature asks for the feature name, an optional Work Item ID, an optional Work Item Title, and an optional Work Item URL.
+`Feature actions` also offers `Edit Work Item` (Work Item ID, Title, and URL), `Set Feature to Current Branch` (links the working copy's current branch; one branch per feature and one feature per branch, confirmed before replacing or moving), and `Clear Feature Branch`. List Features shows the feature linked to the current branch first and marks where other working copies have features checked out. `Repository Groups` → `Repositories` → `Remove Working Copy` removes the repository record; the folder on disk is kept. Changing feature storage between Repo Central and System Central offers to move selected active features. New Feature asks for the feature name, an optional Work Item ID, an optional Work Item Title, and an optional Work Item URL.
 
 `Feature actions` adds four git actions. They act on the current repository and do not change feature state:
 

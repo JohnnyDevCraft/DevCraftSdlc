@@ -116,6 +116,33 @@ internal sealed class FakeGitInspector : IGitInspector
         return new GitSyncResult(outcome, CurrentBranch(path), outcome == GitSyncOutcome.Ok ? "" : $"fake {outcome}");
     }
 
+    /// <summary>Every <see cref="FastForward"/> call, in order.</summary>
+    public List<string> FastForwards { get; } = [];
+
+    /// <summary>Mirrors the real checks that need no network; otherwise the copy is already up to date.</summary>
+    public GitFastForwardResult FastForward(string path)
+    {
+        FastForwards.Add(path);
+        if (Missing.Contains(path))
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Missing, null, "fake Missing");
+        }
+
+        if (Dirty.Contains(path))
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Dirty, CurrentBranch(path), "fake Dirty");
+        }
+
+        if (Detached.Contains(path))
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Detached, null, "fake Detached");
+        }
+
+        return LocalOnly.Contains(path)
+            ? new GitFastForwardResult(GitFastForwardOutcome.NoUpstream, CurrentBranch(path), "fake NoUpstream")
+            : new GitFastForwardResult(GitFastForwardOutcome.UpToDate, CurrentBranch(path), "Already up to date.");
+    }
+
     public GitStatusSummary Status(string path)
     {
         if (BrokenStatus.Contains(path))

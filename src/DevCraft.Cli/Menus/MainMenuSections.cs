@@ -16,6 +16,8 @@ public static class MainMenuSections
         [MainMenu.Library] = new Library.LibraryMenu(),
         [MainMenu.Settings] = new Settings.SettingsMenu(),
         [MainMenu.SituationalAwareness] = new SituationSection(),
+        [MainMenu.Projects] = new Projects.ProjectsSection(Projects.ProjectFlowsFactory.Production),
+        [MainMenu.RepositoryGroups] = new RepoGroups.RepositoryGroupsSection(),
     };
 
     public static void Wire(CliScreens screens)
@@ -25,5 +27,6 @@ public static class MainMenuSections
         screens.ImportLibraryFolder = session => new Library.LibraryImportScreen(session).ImportFolder();
         screens.ImportLibraryUrl = session => new Library.LibraryImportScreen(session).ImportUrl();
         screens.ImportSituationLogs = session => new SituationImportScreen(session).Run();
+        screens.OpenProject = (session, id) => new Projects.ProjectsMenu(session, Projects.ProjectFlowsFactory.Production).Open(id);
     }
 }

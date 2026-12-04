@@ -149,6 +149,76 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
         return recycled ? WorkflowResult.Success : WorkflowResult.Fail(repo.CleanupError ?? "The copy could not return to its base branch.");
     }
 
+    /// <summary>
+    /// Update from remote (Beta 12 R4.6, TASK-046): fast-forwards the copy's current branch through
+    /// <see cref="IGitInspector.FastForward"/>. Refuses, changing nothing, when the copy is missing, quarantined, held by a
+    /// running agent or a review, dirty, detached, without an upstream or diverged. An idle holder does not block it
+    /// (AN-17): a fast-forward of the current branch never switches branch or takes the copy from its Feature.
+    /// </summary>
+    public WorkflowResult UpdateFromRemote(Guid repoId)
+    {
+        var repo = Load(repoId);
+        if (repo is null)
+        {
+            return WorkflowResult.Fail("Repo not found.");
+        }
+
+        var path = WorkingCopyAllocator.PathOf(repo);
+        if (!Path.IsPathRooted(path))
+        {
+            return WorkflowResult.Fail($"Repo Group path for {path} is not a full path; set it in Repo Groups.");
+        }
+
+        if (repo.Missing || !git.Exists(path))
+        {
+            return WorkflowResult.Fail(RepoAvailability.RecoveryFor(new GitSyncResult(GitSyncOutcome.Missing, null, ""), "", path));
+        }
+
+        if (repo.CleanupStatus != RepoCleanupStatus.None)
+        {
+            var reason = string.IsNullOrWhiteSpace(repo.CleanupError) ? "" : $" ({repo.CleanupError})";
+            return WorkflowResult.Fail($"{path} is quarantined: its cleanup is {repo.CleanupStatus.ToString().ToLowerInvariant()}{reason}; use Retry cleanup or Reset Repository first.");
+        }
+
+        var holders = _availability.Holders(null).Where(h => h.RepoId == repo.Id).ToList();
+        if (holders.FirstOrDefault(h => h.Kind == CopyHolderKind.Review) is { } review)
+        {
+            return WorkflowResult.Fail($"A review of WI-{review.Number} {review.FeatureName} is running in {path}; wait for the review to finish, then update.");
+        }
+
+        if (holders.FirstOrDefault(h => h.IsActive) is { } running)
+        {
+            return WorkflowResult.Fail($"{Describe(running)} has an agent running in {path}; wait for it to finish, then update.");
+        }
+
+        var result = git.FastForward(path);
+        var branch = result.Branch ?? "HEAD";
+        switch (result.Outcome)
+        {
+            case GitFastForwardOutcome.Updated:
+                Changed = true;
+                return WorkflowResult.Success;
+            case GitFastForwardOutcome.UpToDate:
+                return new WorkflowResult(true, null, $"{branch} in {path}: {result.Output}");
+            case GitFastForwardOutcome.Detached:
+                return WorkflowResult.Fail($"{path} is on a detached HEAD; check out a branch there, then update.");
+            case GitFastForwardOutcome.FetchFailed:
+                return WorkflowResult.Fail($"git fetch failed in {path}: {result.Output} Check the network and Git credentials, then update again.");
+            case GitFastForwardOutcome.Failed:
+                return WorkflowResult.Fail($"The Git state of {path} could not be read: {result.Output}");
+            default:
+                var outcome = result.Outcome switch
+                {
+                    GitFastForwardOutcome.Missing => GitSyncOutcome.Missing,
+                    GitFastForwardOutcome.Dirty => GitSyncOutcome.Dirty,
+                    GitFastForwardOutcome.NoUpstream => GitSyncOutcome.NoUpstream,
+                    GitFastForwardOutcome.Diverged => GitSyncOutcome.Diverged,
+                    _ => GitSyncOutcome.PullFailed,
+                };
+                return WorkflowResult.Fail(RepoAvailability.RecoveryFor(new GitSyncResult(outcome, result.Branch, result.Output), branch, path));
+        }
+    }
+
     private Repo? Load(Guid repoId) =>
         db.Repos.Include(r => r.RepoGroup).Include(r => r.Project).FirstOrDefault(r => r.Id == repoId);
 

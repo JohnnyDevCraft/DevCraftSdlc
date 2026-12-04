@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Real git repositories for the release and make-safe integration tests (Beta 12 TEST-019). -->
+    <!-- Real git repositories for the release, make-safe and repo reset integration tests (Beta 12 TEST-019, TEST-032). -->
     <Compile Include="..\DevCraft.Core.Tests\GitSandbox.cs" Link="Integration\GitSandbox.cs" />
   </ItemGroup>
 
