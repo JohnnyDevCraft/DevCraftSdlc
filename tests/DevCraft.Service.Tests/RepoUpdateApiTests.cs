@@ -221,6 +221,48 @@ public class RepoUpdateApiTests : IClassFixture<GatedGitServiceFactory>, IDispos
     }
 
     [Fact]
+    public async Task RefusesOpenReview()
+    {
+        var copy = SeedCopy();
+        _factory.WithDb(db =>
+        {
+            // The reviewed Feature is not assigned to the copy: only the review run's working directory holds it (D16).
+            var item = new WorkItem { Name = "Reviewed", Number = Random.Shared.Next(100_000, 900_000), Status = WorkItemStatus.InProgress, AutomationLevel = AutomationLevel.None };
+            var feature = new Feature { Name = "Under review", Status = FeatureStatus.Approval, ProjectId = copy.ProjectId, WorkItem = item };
+            db.AgentRuns.Add(new AgentRun { Kind = AgentRunKind.Review, Feature = feature, Status = FeatureStatus.Approval, WorkingDirectory = copy.Path });
+            db.SaveChanges();
+            return 0;
+        });
+        _sandbox.AdvanceRemote(copy.Remote);
+
+        Assert.Contains("review", await RefusedWith(copy));
+    }
+
+    [Fact]
+    public async Task RefusesActiveReferenceOnlyHolder()
+    {
+        var copy = SeedCopy();
+        _factory.WithDb(db =>
+        {
+            // A Work Item writes another Project's copy in the same group (with a running agent) and reads this copy's
+            // Project, so it holds this copy Reference Only and active.
+            var readCopy = db.Repos.Single(r => r.Id == copy.RepoId);
+            var other = new Project { Name = "Writer" + Guid.NewGuid().ToString("N")[..6] };
+            var otherCopy = new Repo { Project = other, RepoGroupId = readCopy.RepoGroupId, FolderName = "writer-" + Guid.NewGuid().ToString("N")[..6] };
+            var item = new WorkItem { Name = "Reads it", Number = Random.Shared.Next(100_000, 900_000), Status = WorkItemStatus.InProgress, AutomationLevel = AutomationLevel.None };
+            item.Projects.Add(new WorkItemProject { ProjectId = copy.ProjectId, Writes = false });
+            var feature = new Feature { Name = "Writer feature", Status = FeatureStatus.Implementation, Project = other, WorkItem = item, Repo = otherCopy, IsActive = true };
+            db.Features.Add(feature);
+            db.AgentRuns.Add(new AgentRun { Kind = AgentRunKind.StepAgent, Feature = feature, Status = FeatureStatus.Implementation });
+            db.SaveChanges();
+            return 0;
+        });
+        _sandbox.AdvanceRemote(copy.Remote);
+
+        Assert.Contains("running", await RefusedWith(copy));
+    }
+
+    [Fact]
     public async Task RefusesMissing()
     {
         var copy = SeedCopy();
