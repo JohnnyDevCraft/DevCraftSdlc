@@ -75,13 +75,27 @@ public static class CatalogEndpoints
             return Results.Ok(result);
         });
 
-        app.MapPost("/api/library/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
+        // No body imports the default profile as before; a {folder} body imports a chosen .devcraft folder under its
+        // own source (R6.4, TASK-066). File contents are never logged (AN-28).
+        app.MapPost("/api/library/import-v1", async (LibraryFolderImportRequest? body, IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
         {
+            string? folder = null;
+            if (body is not null)
+            {
+                folder = DevCraft.Core.Library.V1LibraryImporter.ResolveChosenFolder(body.Folder, out var invalid);
+                if (folder is null)
+                {
+                    return ApiResults.Bad(invalid!);
+                }
+            }
+
             await using var db = await factory.CreateDbContextAsync();
-            var result = new DevCraft.Core.Library.V1LibraryImporter(db).Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder());
+            var importer = new DevCraft.Core.Library.V1LibraryImporter(db);
+            var result = folder is null ? importer.Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder()) : importer.ImportChosen(folder);
             events.Publish("library");
             return Results.Ok(new
             {
+                source = result.Source,
                 profileFolder = result.ProfileFolder,
                 added = result.Added,
                 skipped = result.Skipped,
@@ -95,6 +109,7 @@ public static class CatalogEndpoints
                     locallyModified = k.LocallyModified, failed = k.Failed,
                 }),
                 errors = result.Errors,
+                items = result.Items,
             });
         });
         app.MapPost("/api/library/import-repo", async (LibraryRepoImportRequest body, IDbContextFactory<DevCraftDbContext> factory,
@@ -107,8 +122,20 @@ public static class CatalogEndpoints
 
             using var scope = log.Begin("Library", "import-repo", $"Importing the library from {body.Url}");
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
-            var fetched = await fetcher.WithRepoAsync(body.Url!, folder =>
-                new DevCraft.Core.Library.LibraryCatalogImporter(db).Import(folder, DevCraft.Core.Library.GitHubLibraryFetcher.Validate(body.Url, out _)!), cancellationToken);
+            DevCraft.Core.Library.LibraryFetchResult<DevCraft.Core.Library.LibraryImportReport> fetched;
+            try
+            {
+                fetched = await fetcher.WithRepoAsync(body.Url!, folder =>
+                    new DevCraft.Core.Library.LibraryCatalogImporter(db).Import(folder, DevCraft.Core.Library.GitHubLibraryFetcher.Validate(body.Url, out _)!), cancellationToken);
+            }
+            catch (System.Text.Json.JsonException exception)
+            {
+                // A malformed catalog is the repository's fault, not the service's: 400 with the reason (TASK-067).
+                var reason = $"The repository's catalog.json could not be read: {exception.Message}";
+                scope.Complete($"Library import from {body.Url} failed: {reason}", LogLevel.Error);
+                return ApiResults.Bad(reason);
+            }
+
             if (!fetched.Ok)
             {
                 scope.Complete($"Library import from {body.Url} failed: {fetched.Error}", LogLevel.Error);

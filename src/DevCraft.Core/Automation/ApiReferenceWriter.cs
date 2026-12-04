@@ -54,6 +54,7 @@ public static class ApiReferenceWriter
             - Projects and repos: `GET /api/projects`, `GET /api/projects/{id}`, `GET /api/repos`, `GET /api/repo-groups`.
             - Features: `GET /api/features/{id}`, `GET /api/features/{id}/context` (documents, log, work item, linked library), `GET /api/board`.
             - Library: `GET /api/library/{kind}` for skills, standards, architectures, templates and governance.
+            - Library imports (ask first): `POST /api/library/import-v1` with an optional `{"folder":"/absolute/path/.devcraft"}` (`~` allowed; the folder must exist and hold `configure.json`; a folder other than the default profile imports under its own source; no body imports the default profile). `POST /api/library/import-repo` with `{"url":"https://github.com/owner/repo"}` (GitHub only). Both answer with counters and a per-item list.
             - Service log (read-only): `GET /api/service-log/dates`, then `GET /api/service-log?date=2026-01-15&contains=error`.
             """.ReplaceLineEndings("\n"));
 

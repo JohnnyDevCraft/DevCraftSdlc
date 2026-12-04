@@ -10,11 +10,15 @@ public static class MainMenuSections
     {
         [MainMenu.Board] = new BoardScreen(FeatureTools.Production()),
         [MainMenu.WorkItems] = new WorkItemsMenu(),
+        [MainMenu.Agents] = new Agents.AgentsMenu(),
+        [MainMenu.Library] = new Library.LibraryMenu(),
     };
 
     public static void Wire(CliScreens screens)
     {
         screens.OpenFeature = (session, id) => new FeatureDetailScreen(session, FeatureTools.Production()).Run(id);
         screens.OpenWorkItem = (session, id) => new WorkItemDetailScreen(session).Show(id);
+        screens.ImportLibraryFolder = session => new Library.LibraryImportScreen(session).ImportFolder();
+        screens.ImportLibraryUrl = session => new Library.LibraryImportScreen(session).ImportUrl();
     }
 }

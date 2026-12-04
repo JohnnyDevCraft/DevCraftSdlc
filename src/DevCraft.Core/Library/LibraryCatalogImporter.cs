@@ -74,10 +74,21 @@ public sealed partial class LibraryCatalogImporter(DevCraftDbContext db)
         ("governance", "governance"),
     ];
 
-    public LibraryImportReport Import(string folder, string source)
+    /// <summary>The subfolders a chosen-folder import may read (AN-28): the five library folders and the profile's templates.</summary>
+    public static readonly string[] LibraryFolders = ["skills", "standards", "architectures", "project-types", "governance", "templates"];
+
+    public LibraryImportReport Import(string folder, string source) => Import(folder, source, confined: false);
+
+    /// <summary>
+    /// Imports <paramref name="folder"/>. When <paramref name="confined"/> is true (a folder an API caller chose, AN-28),
+    /// only files under <see cref="LibraryFolders"/> are read, and a file or folder whose symlink leads outside the
+    /// library folder is reported as failed and never read.
+    /// </summary>
+    public LibraryImportReport Import(string folder, string source, bool confined)
     {
         var report = new LibraryImportReport { Source = source, Folder = folder };
         var root = Path.GetFullPath(folder);
+        var realRoot = confined ? Scope.PathCanonicalizer.Canonicalize(root) : root;
         var catalogPath = CatalogFiles.Select(name => Path.Combine(root, name)).FirstOrDefault(File.Exists);
         var entries = catalogPath is null ? Scan(root) : FromCatalog(LibraryCatalog.Read(catalogPath));
         report.FromCatalog = catalogPath is not null;
@@ -89,6 +100,12 @@ public sealed partial class LibraryCatalogImporter(DevCraftDbContext db)
             if (!IsInside(root, path))
             {
                 report.Items.Add(new LibraryImportItem(kind, entry.Name, slug, LibraryImportOutcome.Failed, $"{entry.Path} is outside the library folder."));
+                continue;
+            }
+
+            if (confined && ConfinementProblem(root, realRoot, path, entry.Path) is { } problem)
+            {
+                report.Items.Add(new LibraryImportItem(kind, entry.Name, slug, LibraryImportOutcome.Failed, problem));
                 continue;
             }
 
@@ -265,6 +282,32 @@ public sealed partial class LibraryCatalogImporter(DevCraftDbContext db)
     {
         var slug = NonSlugPattern().Replace(name.Trim().ToLowerInvariant(), "-").Trim('-');
         return slug.Length == 0 ? "item" : slug;
+    }
+
+    /// <summary>Why a confined import must not read <paramref name="path"/>, or null when it may.</summary>
+    private static string? ConfinementProblem(string root, string realRoot, string path, string relative)
+    {
+        var first = Path.GetRelativePath(root, path).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+        if (!LibraryFolders.Contains(first, StringComparer.OrdinalIgnoreCase))
+        {
+            return $"{relative} is not in a library folder ({string.Join(", ", LibraryFolders)}).";
+        }
+
+        // Folders on the way are resolved by the canonicalizer; the file itself may be a link too.
+        var real = Scope.PathCanonicalizer.Canonicalize(path);
+        try
+        {
+            if (new FileInfo(real).ResolveLinkTarget(returnFinalTarget: true) is { } target)
+            {
+                real = Scope.PathCanonicalizer.Canonicalize(target.FullName);
+            }
+        }
+        catch (IOException exception)
+        {
+            return $"{relative} could not be resolved: {exception.Message}";
+        }
+
+        return IsInside(realRoot, real) ? null : $"{relative} links outside the library folder and was not read.";
     }
 
     private static bool IsInside(string root, string path)

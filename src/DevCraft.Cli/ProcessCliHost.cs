@@ -30,17 +30,9 @@ public sealed class ProcessCliHost : ICliHost
         return FeatureCliCommand.Run(args, new DevCraftApiClient(connection), Console.Out, Console.Error);
     }
 
-    public int RunMerge(IReadOnlyList<string> args)
-    {
-        CatalogMergeCommand.Run(Context(), args.ToList());
-        return 0;
-    }
+    public int RunMerge(IReadOnlyList<string> args) => Library.MergeCommand.Run(Console.Out);
 
-    public int RunSelectAgent()
-    {
-        AgentSelectionCommand.Run(Context(), new SpectreConsoleInteraction(), CommandLocator.Exists);
-        return 0;
-    }
+    public int RunSelectAgent() => Agents.SelectAgentCommand.Run(Console.Out);
 
     public int RunRepositoryRepair()
     {
