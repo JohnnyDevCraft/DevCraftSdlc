@@ -170,5 +170,5 @@ public class V1SituationImportApiTests : IClassFixture<ServiceFactory>
     }
 
     private SortedDictionary<string, string> Hashes() =>
-        new(Directory.EnumerateFiles(Situation).ToDictionary(Path.GetFileName, f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f))))!);
+        new(Directory.EnumerateFiles(Situation).ToDictionary(f => Path.GetFileName(f), f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))));
 }
