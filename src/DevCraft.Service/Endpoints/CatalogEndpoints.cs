@@ -212,6 +212,22 @@ public static class CatalogEndpoints
             }, CancellationToken.None);
             return RepoChanged(id, outcome, coordinator, events);
         });
+        // Update from remote (Beta 12 R4.6): fast-forward only, inside the gate so the allocator never sees it mid-pull.
+        app.MapPost("/api/repos/{id:guid}/update", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        {
+            var outcome = await coordinator.WithEngineAsync((_, db) =>
+            {
+                if (!db.Repos.Any(r => r.Id == id))
+                {
+                    return null;
+                }
+
+                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { });
+                var result = reset.UpdateFromRemote(id);
+                return new RepoCommandOutcome(result, reset.Changed);
+            }, CancellationToken.None);
+            return RepoChanged(id, outcome, coordinator, events);
+        });
     }
 
     private sealed record RepoCommandOutcome(DevCraft.Core.Workflow.WorkflowResult Result, bool Changed);

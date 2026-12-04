@@ -51,6 +51,7 @@ public static class ApiReferenceWriter
             - People: `GET|POST /api/people`, `PUT|DELETE /api/people/{id}`.
             - Work Items: `GET /api/workitems`, `GET /api/workitems/{id}`.
             - Projects and repos: `GET /api/projects`, `GET /api/projects/{id}`, `GET /api/repos`, `GET /api/repo-groups`.
+            - Update a working copy from its remote: `POST /api/repos/{id}/update` (no body) fast-forwards the copy's current branch only. It refuses, changing nothing, when the copy is missing, quarantined, dirty, detached, without an upstream, diverged, or held by a running agent or review; "Already up to date" comes back as a `warning`. Ask the operator first.
             - Features: `GET /api/features/{id}`, `GET /api/features/{id}/context` (documents, log, work item, linked library), `GET /api/board`.
             - Library: `GET /api/library/{kind}` for skills, standards, architectures, templates and governance.
             - Service log (read-only): `GET /api/service-log/dates`, then `GET /api/service-log?date=2026-01-15&contains=error`.

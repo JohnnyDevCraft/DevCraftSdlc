@@ -123,6 +123,79 @@ public sealed class GitInspector : IGitInspector
         return Confirm(path, baseBranch, pullOutput);
     }
 
+    /// <summary>
+    /// Fast-forwards the current branch from its upstream. Every check that needs no network runs first, so a dirty,
+    /// detached or untracked copy is refused before anything is fetched. Outcomes come from exit codes and plumbing,
+    /// never from git's message text. Only <c>fetch</c> and <c>pull --ff-only</c> run: no checkout, reset, clean,
+    /// stash or force.
+    /// </summary>
+    public GitFastForwardResult FastForward(string path)
+    {
+        if (!Exists(path))
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Missing, null, $"{path} is not a git working copy.");
+        }
+
+        var (statusExit, statusOutput) = Run(path, "status", "--porcelain");
+        if (statusExit != 0)
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Failed, null, statusOutput.Trim());
+        }
+
+        var branch = CurrentBranch(path);
+        if (!string.IsNullOrWhiteSpace(statusOutput))
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Dirty, branch, statusOutput.Trim());
+        }
+
+        if (branch is null)
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Detached, null, $"{path} is on a detached HEAD.");
+        }
+
+        if (Run(path, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").ExitCode != 0)
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.NoUpstream, branch, $"{branch} has no upstream branch.");
+        }
+
+        var remote = Run(path, "config", "--get", $"branch.{branch}.remote").Output.Trim();
+        var merge = Run(path, "config", "--get", $"branch.{branch}.merge").Output.Trim();
+        if (remote.Length > 0 && remote != "." && merge.Length > 0)
+        {
+            // Fetches only the upstream branch; this may move its remote-tracking ref, never a local branch (AN-17).
+            var (fetchExit, fetchOutput) = Run(path, PullTimeout, NetworkEnvironment(Environment.GetEnvironmentVariable), "fetch", remote, merge);
+            if (fetchExit != 0)
+            {
+                return new GitFastForwardResult(GitFastForwardOutcome.FetchFailed, branch, fetchOutput.Trim());
+            }
+        }
+
+        var (ahead, behind) = AheadBehind(path);
+        if (ahead > 0 && behind > 0)
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Diverged, branch,
+                $"{branch} is {ahead} commit(s) ahead of and {behind} behind its upstream.");
+        }
+
+        if (behind == 0)
+        {
+            var note = ahead > 0 ? $" It has {ahead} commit(s) its upstream does not have yet." : "";
+            return new GitFastForwardResult(GitFastForwardOutcome.UpToDate, branch, $"Already up to date.{note}");
+        }
+
+        var (pullExit, pullOutput) = Run(path, PullTimeout, NetworkEnvironment(Environment.GetEnvironmentVariable),
+            "-c", "pull.rebase=false", "pull", "--ff-only");
+        if (pullExit != 0)
+        {
+            var (aheadAfter, behindAfter) = AheadBehind(path);
+            return aheadAfter > 0 && behindAfter > 0
+                ? new GitFastForwardResult(GitFastForwardOutcome.Diverged, branch, pullOutput.Trim())
+                : new GitFastForwardResult(GitFastForwardOutcome.PullFailed, branch, pullOutput.Trim());
+        }
+
+        return new GitFastForwardResult(GitFastForwardOutcome.Updated, branch, pullOutput.Trim());
+    }
+
     /// <summary>Branch, upstream, ahead/behind and dirty count from one <c>git status --porcelain=v2 --branch</c>, without taking locks.</summary>
     public GitStatusSummary Status(string path)
     {
