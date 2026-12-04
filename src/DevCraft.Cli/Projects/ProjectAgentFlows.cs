@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DevCraft.Cli.Agents;
 using DevCraft.Cli.Menus;
-using DevCraft.Core.Configuration;
 using DevCraft.Core.Domain;
 
 namespace DevCraft.Cli.Projects;
@@ -30,7 +29,7 @@ public sealed class ProjectAgentFlows(CliSession session, ProjectFlowsFactory fl
 
     public void Run(string action, Project project)
     {
-        if (flows.Create(session.Console) is not { } tools)
+        if (!flows.Available)
         {
             session.Console.WriteStatus("Agent flows are not available in this session.");
             return;
@@ -44,35 +43,38 @@ public sealed class ProjectAgentFlows(CliSession session, ProjectFlowsFactory fl
         switch (action)
         {
             case Discovery:
-                Interactive(tools, project, ProjectPrompts.DiscoveryTask, checkout);
+                Interactive(project, ProjectPrompts.DiscoveryTask, checkout);
                 break;
             case Design:
-                Interactive(tools, project, ProjectPrompts.DesignTask, checkout);
+                Interactive(project, ProjectPrompts.DesignTask, checkout);
                 break;
             case Theme:
-                Interactive(tools, project, ProjectPrompts.ThemeTask, checkout);
+                Interactive(project, ProjectPrompts.ThemeTask, checkout);
                 break;
             case Setup:
-                Interactive(tools, project, ProjectPrompts.SetupTask, checkout);
+                Interactive(project, ProjectPrompts.SetupTask, checkout);
                 break;
             case ImportConstitution:
-                Constitution(tools, project, checkout);
+                Constitution(project, checkout);
                 break;
             case InferDetails:
-                Infer(tools, project, checkout);
+                Infer(project, checkout);
                 break;
         }
     }
 
-    private void Interactive(ProjectAgentTools tools, Project project, string task, string checkout)
+    private void Interactive(Project project, string task, string checkout)
     {
-        if (ChooseAgent($"Which agent should work on {project.Name}?") is { } choice)
+        if (AgentLaunchSetup.Load(session) is not { } setup || setup.Choose(session.Console, $"Which agent should work on {project.Name}?") is not { } choice)
         {
-            new InteractiveProjectSession(session, tools.Interactive).Run(choice, project.Id, task, checkout);
+            return;
         }
+
+        ProjectAgentTools tools = flows.Create(session.Console, setup.Settings);
+        new InteractiveProjectSession(session, tools.Interactive).Run(choice, project.Id, task, checkout);
     }
 
-    private void Constitution(ProjectAgentTools tools, Project project, string checkout)
+    private void Constitution(Project project, string checkout)
     {
         string constitution = SpecKitConstitutionRecord.PathFor(checkout);
         if (!File.Exists(constitution))
@@ -108,11 +110,11 @@ public sealed class ProjectAgentFlows(CliSession session, ProjectFlowsFactory fl
         }
 
         string prompt = ProjectPrompts.ConstitutionImport(checkout, constitution, changeNote, Fields(current));
-        Headless(tools, project, checkout, prompt, "SpecKit constitution import", "Reading the SpecKit constitution", ConstitutionAllowed,
+        Headless(project, checkout, prompt, "SpecKit constitution import", "Reading the SpecKit constitution", ConstitutionAllowed,
             ProjectDocumentMapping.ConstitutionSection(SpecKitConstitutionRecord.RelativePath, md5), NotImported);
     }
 
-    private void Infer(ProjectAgentTools tools, Project project, string checkout)
+    private void Infer(Project project, string checkout)
     {
         if (Current(project.Id) is not { } current)
         {
@@ -122,27 +124,30 @@ public sealed class ProjectAgentFlows(CliSession session, ProjectFlowsFactory fl
         string constitution = SpecKitConstitutionRecord.PathFor(checkout);
         string specs = Path.Combine(checkout, "specs");
         string prompt = ProjectPrompts.InferDetails(checkout, File.Exists(constitution) ? constitution : null, Directory.Exists(specs) ? specs : null, Fields(current));
-        Headless(tools, project, checkout, prompt, "Infer Project Details", "Inferring project details", InferAllowed, null, null);
+        Headless(project, checkout, prompt, "Infer Project Details", "Inferring project details", InferAllowed, null, null);
     }
 
-    private void Headless(ProjectAgentTools tools, Project project, string checkout, string prompt, string label, string activity,
+    private void Headless(Project project, string checkout, string prompt, string label, string activity,
         IReadOnlyList<string> allowed, string? constitutionSection, string? closingNote)
     {
-        var systems = session.Call(ct => session.Client.GetAgentSystemsAsync(ct));
-        var settings = session.Call(ct => session.Client.GetSettingsAsync(ct));
-        if (!systems.IsSuccess || !settings.IsSuccess)
+        if (AgentLaunchSetup.Load(session) is not { } setup)
         {
-            session.Report(systems.IsSuccess ? settings : systems);
             return;
         }
 
-        if (AgentChoice.BuiltIn(settings.Value ?? new AppConfig(), systems.Value ?? []) is not { } choice)
+        if (AgentChoice.BuiltIn(setup.Settings, setup.Systems) is not { } choice)
         {
             session.Console.WriteStatus("No active agent system is configured. Set one up under Agents > Agent Systems.");
             return;
         }
 
-        HeadlessAgentResult result = session.Console.RunStatus($"{activity} with {choice.System.Name}...", () => tools.Headless.Run(choice, prompt, checkout));
+        ProjectAgentTools tools = flows.Create(session.Console, setup.Settings);
+        HeadlessAgentResult result;
+        using (CtrlCCancellation cancel = new())
+        {
+            result = session.Console.RunStatus($"{activity} with {choice.System.Name}... (Ctrl+C stops it)", () => tools.Headless.Run(choice, prompt, checkout, cancel.Token));
+        }
+
         foreach (string path in result.ChangedPaths)
         {
             session.Console.WriteStatus($"Warning: the agent changed {path} although it was told not to; review it.");
@@ -150,7 +155,10 @@ public sealed class ProjectAgentFlows(CliSession session, ProjectFlowsFactory fl
 
         if (!result.Ok || result.Json is not { } reply)
         {
-            session.Console.WriteStatus($"{label} failed: {result.Error} Nothing was written.");
+            string error = result.Error ?? "";
+            session.Console.WriteStatus(error.Contains("Nothing was written.", StringComparison.Ordinal)
+                ? $"{label} failed: {error}"
+                : $"{label} failed: {error} Nothing was written.");
             return;
         }
 
@@ -168,7 +176,7 @@ public sealed class ProjectAgentFlows(CliSession session, ProjectFlowsFactory fl
         }
 
         var (values, ignored, summary) = ProjectDocumentMapping.Map(reply, current, allowed, constitutionSection);
-        IReadOnlyList<string> written = values.Count == 0 ? [] : ProjectFieldSaver.Save(session, project.Id, values, "");
+        IReadOnlyList<string> written = values.Count == 0 ? [] : ProjectFieldSaver.Save(session, project.Id, values, "", reportUnchanged: false);
         List<string> parts = [$"{label} complete."];
         parts.Add(written.Count == 0
             ? "No project fields changed; they already match."
@@ -189,19 +197,6 @@ public sealed class ProjectAgentFlows(CliSession session, ProjectFlowsFactory fl
         }
 
         session.Console.WriteStatus(string.Join(' ', parts));
-    }
-
-    private AgentChoice? ChooseAgent(string title)
-    {
-        var systems = session.Call(ct => session.Client.GetAgentSystemsAsync(ct));
-        var settings = session.Call(ct => session.Client.GetSettingsAsync(ct));
-        if (!systems.IsSuccess || !settings.IsSuccess)
-        {
-            session.Report(systems.IsSuccess ? settings : systems);
-            return null;
-        }
-
-        return new AgentSelectionPrompt(session.Console).Choose(systems.Value ?? [], settings.Value ?? new AppConfig(), title);
     }
 
     private JsonObject? Current(Guid projectId)

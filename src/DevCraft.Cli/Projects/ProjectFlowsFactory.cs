@@ -1,23 +1,28 @@
 using DevCraft.Cli.Agents;
 using DevCraft.Core.Automation;
+using DevCraft.Core.Configuration;
 
 namespace DevCraft.Cli.Projects;
 
 /// <summary>
-/// Builds the agent runners for the project flows from the session's console. Production runs agents through the
-/// operator's shell; tests pass fakes; <see cref="None"/> has no runners and the flows say so.
+/// Builds the agent runners for the project flows from the session's console and the service settings. Production
+/// runs agents through the shell configured in <c>settings.Shell</c>, like every other agent launch; tests pass fakes;
+/// <see cref="None"/> has no runners and the flows say so.
 /// </summary>
-public sealed class ProjectFlowsFactory(Func<IConsoleInteraction, ProjectAgentTools?> create)
+public sealed class ProjectFlowsFactory(Func<IConsoleInteraction, AppConfig, ProjectAgentTools>? create)
 {
-    public static readonly ProjectFlowsFactory None = new(_ => null);
+    public static readonly ProjectFlowsFactory None = new(null);
 
-    public static ProjectFlowsFactory Production { get; } = new(console =>
+    public static ProjectFlowsFactory Production { get; } = new((console, settings) =>
     {
-        OperatorShell shell = new();
+        OperatorShell shell = AgentLaunchSetup.ShellFor(settings);
         return new ProjectAgentTools(
-            new InteractiveAgentLauncher(new ShellInteractiveProcessRunner(shell), shell, console),
+            AgentLaunchSetup.LauncherFor(settings, console),
             new HeadlessAgentRunner(shell, new ProcessGitRunner()));
     });
 
-    public ProjectAgentTools? Create(IConsoleInteraction console) => create(console);
+    public bool Available => create is not null;
+
+    public ProjectAgentTools Create(IConsoleInteraction console, AppConfig settings) =>
+        (create ?? throw new InvalidOperationException("Agent flows are not available in this session."))(console, settings);
 }

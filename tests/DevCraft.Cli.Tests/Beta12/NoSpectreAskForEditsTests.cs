@@ -14,7 +14,6 @@ public sealed partial class NoSpectreAskForEditsTests
     {
         ["Assist/AssistAction.cs: \"What should the agent help with?\""] = "the Assist question",
         ["Library/LibraryImportScreen.cs: UrlPrompt"] = "a URL: the GitHub library repository",
-        ["Projects/CreateProjectFlow.cs: \"Folder to create the project in\""] = "a file path: the new project's folder",
         ["WorkItems/WorkItemImportFromUrl.cs: UrlPrompt"] = "a URL: the tracker item to import",
     };
 

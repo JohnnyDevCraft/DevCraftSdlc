@@ -35,6 +35,22 @@ public sealed class RunSkillTests(ServiceFactory factory) : IClassFixture<Servic
         Assert.Equal(harness.LaunchDirectory, run.WorkingDirectory);
         Assert.False(File.Exists(Assert.Single(runner.PromptFiles)));
     }
+
+    [Fact]
+    public async Task NonZeroExitCodeReported()
+    {
+        using var harness = new CliIntegrationHarness(factory);
+        LibraryIntegration.SeedAgentSystem(factory);
+        var name = "Exit Code " + Guid.NewGuid().ToString("N")[..6];
+        var created = await (await factory.Authorized().PostAsJsonAsync("/api/library/skills", new { name, content = "# Text" })).Content.ReadFromJsonAsync<JsonObject>();
+        var runner = new FakeInteractiveProcessRunner { ExitCode = 2 };
+        var console = new FakeConsoleInteraction([], LibraryIntegration.AgentAnswers);
+        var session = harness.Session(console);
+
+        new RunSkill(session, new LibraryConversation(session, runner, new FakeShellRunner((_, _) => new ShellResult(0, "", "")))).Run(created!["id"]!.GetValue<Guid>());
+
+        Assert.Contains($"{LibraryIntegration.SystemName} exited with code 2.", console.StatusMessages);
+    }
 }
 
 /// <summary>TEST-043: Create Skill and its siblings save to the database through the API, not to profile files (TASK-065).</summary>

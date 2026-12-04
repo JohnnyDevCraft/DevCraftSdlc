@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json;
 using DevCraft.Core.Automation;
 
@@ -42,6 +43,10 @@ public sealed class HeadlessAgentRunner(IShellRunner shell, IGitRunner git, Time
                     ? $"{choice.System.Name} was cancelled and stopped. Nothing was written."
                     : $"{choice.System.Name} did not finish within {_timeout.TotalMinutes:0.##} minutes and was stopped. Nothing was written.";
                 return new HeadlessAgentResult(false, null, why, repository ? Changed(workingDirectory, before, headBefore) : []);
+            }
+            catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+            {
+                return new HeadlessAgentResult(false, null, $"Could not start {choice.System.Name}: {exception.Message} Nothing was written.", []);
             }
 
             List<string> changed = repository ? Changed(workingDirectory, before, headBefore) : [];

@@ -55,9 +55,6 @@ public sealed class SituationMenu(CliSession session, InteractiveAgentLauncher? 
         }
     }
 
-    private static InteractiveAgentLauncher ProductionLauncher(CliSession session)
-    {
-        var shell = new OperatorShell(session.Call(ct => session.Client.GetSettingsAsync(ct)).Value?.Shell.Executable);
-        return new InteractiveAgentLauncher(new ShellInteractiveProcessRunner(shell), shell, session.Console);
-    }
+    private static InteractiveAgentLauncher ProductionLauncher(CliSession session) =>
+        AgentLaunchSetup.LauncherFor(session.Call(ct => session.Client.GetSettingsAsync(ct)).Value, session.Console);
 }

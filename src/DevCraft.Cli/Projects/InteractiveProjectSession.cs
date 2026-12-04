@@ -21,7 +21,17 @@ public sealed class InteractiveProjectSession(CliSession session, InteractiveAge
 
         using ProjectHandback handback = new(project.Value);
         string name = project.Value["name"]?.GetValue<string>() ?? "";
-        launcher.Launch(choice, ProjectPrompts.Interactive(task, name, handback.Folder), workingDirectory);
+        int exitCode = launcher.Launch(choice, ProjectPrompts.Interactive(task, name, handback.Folder), workingDirectory);
+        if (exitCode == InteractiveAgentLauncher.NotStarted)
+        {
+            return;
+        }
+
+        if (exitCode != 0)
+        {
+            // Reported, but the hand-back is still offered: what the agent wrote before it stopped is the operator's call.
+            session.Console.WriteStatus($"{choice.System.Name} exited with code {exitCode}.");
+        }
 
         var changed = handback.Changed();
         if (changed.Count == 0)

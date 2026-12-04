@@ -52,7 +52,7 @@ public sealed class AdaptedProjectFlowsTests : IDisposable
             .On("GET", "/api/settings", config);
     }
 
-    private ProjectFlowsFactory Flows(FakeConsoleInteraction console) => new(_ => new ProjectAgentTools(
+    private ProjectFlowsFactory Flows(FakeConsoleInteraction console) => new((_, _) => new ProjectAgentTools(
         new InteractiveAgentLauncher(_runner, new FakeShellRunner((_, _) => new ShellResult(0, "", "")), console),
         new HeadlessAgentRunner(new FakeShellRunner((_, _) => new ShellResult(0, _shellReply, "")), new FakeGitRunner())));
 
@@ -229,8 +229,8 @@ public sealed class AdaptedProjectFlowsTests : IDisposable
             new ProjectTemplate { Name = "Web API", Content = "Use ASP.NET Core minimal APIs." },
             new ProjectTemplate { Name = "Console", Content = "A console app." },
         });
-        var console = new FakeConsoleInteraction([target], ["Web API", "Claude Code"]);
-        console.EnqueueFieldEdit(new Dictionary<string, string> { ["name"] = "Orders", ["remoteRepoUrl"] = "", ["description"] = "Order tracking." });
+        var console = new FakeConsoleInteraction([], ["Web API", "Claude Code"]);
+        console.EnqueueFieldEdit(new Dictionary<string, string> { ["name"] = "Orders", ["remoteRepoUrl"] = "", ["description"] = "Order tracking.", ["folder"] = target });
         console.EnqueueSelectMany("Architecture");
         _runner.OnRun = _ =>
         {
@@ -248,5 +248,87 @@ public sealed class AdaptedProjectFlowsTests : IDisposable
         Assert.Contains("Use ASP.NET Core minimal APIs.", run.PromptText);
         Assert.Equal("Minimal API, SQLite.", Put(api)!["architecture"]!.GetValue<string>());
         Assert.False(Directory.Exists(Path.Combine(target, ".devcraft")));
+    }
+
+    [Fact]
+    public void CreateProjectBadFolderCreatesNoRecord()
+    {
+        var blocker = Path.Combine(_root, "taken");
+        File.WriteAllText(blocker, "a file, not a folder");
+        var api = Api().On("GET", "/api/library/templates", new[] { new ProjectTemplate { Name = "Web API", Content = "c" } });
+        var console = new FakeConsoleInteraction([], ["Web API", "Claude Code"]);
+        console.EnqueueFieldEdit(new Dictionary<string, string> { ["name"] = "Orders", ["remoteRepoUrl"] = "", ["description"] = "", ["folder"] = Path.Combine(blocker, "app") });
+
+        new CreateProjectFlow(CliSessions.Create(api, console), Flows(console)).Run();
+
+        Assert.Empty(api.Sent("POST", "/api/projects"));
+        Assert.Empty(_runner.Runs);
+        Assert.Contains(console.StatusMessages, m => m.StartsWith("Could not create the folder", StringComparison.Ordinal) && m.EndsWith("No project was created.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CreateProjectAsksFolderInTheForm()
+    {
+        var api = Api().On("GET", "/api/library/templates", new[] { new ProjectTemplate { Name = "Web API", Content = "c" } });
+        var console = new FakeConsoleInteraction([], ["Web API", "Claude Code"]);
+        console.EnqueueFieldEdit(new Dictionary<string, string> { ["name"] = "Orders", ["remoteRepoUrl"] = "", ["description"] = "", ["folder"] = Path.Combine(_root, "orders") });
+
+        new CreateProjectFlow(CliSessions.Create(api, console), Flows(console)).Run();
+
+        Assert.Contains(console.FieldEditFields.Single(), f => f.Key == "folder" && f.Required);
+        Assert.Empty(console.AskPrompts);
+    }
+
+    [Fact]
+    public void FailedLaunchIsNotReportedAsNoChanges()
+    {
+        _runner.Throws = new System.ComponentModel.Win32Exception(2, "No such file or directory");
+        var api = Api();
+        var console = new FakeConsoleInteraction([], [ProjectAgentFlows.Discovery, "Claude Code"]);
+
+        RunAction(api, console, ProjectAgentFlows.Discovery);
+
+        Assert.Contains(console.StatusMessages, m => m.StartsWith("Could not start Claude Code", StringComparison.Ordinal));
+        Assert.DoesNotContain("The agent changed no project fields; nothing was saved.", console.StatusMessages);
+        Assert.Null(Put(api));
+    }
+
+    [Fact]
+    public void NonZeroExitCodeReported()
+    {
+        _runner.ExitCode = 3;
+        var api = Api();
+        var console = new FakeConsoleInteraction([], [ProjectAgentFlows.Discovery, "Claude Code"]);
+
+        RunAction(api, console, ProjectAgentFlows.Discovery);
+
+        Assert.Contains("Claude Code exited with code 3.", console.StatusMessages);
+    }
+
+    [Fact]
+    public void HeadlessFailureSaysNothingWrittenOnce()
+    {
+        _shellReply = "I could not read the repository.";
+        var api = Api();
+        var console = new FakeConsoleInteraction([], [ProjectAgentFlows.InferDetails]);
+
+        RunAction(api, console, ProjectAgentFlows.InferDetails);
+
+        var failed = Assert.Single(console.StatusMessages, m => m.StartsWith("Infer Project Details failed", StringComparison.Ordinal));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(failed, "Nothing was written"));
+    }
+
+    [Fact]
+    public void UnchangedHeadlessReplySaysSoOnce()
+    {
+        _shellReply = Reply(new[] { new { name = "ARCH.md", content = "arch v1" } });
+        var api = Api();
+        var console = new FakeConsoleInteraction([], [ProjectAgentFlows.InferDetails]);
+
+        RunAction(api, console, ProjectAgentFlows.InferDetails);
+
+        Assert.Null(Put(api));
+        Assert.Contains(console.StatusMessages, m => m.Contains("No project fields changed", StringComparison.Ordinal));
+        Assert.DoesNotContain("Nothing changed; nothing was saved.", console.StatusMessages);
     }
 }

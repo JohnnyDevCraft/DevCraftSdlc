@@ -10,8 +10,11 @@ namespace DevCraft.Cli.Projects;
 /// </summary>
 public static class ProjectFieldSaver
 {
-    /// <summary>Returns the keys that were written; empty when nothing differed (no call is made) or the save failed.</summary>
-    public static IReadOnlyList<string> Save(CliSession session, Guid projectId, IReadOnlyDictionary<string, string?> values, string? done = null)
+    /// <summary>
+    /// Returns the keys that were written; empty when nothing differed (no call is made) or the save failed. Pass
+    /// <paramref name="reportUnchanged"/> false when the caller reports the unchanged case itself.
+    /// </summary>
+    public static IReadOnlyList<string> Save(CliSession session, Guid projectId, IReadOnlyDictionary<string, string?> values, string? done = null, bool reportUnchanged = true)
     {
         var current = session.Call(ct => session.Client.GetProjectJsonAsync(projectId, ct));
         if (!current.IsSuccess || current.Value is null)
@@ -27,7 +30,11 @@ public static class ProjectFieldSaver
             .ToList();
         if (changed.Count == 0)
         {
-            session.Console.WriteStatus("Nothing changed; nothing was saved.");
+            if (reportUnchanged)
+            {
+                session.Console.WriteStatus("Nothing changed; nothing was saved.");
+            }
+
             return [];
         }
 
