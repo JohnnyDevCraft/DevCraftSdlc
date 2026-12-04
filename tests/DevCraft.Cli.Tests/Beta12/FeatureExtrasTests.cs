@@ -61,6 +61,30 @@ public sealed class FeatureExtrasTests : IDisposable
     }
 
     [Fact]
+    public void ImageUploadReportsUnreadableFile()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var image = Path.Combine(_folder, "locked.png");
+        File.WriteAllBytes(image, [0x89, 0x50, 0x4E, 0x47]);
+        File.SetUnixFileMode(image, UnixFileMode.None);
+        var api = Api();
+        var console = new FakeConsoleInteraction(
+            [],
+            [FeatureDetailScreen.AddComment, FeatureCommentComposer.AddImage, FeatureCommentComposer.Discard, FeatureDetailScreen.Back]);
+        console.EnqueueTextEdit("Draft");
+        console.EnqueueValueEdit("locked.png");
+
+        Run(api, console);
+
+        Assert.Empty(api.Sent("POST", $"/api/features/{_card.Id}/images"));
+        Assert.Contains(console.StatusMessages, m => m.StartsWith($"Could not read {image}"));
+    }
+
+    [Fact]
     public void ImageUploadCancelled()
     {
         var api = Api();

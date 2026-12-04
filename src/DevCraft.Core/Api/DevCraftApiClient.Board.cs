@@ -24,7 +24,17 @@ public sealed partial class DevCraftApiClient
 
     public async Task<ApiResult<FeatureImageUpload>> UploadFeatureImageAsync(Guid id, string filePath, CancellationToken cancellationToken = default)
     {
-        byte[] bytes = await File.ReadAllBytesAsync(filePath, cancellationToken);
+        byte[] bytes;
+        try
+        {
+            bytes = await File.ReadAllBytesAsync(filePath, cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Nothing was sent: an unreadable file is the operator's input, not a service failure.
+            return new ApiResult<FeatureImageUpload>(ApiResultKind.BadInput, $"Could not read {filePath}: {exception.Message}", null);
+        }
+
         ByteArrayContent file = new(bytes);
         file.Headers.ContentType = new MediaTypeHeaderValue(ImageMediaType(filePath));
         MultipartFormDataContent form = new() { { file, "file", Path.GetFileName(filePath) } };
