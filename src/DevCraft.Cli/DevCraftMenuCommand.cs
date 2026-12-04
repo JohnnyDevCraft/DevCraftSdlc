@@ -15,21 +15,8 @@ public static class DevCraftMenuCommand
     private const string Logging = "Logging";
     private const string SituationalConversation = "Situational Conversation";
     private const string Skills = "Skills";
-    private const string ConfigureDevCraft = "Configure DevCraft";
     private const string Back = "Back";
     private const string Exit = "Exit";
-    private const string EditSoul = "Edit Soul";
-    private const string ImportSettings = "Import Settings";
-    private const string CreateSkill = "Create Skill";
-    private const string CreateStandards = "Create Standards";
-    private const string CreateArchitecture = "Create Architecture";
-    private const string CreateProjectType = "Create Project Type";
-    private const string ConfigureSituationalAwareness = "Configure Situational Awareness";
-    private const string ConfigureSupportedClients = "Configure Supported Clients";
-    private const string AddDevCraftToDesktopAgent = "Add DevCraft To Desktop Agent";
-    private const string ReturnToMenuPrompt = "Press Enter to return to the menu";
-    private const string DesktopAgentInstructionsOutOfDateNotice =
-        $"Desktop agent instructions you pasted earlier are now out of date. Copy the new text from {ConfigureDevCraft} > {AddDevCraftToDesktopAgent}.";
     private const string ManagePeople = "Manage People";
     private const string ManageLogs = "Manage Logs";
     private const string ListPeople = "List People";
@@ -96,8 +83,8 @@ public static class DevCraftMenuCommand
             string selected = console.Select(
                 title,
                 profileHome
-                    ? [Logging, SituationalConversation, Skills, ConfigureDevCraft, Exit]
-                    : [ProjectManagement, Logging, SituationalConversation, Skills, ConfigureDevCraft, Exit]);
+                    ? [Logging, SituationalConversation, Skills, Exit]
+                    : [ProjectManagement, Logging, SituationalConversation, Skills, Exit]);
 
             switch (selected)
             {
@@ -114,9 +101,6 @@ public static class DevCraftMenuCommand
                     break;
                 case Skills:
                     notice = RunSkillsMenu(context, console, launcher, projectConfiguration);
-                    break;
-                case ConfigureDevCraft:
-                    notice = LaunchClient(() => RunConfigureDevCraft(context, console, launcher, projectConfiguration, gitRunner, profileHome));
                     break;
             }
         }
@@ -277,88 +261,6 @@ public static class DevCraftMenuCommand
     private static string ProjectTypeChoice(ProfileCatalogDocument projectType)
     {
         return $"{projectType.Name} ({projectType.Slug})";
-    }
-
-    private static void RunConfigureDevCraft(
-        StartupContext context,
-        IConsoleInteraction console,
-        IDevCraftAiSessionLauncher launcher,
-        ProjectDevCraftConfiguration projectConfiguration,
-        IGitRunner gitRunner,
-        bool profileHome)
-    {
-        List<string> choices = [EditSoul, ImportSettings, ConfigureSituationalAwareness, ConfigureSupportedClients, GitToolingConfigurationCommand.ConfigureGitTooling, AddDevCraftToDesktopAgent, CreateSkill, CreateStandards, CreateArchitecture, CreateProjectType, Back];
-
-        console.ShowMenuShell();
-        string selected = console.Select("Configure DevCraft", choices);
-
-        switch (selected)
-        {
-            case Back:
-                return;
-            case EditSoul:
-                SoulEditCommand.Run(context, console);
-                break;
-            case ImportSettings:
-                RunImportSettings(context, console, launcher, projectConfiguration);
-                break;
-            case ConfigureSituationalAwareness:
-                RunConfigureSituationalAwareness(context, console);
-                break;
-            case ConfigureSupportedClients:
-                RunConfigureSupportedClients(context, console);
-                break;
-            case GitToolingConfigurationCommand.ConfigureGitTooling:
-                GitToolingConfigurationCommand.Run(context, console, gitRunner);
-                break;
-            case AddDevCraftToDesktopAgent:
-                ShowDesktopAgentInstructions(context, console);
-                break;
-            case CreateSkill:
-                LaunchProfileCreationSkill(
-                    context,
-                    console,
-                    launcher,
-                    projectConfiguration,
-                    "Create Skill",
-                    "skills/Create-Skill.md",
-                    "templates/skill-template.md",
-                    "Design a new DevCraft skill with the user, write it to the profile skills folder, and update profile configure.json.");
-                break;
-            case CreateStandards:
-                LaunchProfileCreationSkill(
-                    context,
-                    console,
-                    launcher,
-                    projectConfiguration,
-                    "Create Standard",
-                    "skills/Create-Standard.md",
-                    "templates/standard-template.md",
-                    "Design a new DevCraft standard with the user, write it to the profile standards folder, and update profile configure.json.");
-                break;
-            case CreateArchitecture:
-                LaunchProfileCreationSkill(
-                    context,
-                    console,
-                    launcher,
-                    projectConfiguration,
-                    "Create Architecture",
-                    "skills/Create-Architecture.md",
-                    "templates/architecture-template.md",
-                    "Design a new DevCraft architecture with the user, write it to the profile architectures folder, and update profile configure.json.");
-                break;
-            case CreateProjectType:
-                LaunchProfileCreationSkill(
-                    context,
-                    console,
-                    launcher,
-                    projectConfiguration,
-                    "Create Project Type",
-                    "skills/Create-Project-Type.md",
-                    "templates/project-type-template.md",
-                    "Design a new DevCraft project type with the user, write it to the profile project-types folder, and update profile configure.json.");
-                break;
-        }
     }
 
     private static string? RunLoggingMenu(
@@ -951,115 +853,6 @@ public static class DevCraftMenuCommand
         return preview.Length <= 80 ? preview : $"{preview[..77]}...";
     }
 
-    private static void RunConfigureSupportedClients(StartupContext context, IConsoleInteraction console)
-    {
-        while (true)
-        {
-            DevCraftProfileConfiguration configuration = ProfileConfigurationReader.Read(context.ProfileDirectory);
-            IReadOnlyList<SupportedTerminalClient> clients = configuration.SupportedClients;
-
-            if (clients.Count == 0)
-            {
-                console.WriteStatus("There are no supported clients to configure.");
-                return;
-            }
-
-            List<string> choices = clients.Select(ClientChoice).Append(Back).ToList();
-            console.ShowMenuShell();
-            string selected = console.Select("Configure Supported Clients", choices);
-
-            if (selected == Back)
-            {
-                return;
-            }
-
-            SupportedTerminalClient client = clients.First(item => selected.EndsWith($"({item.Slug})", StringComparison.Ordinal));
-            RunSupportedClientEditMenu(context, console, configuration, client);
-        }
-    }
-
-    private static void RunSupportedClientEditMenu(
-        StartupContext context,
-        IConsoleInteraction console,
-        DevCraftProfileConfiguration configuration,
-        SupportedTerminalClient client)
-    {
-        console.ShowMenuShell();
-        string selected = console.Select(ClientChoice(client), [Edit, Back]);
-
-        if (selected == Back)
-        {
-            return;
-        }
-
-        FieldEditResult fields = console.EditFields(new FieldEditOptions(
-            "Supported Client",
-            [
-                new FieldEditField("name", "Client name", client.Name, Required: true),
-                new FieldEditField("slug", "Client slug", client.Slug, Required: true),
-                new FieldEditField("scanBinary", "Scan binary path", client.Scan.BinaryPath, Required: true),
-                new FieldEditField("sessionBinary", "Session binary path", client.Session.BinaryPath, Required: true),
-            ]));
-        TextEditResult description = console.EditText(new TextEditOptions("Client Description", client.Description));
-        TextEditResult scanDescription = console.EditText(new TextEditOptions("Scan Operation Description", client.Scan.Description));
-        TextEditResult scanArguments = console.EditText(new TextEditOptions("Scan Arguments", string.Join(Environment.NewLine, client.Scan.Arguments)));
-        TextEditResult sessionDescription = console.EditText(new TextEditOptions("Session Operation Description", client.Session.Description));
-        TextEditResult sessionArguments = console.EditText(new TextEditOptions("Session Arguments", string.Join(Environment.NewLine, client.Session.Arguments)));
-
-        if (!fields.Saved || !description.Saved || !scanDescription.Saved || !scanArguments.Saved || !sessionDescription.Saved || !sessionArguments.Saved)
-        {
-            console.WriteStatus("Supported client was not changed.");
-            return;
-        }
-
-        string name = FieldValue(fields, "name");
-        string slug = FieldValue(fields, "slug");
-        string scanBinary = FieldValue(fields, "scanBinary");
-        string sessionBinary = FieldValue(fields, "sessionBinary");
-
-        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(slug) || string.IsNullOrWhiteSpace(scanBinary) || string.IsNullOrWhiteSpace(sessionBinary))
-        {
-            console.WriteStatus("Supported client was not changed. Name, slug, scan binary, and session binary are required.");
-            return;
-        }
-
-        SupportedTerminalClient updated = new(
-            slug.Trim(),
-            name.Trim(),
-            description.Text.Trim(),
-            new TerminalClientOperation(
-                scanDescription.Text.Trim(),
-                scanBinary.Trim(),
-                ParseArgumentLines(scanArguments.Text)),
-            new TerminalClientOperation(
-                sessionDescription.Text.Trim(),
-                sessionBinary.Trim(),
-                ParseArgumentLines(sessionArguments.Text)));
-        List<SupportedTerminalClient> clients = configuration.SupportedClients.ToList();
-        int index = clients.FindIndex(item => item.Slug.Equals(client.Slug, StringComparison.OrdinalIgnoreCase));
-
-        if (index >= 0)
-        {
-            clients[index] = updated;
-        }
-        else
-        {
-            clients.Add(updated);
-        }
-
-        DevCraftProfileConfigurationWriter.Write(context.ProfileDirectory, configuration with { SupportedClients = clients });
-        console.WriteStatus("Supported client updated.");
-    }
-
-    private static IReadOnlyList<string> ParseArgumentLines(string value)
-    {
-        return value
-            .Split(["\r\n", "\n"], StringSplitOptions.None)
-            .Select(argument => argument.Trim())
-            .Where(argument => argument.Length > 0)
-            .ToList();
-    }
-
     private static string FieldValue(FieldEditResult result, string key)
     {
         return result.Values.TryGetValue(key, out string? value)
@@ -1067,144 +860,6 @@ public static class DevCraftMenuCommand
             : string.Empty;
     }
 
-    private static void RunConfigureSituationalAwareness(StartupContext context, IConsoleInteraction console)
-    {
-        DevCraftProfileConfiguration oldConfiguration = ProfileConfigurationReader.Read(context.ProfileDirectory);
-        bool enabled = console.Select("Enable Situational Awareness", ["No", "Yes"]) == "Yes";
-        string scale = oldConfiguration.SituationScale;
-        string storage = oldConfiguration.SituationStorage;
-        string? connection = oldConfiguration.SituationConnection;
-
-        if (enabled)
-        {
-            scale = console.Select("Use Sprints or Months & Weeks", ["Months & Weeks", "Sprints"]) == "Sprints"
-                ? SituationScale.Sprint
-                : SituationScale.Weeks;
-            storage = console.Select("Use File or Database", ["File", "Database"]) == "Database"
-                ? SituationStorage.Database
-                : SituationStorage.File;
-
-            if (storage == SituationStorage.Database)
-            {
-                console.WriteStatus(MongoDockerInstructions.Text);
-                connection = console.EditValue(
-                    "Database Connection String",
-                    "Connection string",
-                    connection ?? string.Empty,
-                    required: true) is { Saved: true } edit
-                    ? edit.Value.Trim()
-                    : connection;
-
-                if (string.IsNullOrWhiteSpace(connection))
-                {
-                    console.WriteStatus("A database connection string is required. Situational awareness was not changed.");
-                    return;
-                }
-            }
-            else
-            {
-                connection = null;
-            }
-        }
-
-        DevCraftProfileConfiguration newConfiguration = oldConfiguration with
-        {
-            SituationEnabled = enabled,
-            SituationScale = SituationScale.Normalize(scale),
-            SituationStorage = SituationStorage.Normalize(storage),
-            SituationConnection = string.IsNullOrWhiteSpace(connection) ? null : connection.Trim(),
-        };
-
-        string previousInstructions = DesktopAgentInstructionsBuilder.Build(context.ProfileDirectory);
-
-        SituationMigrationService.Migrate(context.ProfileDirectory, oldConfiguration, newConfiguration);
-        DevCraftProfileConfigurationWriter.Write(context.ProfileDirectory, newConfiguration);
-        console.WriteStatus("Situational awareness configuration updated.");
-
-        if (DesktopAgentInstructionsBuilder.Build(context.ProfileDirectory) != previousInstructions)
-        {
-            console.WriteStatus(DesktopAgentInstructionsOutOfDateNotice);
-            console.WaitForEnter(ReturnToMenuPrompt);
-        }
-    }
-
-    private static void ShowDesktopAgentInstructions(StartupContext context, IConsoleInteraction console)
-    {
-        console.WriteStatus("Copy and paste this text into your desktop agent's instructions:");
-        console.WriteStatus(DesktopAgentInstructionsBuilder.Build(context.ProfileDirectory));
-        console.WaitForEnter(ReturnToMenuPrompt);
-    }
-
-    private static void RunImportSettings(
-        StartupContext context,
-        IConsoleInteraction console,
-        IDevCraftAiSessionLauncher launcher,
-        ProjectDevCraftConfiguration projectConfiguration)
-    {
-        console.ShowMenuShell();
-        string importPath = console.Ask("What folder do you want to import from?");
-        string importSkillPath = Path.Combine(context.ProfileDirectory, "skills", "DevCraft-Import.md");
-
-        launcher.Launch(
-            context,
-            projectConfiguration,
-            SelectHandoff(context, console),
-            $"""
-            Import DevCraft settings from a local documentation repository into the profile-level DevCraft folder.
-
-            Import source folder: {importPath}
-            DevCraft Import skill: {importSkillPath}
-            Profile DevCraft folder: {context.ProfileDirectory}
-            Profile configure file: {Path.Combine(context.ProfileDirectory, "configure.json")}
-
-            Read the DevCraft Import skill first. Then inspect the import source folder for these folders:
-            - standards
-            - architectures
-            - project-types
-            - skills
-
-            Copy valid Markdown files into the matching profile-level DevCraft folders and update profile configure.json with every imported item.
-            """);
-    }
-
-    private static void LaunchProfileCreationSkill(
-        StartupContext context,
-        IConsoleInteraction console,
-        IDevCraftAiSessionLauncher launcher,
-        ProjectDevCraftConfiguration projectConfiguration,
-        string skillName,
-        string skillRelativePath,
-        string templateRelativePath,
-        string task)
-    {
-        string skillPath = ProfilePath(context, skillRelativePath);
-        string templatePath = ProfilePath(context, templateRelativePath);
-
-        launcher.Launch(
-            context,
-            projectConfiguration,
-            SelectHandoff(context, console),
-            $"""
-            Configure DevCraft: {skillName}.
-
-            Task: {task}
-
-            Skill file: {skillPath}
-            Template file: {templatePath}
-            Profile DevCraft folder: {context.ProfileDirectory}
-            Profile configure file: {Path.Combine(context.ProfileDirectory, "configure.json")}
-            Repository configure file: {ProjectDevCraftConfigurationStore.PathFor(context.CurrentDirectory)}
-            Current repository: {context.CurrentDirectory}
-
-            Read the three core DevCraft files, the skill file, and the template file before asking questions or writing files.
-
-            Before creating the new item, ask the user where it should be created:
-            - Current repository: create it in this repository as reusable library content for other people to use later.
-            - Profile DevCraft folder: create it in the profile-level DevCraft folder and update the profile configure.json catalog immediately.
-
-            If the user chooses the current repository, use the matching repository library folder for the item type and do not silently add it to the profile catalog.
-            If the user chooses the profile DevCraft folder, write it to the matching profile folder and update profile configure.json with the new slug, name, description, and path.
-            """);
     }
 
     private static string? RunSkillsMenu(

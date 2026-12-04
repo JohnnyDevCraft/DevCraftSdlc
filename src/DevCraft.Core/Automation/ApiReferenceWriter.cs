@@ -17,7 +17,7 @@ public static class ApiReferenceWriter
         ["GET /api/sa-log"] = "`contains=` (case-insensitive text), `from=`, `to=` (ISO dates; a date-only `to` covers that day), `summaryId=`",
         ["GET /api/workitems"] = "`projectId=` (only Work Items linked to that Project, including multi-project ones)",
         ["GET /api/summaries"] = "`contains=`, `from=`, `to=` (overlap with the covered range), `summaryId=`",
-        ["GET /api/service-log"] = "`date=` (YYYY-MM-DD, from `/api/service-log/dates`), `contains=`, `level=`, `category=`, `from=`, `to=`, `page=`, `pageSize=`",
+        ["GET /api/service-log"] = "`date=` (YYYY-MM-DD, from `/api/service-log/dates`), `contains=`, `level=` (exact: Trace, Debug, Information, Warning, Error or Critical), `from=`, `to=`, `sort=` (start, end or level), `desc=`, `page=`, `pageSize=` (up to 500)",
     };
 
     private static readonly string[] ApprovalPrefixes =

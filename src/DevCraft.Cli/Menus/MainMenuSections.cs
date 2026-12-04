@@ -12,6 +12,7 @@ public static class MainMenuSections
         [MainMenu.WorkItems] = new WorkItemsMenu(),
         [MainMenu.Agents] = new Agents.AgentsMenu(),
         [MainMenu.Library] = new Library.LibraryMenu(),
+        [MainMenu.Settings] = new Settings.SettingsMenu(),
     };
 
     public static void Wire(CliScreens screens)

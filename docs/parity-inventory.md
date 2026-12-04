@@ -137,11 +137,30 @@ Status values:
 
 | UI route or control | API call | CLI equivalent | Test | Status |
 |---|---|---|---|---|
+| Settings > AppConfig.json form (General, Database, Automation, WorkItem Init agent, Summary agent, Git, Shell & situation) | `GET /api/settings`, `PUT /api/settings` | DevCraft Settings > Edit Settings: one pre-filled `EditFields` form per UI group. Save re-reads the settings as a `JsonObject`, applies only the edited paths and PUTs the whole object (AN-08) | `SettingsFormTests.AllSpecFieldsPresentAndPrefilled`, `SettingsFormTests.GroupsMirrorTheUi`, `SettingsSaveTests.UnshownKeysSurviveSave`, `SettingsSaveTests.OnlyEditedPathChanges`, `SettingsSaveTests.ConcurrentServiceWriteSurvivesSave`, `SettingsSaveIntegrationTests.SavedFileEqualsOriginalExceptEditedPath` | Parity |
+| Database connection string field | `PUT /api/settings` | The password is masked on display; the stored value is sent unchanged unless edited | `SettingsSaveTests.ConnectionPasswordMasked`, `SettingsSaveTests.UneditedConnectionSentUnchanged` | Parity |
+| "Restart the service to apply" notice | - | Names each edited restart field (data folder with the token and database warning, AN-09) and offers to stop and start the service. Live fields are not named | `SettingsSaveTests.RestartFieldsNamed`, `SettingsSaveTests.DataFolderNamedAsRestart`, `SettingsSaveTests.LiveFieldsNotFlagged` | CLI adds |
+| Reload button | `GET /api/settings` | Each group form loads fresh settings when opened | `SettingsSaveTests.OnlyEditedPathChanges` | Parity |
+| Service: Install, Start, Stop, Uninstall, Refresh (state) | service manager (UI through the service) | DevCraft Settings > Service Control, through `ServiceManagerFactory` as `devcraft service` does; Uninstall asks first | `ServiceControlScreenTests.InstallStartStopUninstallStatusDelegate`, `ServiceControlScreenTests.UninstallDeclinedDoesNothing` | Parity |
+| Health indicator details | `GET /api/health` | Service Control > Show status and health: status, version, URL, data folder, settings file | `ServiceControlScreenTests.HealthShown`, `ServiceControlScreenTests.HealthUnreachableIsReportedNotRecovered` | Parity |
+| Service log dialog: date, level, text, sort, direction, paging, detail | `GET /api/service-log/dates`, `GET /api/service-log` | DevCraft Settings > Service Log: date picker, filter form (level exact), `t` reverses order, paging (page size capped at 500), Enter opens the detail | `ServiceLogBrowserTests.DateLevelTextSortPaging`, `ServiceLogBrowserTests.PageSizeCappedAt500`, `ServiceLogBrowserTests.DetailView`, `ApiReferenceHasNoCategoryParam` (Core) | Parity |
+| Rescan agents | `POST /api/agent-systems/scan` | DevCraft Settings > Rescan Agents: `Found: a, b · Missing: c`, as the UI shows it | `SettingsAdminTests.RescansCallEndpoints` | Parity |
+| Rescan terminals | `GET /api/terminals` (discovers on every call) | DevCraft Settings > Rescan Terminals: installed terminals, platform default and selection | `SettingsAdminTests.RescansCallEndpoints` | Parity |
+| Library > Import library from DevCraft 1.x; Import from URL | Library import endpoints (Phase 6) | DevCraft Settings > Import Existing Library and Import Library from URL, through the `CliScreens.ImportLibraryFolder` and `ImportLibraryUrl` hooks wired by Phase 6 | `SettingsAdminTests.ImportsReachableFromSettings` | Parity |
+| Situational awareness > Import from DevCraft 1.x | Situational import endpoint (Phase 7) | DevCraft Settings > Import Situational Awareness Logs, through the `CliScreens.ImportSituationLogs` hook wired by Phase 7 | `SettingsAdminTests.ImportsReachableFromSettings` | Parity |
+| Trello watchers: Connect (API key, authorize page, wait) | `POST /api/trello/connect`, `GET /api/trello/connection` | DevCraft Settings > Trello > Connect: optional 32-character key in an `EditFields` form, prints `authorizeUrl` and opens the default browser (`IBrowserLauncher`), polls every 2 s for up to 10 minutes, Esc cancels | `TrelloScreenTests.ConnectOpensBrowserAndPolls`, `TrelloScreenTests.PollTimesOutAfterTenMinutes`, `TrelloScreenTests.CancelStops`, `TrelloScreenTests.ReconnectWaitsForTheNewAccount` | Parity |
+| Trello watchers: table, Remove | `GET /api/watchers/trello`, `DELETE /api/watchers/trello/{id}` | Trello > Watchers: navigable list with run status and the failed-card label note; open a row to remove it after the UI's confirmation | `TrelloScreenTests.RemoveConfirms`, `TrelloScreenTests.RemoveDeclinedKeepsWatcher` | Parity |
+| Trello watchers: Add a watcher wizard | `GET /api/trello/boards`, `GET /api/trello/boards/{id}/lists`, `POST /api/watchers/trello` | Trello > Add watcher: board, intake list, imported list (never the intake list), interval and Auto Ready form; Auto Ready shows the UI's warning verbatim and asks first | `TrelloScreenTests.AddWatcherShowsAutoReadyWarning`, `TrelloScreenTests.AutoReadyDeclinedAddsNothing`, `TrelloScreenTests.IntervalOutOfRangeReopensForm` | Parity |
+| Trello watchers: Poll now | `POST /api/watchers/trello/poll` | Trello > Poll watchers now: prints each watcher's refreshed status | `TrelloScreenTests.PollNow` | Parity |
+| API token (browser only) | - | The CLI reads the token file itself | `DevCraftApiConnectionTests` | Visual only |
+| (none) | - | DevCraft Settings > Edit Soul (soul.md answers; no longer edits the default agent) | `SettingsAdminTests.EditSoulStillAvailable`, `SoulEditCommandTests` | CLI adds |
+| (none) | - | No Settings screen writes the profile `configure.json` situation, feature type, Git tooling or supported client keys, or the soul's default agent | `NoDuplicateSettingsStoreTests.NoCliScreenWritesProfileConfigureJson`, `NoDuplicateSettingsStoreTests.NoCliSourceWritesTheListedProfileKeys` | Parity |
 
 ## Agent instructions
 
 | UI route or control | API call | CLI equivalent | Test | Status |
 |---|---|---|---|---|
+| `/settings/agent-instructions`: instructions text, MCP JSON, Codex TOML, copy buttons | `GET /api/agent-instructions` | DevCraft Settings > Desktop Agent Instructions: prints all three; each can be written to a file the operator names (asks before replacing) | `SettingsAdminTests.DesktopInstructionsShownAndWritable`, `SettingsAdminTests.ExistingFileNotOverwrittenWithoutConsent` | CLI differs |
 
 ## Disposition of existing CLI commands and menu actions
 
@@ -168,3 +187,6 @@ Confirmed in Clarification C2. Anything not listed defaults to "kept, adapted to
 | `devcraft merge` | Superseded | Prints "Import library content under Library > Import Existing Library" and exits 0 |
 | `devcraft select-agent` | Superseded | Prints "Configure agents under Agents > Agent Systems" and exits 0 |
 | Supported terminal clients (`SupportedClients`, incl. GitHub Copilot) | Superseded | Agents > Agent Systems. Copilot users lose the legacy client: the agent system scanner knows Claude Code and Codex only, and there is no route to create a system |
+| Configure DevCraft menu | Removed | DevCraft Settings (Package 8); the profile `configure.json` stays on disk untouched |
+| Add DevCraft To Desktop Agent | Adapted | DevCraft Settings > Desktop Agent Instructions, built by the service |
+| Configure DevCraft > Import Settings (agent launch) | Superseded | DevCraft Settings > Import Existing Library |
