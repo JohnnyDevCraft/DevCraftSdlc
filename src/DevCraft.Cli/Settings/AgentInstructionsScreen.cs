@@ -14,6 +14,7 @@ public sealed class AgentInstructionsScreen(CliSession session)
     public const string WriteJson = "Write MCP JSON to a file";
     public const string WriteToml = "Write Codex TOML to a file";
     public const string Back = "Back";
+    public const string CodexConfigPath = "~/.codex/config.toml";
 
     public void Run()
     {
@@ -45,13 +46,13 @@ public sealed class AgentInstructionsScreen(CliSession session)
             switch (choice)
             {
                 case WriteText:
-                    Write("instructions", instructions.Text);
+                    Write("instructions", instructions.Text, "");
                     break;
                 case WriteJson when instructions.Mcp is not null:
-                    Write("MCP JSON", instructions.Mcp.Json);
+                    Write("MCP JSON", instructions.Mcp.Json, "");
                     break;
                 case WriteToml when instructions.Mcp is not null:
-                    Write("Codex TOML", instructions.Mcp.CodexToml);
+                    Write("Codex TOML", instructions.Mcp.CodexToml, CodexConfigPath);
                     break;
                 default:
                     return;
@@ -59,12 +60,13 @@ public sealed class AgentInstructionsScreen(CliSession session)
         }
     }
 
-    private void Write(string what, string content)
+    private void Write(string what, string content, string suggested)
     {
-        // A file path is one of the free-text prompts TASK-106 allows Ask for.
-        string path = session.Console.Ask($"File to write the {what} to (blank to cancel)").Trim();
-        if (path.Length == 0)
+        ValueEditResult answer = session.Console.EditValue($"Write the {what}", "File", suggested, required: true);
+        string path = answer.Value.Trim().Trim('"', '\'');
+        if (!answer.Saved || path.Length == 0)
         {
+            session.Console.WriteStatus("Nothing was written.");
             return;
         }
 

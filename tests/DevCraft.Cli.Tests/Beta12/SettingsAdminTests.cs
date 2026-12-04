@@ -44,12 +44,15 @@ public sealed class SettingsAdminTests : IDisposable
         var instructions = Path.Combine(_folder, "instructions.md");
         var json = Path.Combine(_folder, "mcp.json");
         var toml = Path.Combine(_folder, "codex.toml");
-        var console = new FakeConsoleInteraction([instructions, json, toml],
+        var console = new FakeConsoleInteraction([],
         [
             SettingsMenu.DesktopInstructions,
             AgentInstructionsScreen.WriteText, AgentInstructionsScreen.WriteJson, AgentInstructionsScreen.WriteToml, AgentInstructionsScreen.Back,
             SettingsMenu.Back,
         ]);
+        console.EnqueueValueEdit(instructions);
+        console.EnqueueValueEdit(json);
+        console.EnqueueValueEdit(toml);
 
         Menu().Run(CliSessions.Create(api, console));
 
@@ -59,7 +62,8 @@ public sealed class SettingsAdminTests : IDisposable
         Assert.Equal("DevCraft desktop instructions text", File.ReadAllText(instructions));
         Assert.Equal("{\"mcpServers\":{}}", File.ReadAllText(json));
         Assert.Equal("[mcp_servers.devcraft]", File.ReadAllText(toml));
-        Assert.Equal(3, console.AskPrompts.Count);
+        Assert.Empty(console.AskPrompts);
+        Assert.Equal(["", "", "~/.codex/config.toml"], console.ValueEditInitialValues);
     }
 
     [Fact]
@@ -68,7 +72,8 @@ public sealed class SettingsAdminTests : IDisposable
         var api = new FakeApi().On("GET", "/api/agent-instructions", new { text = "new text", mcp = (object?)null });
         var target = Path.Combine(_folder, "keep.md");
         File.WriteAllText(target, "old");
-        var console = new FakeConsoleInteraction([target], [SettingsMenu.DesktopInstructions, AgentInstructionsScreen.WriteText, "No", AgentInstructionsScreen.Back, SettingsMenu.Back]);
+        var console = new FakeConsoleInteraction([], [SettingsMenu.DesktopInstructions, AgentInstructionsScreen.WriteText, "No", AgentInstructionsScreen.Back, SettingsMenu.Back]);
+        console.EnqueueValueEdit(target);
 
         Menu().Run(CliSessions.Create(api, console));
 

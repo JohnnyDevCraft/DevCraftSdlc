@@ -44,9 +44,10 @@ public sealed class FeatureExtrasTests : IDisposable
         File.WriteAllBytes(image, [0x89, 0x50, 0x4E, 0x47]);
         var api = Api();
         var console = new FakeConsoleInteraction(
-            ["shot.png"],
+            [],
             [FeatureDetailScreen.AddComment, FeatureCommentComposer.AddImage, FeatureCommentComposer.PostEntry, FeatureDetailScreen.Back]);
         console.EnqueueTextEdit("See the screenshot");
+        console.EnqueueValueEdit("shot.png");
 
         Run(api, console);
 
@@ -55,7 +56,24 @@ public sealed class FeatureExtrasTests : IDisposable
         Assert.Contains("filename=shot.png", upload.Body);
         var body = JsonNode.Parse(api.Sent("POST", $"/api/features/{_card.Id}/log").Single().Body!)!;
         Assert.Equal("See the screenshot\n\n![shot](images/x/shot.png)", body["comment"]!.GetValue<string>());
-        Assert.Equal(FeatureCommentComposer.ImagePathPrompt, console.AskPrompts.Single());
+        Assert.Empty(console.AskPrompts);
+        Assert.Equal("", console.ValueEditInitialValues.Single());
+    }
+
+    [Fact]
+    public void ImageUploadCancelled()
+    {
+        var api = Api();
+        var console = new FakeConsoleInteraction(
+            [],
+            [FeatureDetailScreen.AddComment, FeatureCommentComposer.AddImage, FeatureCommentComposer.Discard, FeatureDetailScreen.Back]);
+        console.EnqueueTextEdit("Draft");
+        console.EnqueueValueEdit("shot.png", saved: false);
+
+        Run(api, console);
+
+        Assert.Empty(api.Sent("POST", $"/api/features/{_card.Id}/images"));
+        Assert.Empty(console.AskPrompts);
     }
 
     [Theory]
@@ -66,9 +84,10 @@ public sealed class FeatureExtrasTests : IDisposable
         File.WriteAllText(Path.Combine(_folder, "notes.txt"), "not an image");
         var api = Api();
         var console = new FakeConsoleInteraction(
-            [file],
+            [],
             [FeatureDetailScreen.AddComment, FeatureCommentComposer.AddImage, FeatureCommentComposer.Discard, FeatureDetailScreen.Back]);
         console.EnqueueTextEdit("Draft");
+        console.EnqueueValueEdit(file);
 
         Run(api, console);
 
@@ -81,15 +100,32 @@ public sealed class FeatureExtrasTests : IDisposable
     public void ExportWritesFile()
     {
         var api = Api();
-        var console = new FakeConsoleInteraction(["", "out/custom.md"], [FeatureDetailScreen.Export, FeatureDetailScreen.Export, FeatureDetailScreen.Back]);
+        var console = new FakeConsoleInteraction([], [FeatureDetailScreen.Export, FeatureDetailScreen.Export, FeatureDetailScreen.Back]);
+        console.EnqueueValueEdit(Path.Combine(_folder, "login-page-fix.md"));
+        console.EnqueueValueEdit("out/custom.md");
 
         Run(api, console);
 
         var defaultFile = Path.Combine(_folder, "login-page-fix.md");
         Assert.Equal("# Login Page: Fix?\n\nExported body\n", File.ReadAllText(defaultFile));
         Assert.True(File.Exists(Path.Combine(_folder, "out", "custom.md")));
-        Assert.Contains("./login-page-fix.md", console.AskPrompts[0]);
+        Assert.Equal(defaultFile, console.ValueEditInitialValues[0]);
+        Assert.Empty(console.AskPrompts);
         Assert.Contains(console.StatusMessages, m => m.Contains($"to {defaultFile}"));
+    }
+
+    [Fact]
+    public void ExportCancelled()
+    {
+        var api = Api();
+        var console = new FakeConsoleInteraction([], [FeatureDetailScreen.Export, FeatureDetailScreen.Back]);
+        console.EnqueueValueEdit(Path.Combine(_folder, "login-page-fix.md"), saved: false);
+
+        Run(api, console);
+
+        Assert.Empty(api.Sent("GET", $"/api/features/{_card.Id}/export"));
+        Assert.False(File.Exists(Path.Combine(_folder, "login-page-fix.md")));
+        Assert.Contains("Export cancelled; nothing was written.", console.StatusMessages);
     }
 
     [Fact]

@@ -7,12 +7,22 @@ namespace DevCraft.Cli.Board;
 /// <summary>Writes the Feature's Markdown export to a file the operator picks, by default <c>./&lt;feature-slug&gt;.md</c> (TASK-026).</summary>
 public sealed class FeatureExporter(CliSession session)
 {
+    public const string Cancelled = "Export cancelled; nothing was written.";
+
     public static string DefaultFileName(FeatureCard card) => $"{SlugGenerator.Create(card.Name)}.md";
 
     public string? Export(FeatureCard card)
     {
-        string answer = session.Console.Ask($"Export to which file? (Enter for ./{DefaultFileName(card)})").Trim().Trim('"', '\'');
-        string path = Path.GetFullPath(answer.Length == 0 ? DefaultFileName(card) : answer, session.LaunchDirectory);
+        string suggested = Path.Combine(session.LaunchDirectory, DefaultFileName(card));
+        ValueEditResult answer = session.Console.EditValue($"Export {card.Name}", "File", suggested, required: true);
+        string chosen = answer.Value.Trim().Trim('"', '\'');
+        if (!answer.Saved || chosen.Length == 0)
+        {
+            session.Console.WriteStatus(Cancelled);
+            return null;
+        }
+
+        string path = Path.GetFullPath(chosen, session.LaunchDirectory);
 
         ApiResult<string> export = session.Call(ct => session.Client.ExportFeatureAsync(card.Id, ct));
         if (!export.IsSuccess || export.Value is null)

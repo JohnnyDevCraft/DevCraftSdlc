@@ -13,11 +13,8 @@ public sealed partial class NoSpectreAskForEditsTests
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.Ordinal)
     {
         ["Assist/AssistAction.cs: \"What should the agent help with?\""] = "the Assist question",
-        ["Board/FeatureCommentComposer.cs: ImagePathPrompt"] = "a file path: the image to upload into the comment",
-        ["Board/FeatureExporter.cs: $\"Export to which file? (Enter for ./{DefaultFileName(card)})\""] = "a file path: the export target",
         ["Library/LibraryImportScreen.cs: UrlPrompt"] = "a URL: the GitHub library repository",
         ["Projects/CreateProjectFlow.cs: \"Folder to create the project in\""] = "a file path: the new project's folder",
-        ["Settings/AgentInstructionsScreen.cs: $\"File to write the {what} to (blank to cancel)\""] = "a file path: where to write the desktop instructions",
         ["WorkItems/WorkItemImportFromUrl.cs: UrlPrompt"] = "a URL: the tracker item to import",
     };
 

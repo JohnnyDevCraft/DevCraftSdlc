@@ -74,11 +74,12 @@ public sealed class FeatureCommentComposer(CliSession session)
         }
     }
 
-    /// <summary>Uploads an image from a path; returns its Markdown, or null when the file is missing or not an image.</summary>
+    /// <summary>Uploads an image from a path; returns its Markdown, or null when cancelled or the file is missing or not an image.</summary>
     public string? Upload(FeatureCard card)
     {
-        string path = session.Console.Ask(ImagePathPrompt).Trim().Trim('"', '\'');
-        if (path.Length == 0)
+        ValueEditResult answer = session.Console.EditValue($"Add Image - {card.Name}", ImagePathPrompt, "");
+        string path = answer.Value.Trim().Trim('"', '\'');
+        if (!answer.Saved || path.Length == 0)
         {
             return null;
         }
