@@ -48,17 +48,12 @@ public static class DevCraftMenuCommand
                 ? "What do you want to work on?"
                 : $"{notice}{Environment.NewLine}{Environment.NewLine}What do you want to work on?";
             notice = null;
-            string selected = console.Select(
-                title,
-                profileHome
-                    ? [Skills, Exit]
-                    : [Skills, Exit]);
+            string selected = console.Select(title, [Skills, Exit]);
 
             switch (selected)
             {
                 case Exit:
                     return;
-                    break;
                 case Skills:
                     notice = RunSkillsMenu(context, console, launcher, projectConfiguration);
                     break;
