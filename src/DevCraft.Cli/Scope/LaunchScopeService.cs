@@ -1,3 +1,4 @@
+using DevCraft.Cli.RepoGroups;
 using DevCraft.Core.Api;
 using DevCraft.Core.Scope;
 
@@ -13,7 +14,17 @@ public sealed class LaunchScopeService(IGitRunner git, IDevCraftApiClient client
 
     public ApiResult<LaunchScope> Resolve(string directory, CancellationToken cancellationToken = default)
     {
-        TerminalProcessResult top = git.Run(directory, ["rev-parse", "--show-toplevel"]);
+        TerminalProcessResult top;
+        try
+        {
+            top = git.Run(directory, ["rev-parse", "--show-toplevel"]);
+        }
+        catch (InvalidOperationException exception)
+        {
+            console.WriteStatus($"{exception.Message} Using global scope.");
+            return Ok(LaunchScope.Global);
+        }
+
         string root = top.StandardOutput.Trim();
         if (top.ExitCode != 0 || root.Length == 0)
         {
@@ -49,10 +60,13 @@ public sealed class LaunchScopeService(IGitRunner git, IDevCraftApiClient client
 
     private LaunchScope Choose(string root, IReadOnlyList<ScopeCandidate> candidates)
     {
-        List<string> choices = candidates.Select(c => c.ProjectName).Order(StringComparer.OrdinalIgnoreCase).ToList();
-        choices.Add(GlobalChoice);
-        string answer = console.Select($"Several projects track {root}. Which scope should this session use?", choices);
-        ScopeCandidate? chosen = candidates.FirstOrDefault(c => c.ProjectName == answer);
+        // Names repeat, and a project may even be called "Global (all projects)", so map the chosen label, never the name.
+        List<(string Label, ScopeCandidate Item)> labels = ChoiceLabels.For(candidates, c => c.ProjectName, c => c.ProjectId)
+            .Select(l => l.Label == GlobalChoice ? (Label: $"{l.Label} ({l.Item.ProjectId.ToString()[..8]})", l.Item) : l)
+            .OrderBy(l => l.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        string answer = console.Select($"Several projects track {root}. Which scope should this session use?", [.. labels.Select(l => l.Label), GlobalChoice]);
+        ScopeCandidate? chosen = answer == GlobalChoice ? null : labels.FirstOrDefault(l => l.Label == answer).Item;
         return chosen is null ? LaunchScope.Global : new LaunchScope(chosen.ProjectId, chosen.ProjectName);
     }
 

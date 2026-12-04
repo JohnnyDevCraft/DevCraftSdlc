@@ -24,8 +24,6 @@ public sealed class RunSkillTests(ServiceFactory factory) : IClassFixture<Servic
         // Edited through the API, as the UI would, after the CLI could have cached the list.
         (await api.PutAsJsonAsync($"/api/library/skills/{id}", new { name, content = "# Edited in the UI" })).EnsureSuccessStatusCode();
         var runner = new FakeInteractiveProcessRunner();
-        string? promptFile = null;
-        runner.OnRun = _ => promptFile = Directory.GetFiles(InteractiveAgentLauncher.PromptFolder).Single(f => File.ReadAllText(f).Contains(name, StringComparison.Ordinal));
         var console = new FakeConsoleInteraction([], LibraryIntegration.AgentAnswers);
         var session = harness.Session(console);
 
@@ -35,8 +33,7 @@ public sealed class RunSkillTests(ServiceFactory factory) : IClassFixture<Servic
         Assert.Contains("# Edited in the UI", run.PromptText);
         Assert.DoesNotContain("# First text", run.PromptText);
         Assert.Equal(harness.LaunchDirectory, run.WorkingDirectory);
-        Assert.NotNull(promptFile);
-        Assert.False(File.Exists(promptFile));
+        Assert.False(File.Exists(Assert.Single(runner.PromptFiles)));
     }
 }
 
@@ -71,6 +68,36 @@ public sealed class CreateLibraryItemTests(ServiceFactory factory) : IClassFixtu
         Assert.Equal(profileBefore, LibraryIntegration.Snapshot(profile));
         Assert.Equal(harnessBefore, harness.Files());
         Assert.Contains(console.StatusMessages, m => m.StartsWith($"Saved {name}", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void OutputFolderIsPrivateAndDeleted()
+    {
+        using var harness = new CliIntegrationHarness(factory);
+        LibraryIntegration.SeedAgentSystem(factory);
+        var runner = new FakeInteractiveProcessRunner();
+        string? output = null;
+        UnixFileMode? mode = null;
+        runner.OnRun = _ =>
+        {
+            output = LibraryIntegration.OutputFile(runner.Runs[^1].PromptText!);
+            if (!OperatingSystem.IsWindows())
+            {
+                mode = File.GetUnixFileMode(Path.GetDirectoryName(output)!);
+            }
+        };
+        var console = new FakeConsoleInteraction([], ["Create Skill", .. LibraryIntegration.AgentAnswers, "Back"]);
+        console.EnqueueFieldEdit(new Dictionary<string, string> { ["name"] = "Private " + Guid.NewGuid().ToString("N")[..6] });
+
+        new LibraryMenu(runner, new FakeShellRunner((_, _) => new ShellResult(0, "", ""))).Run(harness.Session(console));
+
+        Assert.NotNull(output);
+        Assert.StartsWith("devcraft-", Path.GetFileName(Path.GetDirectoryName(output)), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(output)));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, mode);
+        }
     }
 
     [Fact]

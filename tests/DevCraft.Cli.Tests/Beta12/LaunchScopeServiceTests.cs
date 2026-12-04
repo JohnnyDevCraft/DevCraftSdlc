@@ -5,12 +5,12 @@ namespace DevCraft.Cli.Tests.Beta12;
 
 public sealed class LaunchScopeServiceTests
 {
-    private static (FakeApi Api, Project First, Project Second, string Root) Ambiguous()
+    private static (FakeApi Api, Project First, Project Second, string Root) Ambiguous(string firstName = "First", string secondName = "Second")
     {
         var root = Path.Combine(Path.GetTempPath(), "devcraft-scope-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(root, "app"));
-        var first = new Project { Name = "First" };
-        var second = new Project { Name = "Second" };
+        var first = new Project { Name = firstName };
+        var second = new Project { Name = secondName };
         var a = new RepoGroup { Name = "A", Path = root };
         var b = new RepoGroup { Name = "B", Path = root + Path.DirectorySeparatorChar };
         var api = new FakeApi()
@@ -50,6 +50,43 @@ public sealed class LaunchScopeServiceTests
         Assert.Single(console.SelectTitles);
         Assert.True(scope.Value!.IsGlobal);
         Assert.Equal("Scope: Global", scope.Value.Label);
+    }
+
+    [Fact]
+    public void SameNamedCandidatesPickTheChosenProject()
+    {
+        var (api, first, second, root) = Ambiguous("API", "API");
+        var console = new FakeConsoleInteraction([], [$"API ({second.Id.ToString()[..8]})"]);
+
+        var scope = new LaunchScopeService(GitAt(root), api.Client, console).Resolve(root);
+
+        Assert.Equal(second.Id, scope.Value!.ProjectId);
+        Assert.Contains($"API ({first.Id.ToString()[..8]})", console.SelectChoices.Single());
+    }
+
+    [Fact]
+    public void ProjectNamedLikeGlobalIsNotGlobal()
+    {
+        var (api, first, _, root) = Ambiguous(LaunchScopeService.GlobalChoice, "Second");
+        var console = new FakeConsoleInteraction([], [$"{LaunchScopeService.GlobalChoice} ({first.Id.ToString()[..8]})"]);
+
+        var scope = new LaunchScopeService(GitAt(root), api.Client, console).Resolve(root);
+
+        Assert.Equal(first.Id, scope.Value!.ProjectId);
+        Assert.Single(console.SelectChoices.Single(), LaunchScopeService.GlobalChoice);
+    }
+
+    [Fact]
+    public void MissingGitFallsBackToGlobalWithStatus()
+    {
+        var api = new FakeApi();
+        var console = new FakeConsoleInteraction([]);
+
+        var scope = new LaunchScopeService(new ThrowingGitRunner(), api.Client, console).Resolve(Path.GetTempPath());
+
+        Assert.True(scope.Value!.IsGlobal);
+        Assert.Contains(console.StatusMessages, m => m.Contains("Git is not installed", StringComparison.Ordinal) && m.Contains("global scope", StringComparison.Ordinal));
+        Assert.Empty(api.Requests);
     }
 
     [Fact]

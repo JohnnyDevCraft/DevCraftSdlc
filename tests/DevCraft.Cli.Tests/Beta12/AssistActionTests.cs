@@ -50,4 +50,18 @@ public sealed class AssistActionTests
 
         Assert.Empty(api.Sent("POST", "/api/assist/launch"));
     }
+
+    [Fact]
+    public void EmptySettingsBodyReportedNotThrown()
+    {
+        var api = new FakeApi()
+            .On("GET", "/api/agent-systems", new[] { TestData.System("Claude Code") })
+            .On("GET", "/api/settings", "");
+        var console = new FakeConsoleInteraction(["Why is this blocked?"]);
+
+        new AssistAction(CliSessions.Create(api, console)).Run(AssistTargetType.Feature, Guid.NewGuid());
+
+        Assert.Empty(api.Sent("POST", "/api/assist/launch"));
+        Assert.Contains(console.StatusMessages, m => m.Contains("no settings", StringComparison.Ordinal));
+    }
 }

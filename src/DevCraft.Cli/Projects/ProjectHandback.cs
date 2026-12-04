@@ -13,7 +13,8 @@ public sealed class ProjectHandback : IDisposable
 
     public ProjectHandback(JsonObject project)
     {
-        Folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "devcraft-handback-" + Guid.NewGuid().ToString("N"))).FullName;
+        // Private per run (mode 0700 on Unix): other users can't read the fields or swap the files.
+        Folder = Directory.CreateTempSubdirectory("devcraft-handback-").FullName;
         foreach (ProjectField field in ProjectFields.Handback)
         {
             string text = project[field.Key]?.GetValue<string>() ?? "";
@@ -24,14 +25,22 @@ public sealed class ProjectHandback : IDisposable
 
     public string Folder { get; }
 
-    /// <summary>The fields whose file the agent changed, with the new text, in hand-back order.</summary>
+    /// <summary>
+    /// The fields whose file the agent changed, with the new text, in hand-back order. A deleted file is unchanged, so
+    /// deleting never clears a field behind a confirmation that only lists labels.
+    /// </summary>
     public IReadOnlyList<(ProjectField Field, string Text)> Changed()
     {
         List<(ProjectField, string)> changed = [];
         foreach (ProjectField field in ProjectFields.Handback)
         {
             string path = Path.Combine(Folder, field.HandbackFile);
-            string text = File.Exists(path) ? File.ReadAllText(path) : "";
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            string text = File.ReadAllText(path);
             if (Normalize(text) != Normalize(_written[field]))
             {
                 changed.Add((field, text));

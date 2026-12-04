@@ -54,7 +54,25 @@ public sealed class OperatorShell(string? configuredExecutable = null, bool? win
         process.StandardInput.Close();
         var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var error = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled or timed out: stop the shell and everything it started, so no agent keeps running unseen.
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // It exited on its own in the meantime.
+            }
+
+            throw;
+        }
+
         return new ShellResult(process.ExitCode, await output, await error);
     }
 
