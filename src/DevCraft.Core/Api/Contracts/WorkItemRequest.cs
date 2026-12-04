@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Workflow;
 
@@ -13,5 +14,6 @@ public sealed record WorkItemRequest(
     string? ExternalUrl,
     AutomationLevel? AutomationLevel,
     string? Dossier,
-    IReadOnlyList<ProjectLinkRequest>? Projects = null,
+    // Omitted rather than sent as null, so an update can never be read as replacing the links (R3.6).
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ProjectLinkRequest>? Projects = null,
     bool ConfirmProjects = false);

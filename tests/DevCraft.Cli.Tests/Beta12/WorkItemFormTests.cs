@@ -78,8 +78,21 @@ public sealed class WorkItemFormTests : IClassFixture<ServiceFactory>
         Assert.Equal("Desc", put["description"]!.GetValue<string>());
         Assert.Equal("Steps", put["repoSteps"]!.GetValue<string>());
         Assert.Equal("Done when", put["acceptanceCriteria"]!.GetValue<string>());
-        Assert.Null(put["projects"]);
+        Assert.False(put.ContainsKey("projects"));
         Assert.Empty(console.AskPrompts);
+    }
+
+    [Fact]
+    public void CreateReadsProjectsBeforeTheFormSoAFailedReadLosesNoInput()
+    {
+        var api = new FakeApi().On("GET", "/api/projects", new { error = "Database unavailable." }, HttpStatusCode.InternalServerError);
+        var console = new FakeConsoleInteraction([]);
+
+        var created = new WorkItemEditor(CliSessions.Create(api, console)).Create();
+
+        Assert.Null(created);
+        Assert.Empty(console.FieldEditFields);
+        Assert.Contains(console.StatusMessages, m => m.Contains("Database unavailable.", StringComparison.Ordinal));
     }
 
     [Fact]

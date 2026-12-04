@@ -32,10 +32,13 @@ public sealed class WorkItemEditor(CliSession session)
     /// <summary>Creates a Work Item; returns its id, or null when cancelled or refused.</summary>
     public Guid? Create()
     {
-        if (Collect("Create Work Item", WorkItemDraft.Empty) is not { } draft || ChooseProjects() is not { } links)
+        // Projects are read before the form, so a failed read never discards what the operator typed.
+        if (LoadProjects() is not { } projects || Collect("Create Work Item", WorkItemDraft.Empty) is not { } draft)
         {
             return null;
         }
+
+        var links = ChooseProjects(projects);
 
         var result = session.Call(ct => session.Client.CreateWorkItemAsync(draft.ToRequest(links), ct));
         session.Report(result, $"Created {result.Value?.TitleId} {result.Value?.Name}.");
@@ -153,8 +156,8 @@ public sealed class WorkItemEditor(CliSession session)
         return result.Saved ? result.Text : text;
     }
 
-    /// <summary>The initial Project list: the scope Project, plus any the operator adds. Null when Projects cannot be read.</summary>
-    private List<ProjectLinkRequest>? ChooseProjects()
+    /// <summary>Every Project, or null (reported) when they cannot be read.</summary>
+    private IReadOnlyList<Project>? LoadProjects()
     {
         var projects = session.Call(ct => session.Client.GetProjectsAsync(ct));
         if (!projects.IsSuccess)
@@ -163,13 +166,19 @@ public sealed class WorkItemEditor(CliSession session)
             return null;
         }
 
+        return projects.Value ?? [];
+    }
+
+    /// <summary>The initial Project list: the scope Project, plus any the operator adds.</summary>
+    private List<ProjectLinkRequest> ChooseProjects(IReadOnlyList<Project> projects)
+    {
         List<ProjectLinkRequest> links = [];
         if (session.Scope.ProjectId is { } scoped)
         {
             links.Add(new ProjectLinkRequest(scoped, true));
         }
 
-        var available = (projects.Value ?? []).Where(p => p.Id != session.Scope.ProjectId).OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var available = projects.Where(p => p.Id != session.Scope.ProjectId).OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
         if (available.Count == 0)
         {
             return links;
