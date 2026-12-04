@@ -8,6 +8,7 @@ namespace DevCraft.Cli.Settings;
 public static class SettingsGroups
 {
     public const string DataFolder = "dataFolder";
+    public const string ApiPort = "api.port";
     public const string ConnectionString = "database.connectionString";
     public const string BuiltInSystem = "builtInAgents.system";
     public const string SummarySystem = "situation.summaryAgent.system";
@@ -18,7 +19,7 @@ public static class SettingsGroups
         new("General",
         [
             new(DataFolder, "Data folder (empty: ~/.DevCraft/data)", NeedsRestart: true),
-            new("api.port", "API port", SettingsFieldKind.Integer, NeedsRestart: true, Minimum: 1, Maximum: 65535),
+            new(ApiPort, "API port", SettingsFieldKind.Integer, NeedsRestart: true, Minimum: 1, Maximum: 65535),
             new("featureTypes", "Feature types (comma separated)", SettingsFieldKind.List),
         ]),
         new("Database",
