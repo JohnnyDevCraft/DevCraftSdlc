@@ -32,9 +32,26 @@ public static class DevCraftAgentPreamble
         Read the reference first (the tool, or {context.ApiReferencePath}): endpoints, examples, approvals.
         """.ReplaceLineEndings("\n").Trim();
 
+    /// <summary>The first line of <see cref="SituationalAwareness"/>.</summary>
+    public const string SituationalHeading = "Situational awareness:";
+
     /// <summary>
-    /// The text for a desktop agent's custom instructions (R2): the preamble, an optional extra section (the CLI's
-    /// file-based situational awareness), then the dormant DevCraft workflow rules.
+    /// How an agent reads and writes the operator's situational awareness: through the DevCraft API only (R7.7). No files,
+    /// no database connection, no credentials. Included only when <c>AppConfig.Situation.Enabled</c> is true.
+    /// </summary>
+    public static string SituationalAwareness() => $$"""
+        {{SituationalHeading}}
+        Use it when it is relevant. The operator's people, log entries and summaries live in DevCraft; read and write them only through the DevCraft API (the MCP tools above).
+        - People: GET /api/people.
+        - Log entries: GET /api/sa-log (optional contains, from, to; newest first). Add one with POST /api/sa-log and a body of logDate, contents and contextType (Meeting, Project, Task, Interaction, General or Personal).
+        - Summaries: GET /api/summaries (optional contains, from, to). Each has a summaryType and the coveredFrom and coveredTo dates. Its sources: GET /api/sa-log?summaryId={id} and GET /api/summaries?summaryId={id}.
+        - Records with legacySummarized true were summarized in Version 1; their source is unknown.
+        Do not repeat these records back unless the operator asks.
+        """.ReplaceLineEndings("\n").Trim();
+
+    /// <summary>
+    /// The text for a desktop agent's custom instructions (R2): the preamble, an optional extra section (the situational
+    /// awareness section when it is enabled), then the dormant DevCraft workflow rules.
     /// </summary>
     public static string DesktopInstructions(PreambleContext context, string? extraSection = null)
     {
