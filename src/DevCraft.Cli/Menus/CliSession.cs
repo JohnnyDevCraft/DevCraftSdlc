@@ -24,6 +24,9 @@ public sealed class CliSession(
 
     public ServiceUnavailableMenu Recovery { get; } = recovery;
 
+    /// <summary>Cross-package screen entry points (open a Feature from a Work Item, imports under Settings).</summary>
+    public CliScreens Screens { get; } = new();
+
     /// <summary>Runs an API call; while the service is unreachable, shows recovery and retries. Exit throws <see cref="CliExitException"/>.</summary>
     public T Call<T>(Func<CancellationToken, Task<T>> call)
         where T : ApiResult

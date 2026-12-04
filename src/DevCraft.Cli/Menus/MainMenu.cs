@@ -16,7 +16,13 @@ public sealed class MainMenu(CliSession session, IReadOnlyDictionary<string, ICl
     public static readonly IReadOnlyList<string> Entries =
         [Board, WorkItems, Projects, RepositoryGroups, Agents, Library, SituationalAwareness, Settings, Exit];
 
-    private readonly IReadOnlyDictionary<string, ICliSection> _sections = sections ?? MainMenuSections.Create();
+    private readonly IReadOnlyDictionary<string, ICliSection> _sections = sections ?? Production(session);
+
+    private static IReadOnlyDictionary<string, ICliSection> Production(CliSession session)
+    {
+        MainMenuSections.Wire(session.Screens);
+        return MainMenuSections.Create();
+    }
 
     public void Run()
     {
