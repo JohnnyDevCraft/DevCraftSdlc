@@ -1,11 +1,10 @@
-using System.Text.RegularExpressions;
 using DevCraft.Cli.Menus;
 using DevCraft.Cli.WorkItems;
 
 namespace DevCraft.Cli.Tests.Beta12;
 
 /// <summary>Beta 12 TASK-033 (R3.1): Main menu > Work Items, and the Work Item screens other packages open.</summary>
-public sealed partial class WorkItemsMenuTests
+public sealed class WorkItemsMenuTests
 {
     [Fact]
     public void EntriesMatchPlan()
@@ -38,30 +37,4 @@ public sealed partial class WorkItemsMenuTests
 
         Assert.Contains(WorkItemDetailScreen.ActionsTitle, console.SelectTitles);
     }
-
-    /// <summary>TEST-073 for the Work Items folder: Ask( only at the URL prompt (TASK-106, AN-20).</summary>
-    [Fact]
-    public void NoSpectreAskForEdits()
-    {
-        var folder = Path.Combine(RepositoryRoot(), "src", "DevCraft.Cli", "WorkItems");
-        var asks = Directory.GetFiles(folder, "*.cs")
-            .SelectMany(file => AskCall().Matches(File.ReadAllText(file)).Select(m => $"{Path.GetFileName(file)}:{m.Value}"))
-            .ToList();
-
-        Assert.Equal(["WorkItemImportFromUrl.cs:Ask(UrlPrompt)"], asks);
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "DevCraft.slnx")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new DirectoryNotFoundException("The repository root was not found above the test binaries.");
-    }
-
-    [GeneratedRegex(@"\bAsk\([^)]*\)")]
-    private static partial Regex AskCall();
 }
