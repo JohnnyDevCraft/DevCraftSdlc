@@ -15,6 +15,9 @@ public sealed class AgentInstructionsScreen(CliSession session)
     public const string WriteToml = "Write Codex TOML to a file";
     public const string Back = "Back";
     public const string CodexConfigPath = "~/.codex/config.toml";
+    public const string AppendToFile = "Append to the end of the file";
+    public const string ReplaceFile = "Replace the whole file";
+    public const string LeaveFile = "Leave the file unchanged";
 
     public void Run()
     {
@@ -52,7 +55,7 @@ public sealed class AgentInstructionsScreen(CliSession session)
                     Write("MCP JSON", instructions.Mcp.Json, "");
                     break;
                 case WriteToml when instructions.Mcp is not null:
-                    Write("Codex TOML", instructions.Mcp.CodexToml, CodexConfigPath);
+                    Write("Codex TOML", instructions.Mcp.CodexToml, CodexConfigPath, appendable: true);
                     break;
                 default:
                     return;
@@ -60,21 +63,40 @@ public sealed class AgentInstructionsScreen(CliSession session)
         }
     }
 
-    private void Write(string what, string content, string suggested)
+    private void Write(string what, string content, string suggested, bool appendable = false)
     {
         ValueEditResult answer = session.Console.EditValue($"Write the {what}", "File", suggested, required: true);
-        string path = answer.Value.Trim().Trim('"', '\'');
-        if (!answer.Saved || path.Length == 0)
+        string entered = answer.Value.Trim().Trim('"', '\'');
+        if (!answer.Saved || entered.Length == 0)
         {
             session.Console.WriteStatus("Nothing was written.");
             return;
         }
 
-        path = Path.GetFullPath(path.StartsWith('~') ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + path[1..] : path);
-        if (File.Exists(path) && !session.Confirm($"{path} already exists. Replace it?"))
+        string path;
+        try
         {
-            session.Console.WriteStatus("The file was not changed.");
+            path = Path.GetFullPath(entered.StartsWith('~') ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + entered[1..] : entered);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            session.Console.WriteStatus($"{entered} is not a valid file path: {exception.Message}");
             return;
+        }
+
+        bool append = false;
+        if (File.Exists(path))
+        {
+            string choice = appendable
+                ? session.Console.Select($"{path} already exists.", [AppendToFile, ReplaceFile, LeaveFile])
+                : session.Confirm($"{path} already exists. Replace it?") ? ReplaceFile : LeaveFile;
+            if (choice == LeaveFile)
+            {
+                session.Console.WriteStatus("The file was not changed.");
+                return;
+            }
+
+            append = choice == AppendToFile;
         }
 
         try
@@ -85,6 +107,12 @@ public sealed class AgentInstructionsScreen(CliSession session)
                 Directory.CreateDirectory(folder);
             }
 
+            if (append)
+            {
+                Append(path, what, content);
+                return;
+            }
+
             File.WriteAllText(path, content);
             session.Console.WriteStatus($"Wrote the {what} to {path}.");
         }
@@ -92,5 +120,21 @@ public sealed class AgentInstructionsScreen(CliSession session)
         {
             session.Console.WriteStatus($"Could not write {path}: {exception.Message}");
         }
+    }
+
+    /// <summary>Adds the snippet after the file's own settings, unless its first line (the TOML table) is already there.</summary>
+    private void Append(string path, string what, string content)
+    {
+        string existing = File.ReadAllText(path);
+        string header = content.Trim().Split('\n')[0].Trim();
+        if (existing.Split('\n').Any(line => line.Trim() == header))
+        {
+            session.Console.WriteStatus($"{path} already has {header}; the file was not changed. Edit that section by hand to update it.");
+            return;
+        }
+
+        string separator = existing.Length == 0 ? "" : existing.EndsWith('\n') ? "\n" : "\n\n";
+        File.AppendAllText(path, $"{separator}{content.TrimEnd()}\n");
+        session.Console.WriteStatus($"Appended the {what} to {path}.");
     }
 }
