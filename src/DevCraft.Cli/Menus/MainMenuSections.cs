@@ -5,6 +5,7 @@ public static class MainMenuSections
 {
     public static IReadOnlyDictionary<string, ICliSection> Create() => new Dictionary<string, ICliSection>
     {
+        [MainMenu.RepositoryGroups] = new RepoGroups.RepositoryGroupsSection(),
     };
 
     public static void Wire(CliScreens screens)
