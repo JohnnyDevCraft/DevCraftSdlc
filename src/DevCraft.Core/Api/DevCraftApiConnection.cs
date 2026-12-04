@@ -13,14 +13,18 @@ public sealed class DevCraftApiConnection : IDisposable
     /// <summary>Calls that wait for the service's tick gate can take two minutes of git work, so never less than this.</summary>
     public static readonly TimeSpan MinimumTimeout = TimeSpan.FromSeconds(150);
 
+    /// <summary>How long a health probe waits: the endpoint never waits for the tick gate, so a slow answer means a hung service.</summary>
+    public static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(5);
+
     private const string Redacted = "[redacted]";
 
     private readonly HttpClient _http;
 
-    public DevCraftApiConnection(string baseUrl, string tokenFile, HttpMessageHandler? handler = null, TimeSpan? timeout = null)
+    public DevCraftApiConnection(string baseUrl, string tokenFile, HttpMessageHandler? handler = null, TimeSpan? timeout = null, TimeSpan? probeTimeout = null)
     {
         BaseUrl = baseUrl.TrimEnd('/');
         TokenFile = tokenFile;
+        ProbeTimeout = probeTimeout ?? DefaultProbeTimeout;
         var effective = timeout is { } t && t > MinimumTimeout ? t : MinimumTimeout;
         _http = new HttpClient(handler ?? new HttpClientHandler(), disposeHandler: handler is null) { Timeout = effective };
     }
@@ -34,6 +38,9 @@ public sealed class DevCraftApiConnection : IDisposable
 
     public TimeSpan Timeout => _http.Timeout;
 
+    /// <summary>The timeout for <c>GET /api/health</c> probes.</summary>
+    public TimeSpan ProbeTimeout { get; }
+
     /// <summary>Port and token file from the <c>AppConfig.json</c> the service uses (<c>$DEVCRAFT_APPCONFIG</c>, else beside the binary).</summary>
     public static DevCraftApiConnection FromAppConfig(HttpMessageHandler? handler = null) =>
         From(McpServerOptions.From([], () => AppConfigStore.Load(DataFolders.AppConfigPath())), handler);
@@ -41,9 +48,13 @@ public sealed class DevCraftApiConnection : IDisposable
     public static DevCraftApiConnection From(McpServerOptions options, HttpMessageHandler? handler = null) =>
         new(options.ApiBaseUrl, options.TokenFile, handler);
 
-    /// <summary>Sends one request. Never throws for transport problems; they come back as an <see cref="ApiFailure"/>.</summary>
-    public async Task<ApiResponse> SendAsync(HttpMethod method, string pathAndQuery, HttpContent? content, bool authorize, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sends one request. Never throws for transport problems; they come back as an <see cref="ApiFailure"/>.
+    /// <paramref name="timeout"/>, when shorter than <see cref="Timeout"/>, limits this request only.
+    /// </summary>
+    public async Task<ApiResponse> SendAsync(HttpMethod method, string pathAndQuery, HttpContent? content, bool authorize, CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
+        var limit = timeout is { } t && t < _http.Timeout ? t : _http.Timeout;
         string? token = null;
         if (authorize)
         {
@@ -64,10 +75,16 @@ public sealed class DevCraftApiConnection : IDisposable
         }
 
         request.Content = content;
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (limit < _http.Timeout)
+        {
+            limited.CancelAfter(limit);
+        }
+
         try
         {
-            using var response = await _http.SendAsync(request, cancellationToken);
-            var text = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var response = await _http.SendAsync(request, limited.Token);
+            var text = await response.Content.ReadAsStringAsync(limited.Token);
             return new ApiResponse((int)response.StatusCode, response.ReasonPhrase, Redact(text, token));
         }
         catch (HttpRequestException exception) when (SentBeforeFailing(exception))
@@ -80,10 +97,10 @@ public sealed class DevCraftApiConnection : IDisposable
             return new ApiResponse(null, null, "", ApiFailure.Unreachable,
                 Redact($"The DevCraft service is not reachable at {BaseUrl}: {exception.Message}. Is it running?", token));
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return new ApiResponse(null, null, "", ApiFailure.Timeout,
-                $"The DevCraft API did not answer {method} {StripQuery(pathAndQuery)} within {_http.Timeout.TotalSeconds:0} seconds.");
+                $"The DevCraft API did not answer {method} {StripQuery(pathAndQuery)} within {limit.TotalSeconds:0} seconds.");
         }
     }
 

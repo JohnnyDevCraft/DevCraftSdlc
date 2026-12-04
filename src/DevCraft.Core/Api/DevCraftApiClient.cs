@@ -22,8 +22,9 @@ public sealed partial class DevCraftApiClient(DevCraftApiConnection connection) 
 
     public Action<string>? Waiting { get; set; }
 
+    /// <summary>Health never waits for the tick gate, so it gets the short probe timeout: a hung service fails fast.</summary>
     public Task<ApiResult<HealthResponse>> GetHealthAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<HealthResponse>(HttpMethod.Get, "/api/health", null, cancellationToken, authorize: false);
+        SendAsync<HealthResponse>(HttpMethod.Get, "/api/health", null, cancellationToken, authorize: false, timeout: connection.ProbeTimeout);
 
     public Task<ApiResult<AppConfig>> GetSettingsAsync(CancellationToken cancellationToken = default) =>
         GetAsync<AppConfig>("/api/settings", cancellationToken);
@@ -76,9 +77,9 @@ public sealed partial class DevCraftApiClient(DevCraftApiConnection connection) 
         return SendAsync<T>(method, path, body, cancellationToken);
     }
 
-    private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken, bool authorize = true)
+    private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken, bool authorize = true, TimeSpan? timeout = null)
     {
-        var result = await SendRawAsync(method, path, body, cancellationToken, authorize);
+        var result = await SendRawAsync(method, path, body, cancellationToken, authorize, timeout);
         if (!result.IsSuccess || string.IsNullOrWhiteSpace(result.Body))
         {
             return result.As<T>(default);
@@ -99,7 +100,7 @@ public sealed partial class DevCraftApiClient(DevCraftApiConnection connection) 
         }
     }
 
-    private async Task<ApiResult> SendRawAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken, bool authorize = true)
+    private async Task<ApiResult> SendRawAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken, bool authorize = true, TimeSpan? timeout = null)
     {
         HttpContent? content = body switch
         {
@@ -108,7 +109,7 @@ public sealed partial class DevCraftApiClient(DevCraftApiConnection connection) 
             JsonNode node => new StringContent(node.ToJsonString(Json), Encoding.UTF8, "application/json"),
             _ => new StringContent(JsonSerializer.Serialize(body, body.GetType(), Json), Encoding.UTF8, "application/json"),
         };
-        var response = await connection.SendAsync(method, path, content, authorize, cancellationToken);
+        var response = await connection.SendAsync(method, path, content, authorize, cancellationToken, timeout);
         return ApiResultMapper.Map(response, method);
     }
 }
