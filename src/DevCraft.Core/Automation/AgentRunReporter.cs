@@ -350,7 +350,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         var summary = new LogSummary { SummaryType = payload.Level, Contents = contents.Trim(), DateCreated = clock.UtcNow };
         if (payload.FromEntries)
         {
-            foreach (var entry in db.SALogEntries.Where(e => ids.Contains(e.Id) && e.SummaryId == null).ToList())
+            foreach (var entry in db.SALogEntries.Where(e => ids.Contains(e.Id) && e.SummaryId == null && !e.LegacySummarized).ToList())
             {
                 entry.Summary = summary;
                 linked.Add(entry.Id);
@@ -359,7 +359,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
         else
         {
-            foreach (var source in db.LogSummaries.Where(s => ids.Contains(s.Id) && s.SummaryId == null).ToList())
+            foreach (var source in db.LogSummaries.Where(s => ids.Contains(s.Id) && s.SummaryId == null && !s.LegacySummarized).ToList())
             {
                 source.Summary = summary;
                 linked.Add(source.Id);
