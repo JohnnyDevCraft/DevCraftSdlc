@@ -4,9 +4,10 @@ namespace DevCraft.Cli.Menus;
 
 /// <summary>
 /// Shown whenever the service cannot be reached, at startup or mid-session (Beta 12 TASK-014, R1.9). Retry returns to
-/// the screen that failed; Exit ends the session. Never shows the token.
+/// the screen that failed; Exit ends the session. Never shows the token. <paramref name="configError"/> says why
+/// <c>AppConfig.json</c> could not be read when the CLI fell back to the defaults (S16).
 /// </summary>
-public sealed class ServiceUnavailableMenu(IConsoleInteraction console, Func<IServiceManager?> serviceManager, string appConfigPath, int port)
+public sealed class ServiceUnavailableMenu(IConsoleInteraction console, Func<IServiceManager?> serviceManager, string appConfigPath, int port, string? configError = null)
 {
     public static readonly IReadOnlyList<string> Choices =
         ["Show service status", "Install or start the service", "Retry", "Where settings live", "Exit"];
@@ -15,6 +16,11 @@ public sealed class ServiceUnavailableMenu(IConsoleInteraction console, Func<ISe
     public bool Recover(string reason)
     {
         console.WriteStatus(reason);
+        if (configError is not null)
+        {
+            console.WriteStatus(configError);
+        }
+
         while (true)
         {
             switch (console.Select("The DevCraft service is not available. What would you like to do?", Choices))
@@ -28,7 +34,8 @@ public sealed class ServiceUnavailableMenu(IConsoleInteraction console, Func<ISe
                 case "Retry":
                     return true;
                 case "Where settings live":
-                    console.WriteStatus($"Settings: {appConfigPath} (API port {port}). The CLI and the service must read the same file.");
+                    console.WriteStatus($"Settings: {appConfigPath} (API port {port}). The CLI and the service must read the same file." +
+                        (configError is null ? "" : $" {configError}"));
                     break;
                 default:
                     return false;
