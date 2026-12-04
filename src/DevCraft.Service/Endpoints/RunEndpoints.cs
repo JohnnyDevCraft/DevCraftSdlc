@@ -1,3 +1,4 @@
+using DevCraft.Core.Api.Contracts;
 using DevCraft.Core;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Data;
@@ -8,17 +9,6 @@ namespace DevCraft.Service.Endpoints;
 /// <summary>Callbacks agents use to report on their run (AU-3, AU-4, AU-9, AU-12, WI-4, WI-7).</summary>
 public static class RunEndpoints
 {
-    public sealed record ImplementationRequest(string? PrTitle, string? PrDescription, string? Branch);
-
-    public sealed record WorkInitRequest(
-        string? Dossier,
-        string? Description,
-        string? ReproSteps,
-        string? AcceptanceCriteria,
-        List<WorkInitProject>? Projects,
-        List<WorkInitFeature>? Features);
-
-    public sealed record FailRequest(string? Reason, bool? AuthRequired = null);
 
     public static void Map(WebApplication app)
     {
@@ -46,7 +36,7 @@ public static class RunEndpoints
         runs.MapPost("/{id:guid}/complete", (Guid id, CommentRequest body, Reporter reporter) =>
             reporter.Run(r => r.Complete(id, body.Comment)));
 
-        runs.MapPost("/{id:guid}/complete-implementation", (Guid id, ImplementationRequest body, Reporter reporter) =>
+        runs.MapPost("/{id:guid}/complete-implementation", (Guid id, ImplementationReportRequest body, Reporter reporter) =>
             reporter.Run(r => r.CompleteImplementation(id, body.PrTitle ?? "", body.PrDescription ?? "", body.Branch)));
 
         runs.MapPost("/{id:guid}/block", (Guid id, CommentRequest body, Reporter reporter) =>
@@ -65,7 +55,7 @@ public static class RunEndpoints
         runs.MapPost("/{id:guid}/import", (Guid id, ImportResult body, Reporter reporter) =>
             reporter.Run(r => r.CompleteImport(id, body)));
 
-        runs.MapPost("/{id:guid}/fail", (Guid id, FailRequest body, Reporter reporter) =>
+        runs.MapPost("/{id:guid}/fail", (Guid id, RunFailRequest body, Reporter reporter) =>
             reporter.Run(r => r.Fail(id, body.Reason ?? "No reason given.", body.AuthRequired == true)));
     }
 

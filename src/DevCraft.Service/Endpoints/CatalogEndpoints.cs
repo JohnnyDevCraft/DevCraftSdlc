@@ -1,3 +1,4 @@
+using DevCraft.Core.Api.Contracts;
 using DevCraft.Core;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Configuration;
@@ -14,25 +15,6 @@ namespace DevCraft.Service.Endpoints;
 /// </summary>
 public static class CatalogEndpoints
 {
-    public sealed record ProjectLinks(List<Guid>? StandardIds, List<Guid>? ArchitectureIds, List<Guid>? GovernanceIds);
-
-    public sealed record AgentRequest(
-        string? Name,
-        Guid SystemId,
-        Guid ModelId,
-        Guid? ThinkingLevelId,
-        string? PersonaPrompt,
-        Guid? ProjectId,
-        FeatureStatus? Status,
-        bool Gated,
-        bool? Active,
-        List<Guid>? SkillIds,
-        List<Guid>? GovernanceIds);
-
-    public sealed record ValueRequest(string? Name, string? Value);
-
-    /// <summary>Reset Repository. <paramref name="ExpectedFeatureIds"/> are the holders the operator saw in the preview.</summary>
-    public sealed record ResetRequest(bool Confirmed, Guid[]? ExpectedFeatureIds = null);
 
     public static void Map(WebApplication app)
     {
@@ -198,7 +180,7 @@ public static class CatalogEndpoints
             var preview = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { }).Preview(id);
             return preview is null ? ApiResults.NotFound(nameof(Repo)) : Results.Ok(preview);
         });
-        app.MapPost("/api/repos/{id:guid}/reset", async (Guid id, ResetRequest? body, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        app.MapPost("/api/repos/{id:guid}/reset", async (Guid id, RepoResetRequest? body, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
         {
             var outcome = await coordinator.WithEngineAsync((engine, db) =>
             {
@@ -366,7 +348,6 @@ public static class CatalogEndpoints
         });
     }
 
-
     private static async Task<DevCraft.Core.Git.RepoScanReport> ScanRepoGroupAsync(DevCraftDbContext db, Guid groupId, IServiceProvider services)
     {
         var log = services.GetRequiredService<DevCraft.Core.Logging.IServiceActivityLog>();
@@ -523,7 +504,7 @@ public static class CatalogEndpoints
             return Results.Ok(new { ok = true });
         });
 
-        systems.MapPost("/{id:guid}/models", async (Guid id, ValueRequest body, IDbContextFactory<DevCraftDbContext> factory) =>
+        systems.MapPost("/{id:guid}/models", async (Guid id, AgentSystemValueRequest body, IDbContextFactory<DevCraftDbContext> factory) =>
         {
             if (string.IsNullOrWhiteSpace(body.Value))
             {
@@ -537,7 +518,7 @@ public static class CatalogEndpoints
             return Results.Ok(new { model.Id });
         });
 
-        systems.MapPost("/{id:guid}/levels", async (Guid id, ValueRequest body, IDbContextFactory<DevCraftDbContext> factory) =>
+        systems.MapPost("/{id:guid}/levels", async (Guid id, AgentSystemValueRequest body, IDbContextFactory<DevCraftDbContext> factory) =>
         {
             if (string.IsNullOrWhiteSpace(body.Value))
             {
@@ -719,12 +700,6 @@ public static class BuiltInDefaults
             string.IsNullOrWhiteSpace(config.BuiltInAgents.ThinkingLevel) ? null : config.BuiltInAgents.ThinkingLevel);
     }
 }
-
-public sealed record LibraryRepoImportRequest(string? Url);
-
-public sealed record SummarizeRequest(string? Level);
-
-public sealed record SummaryCallbackRequest(string? Contents);
 
 /// <summary>The <c>contains</c>, <c>from</c> and <c>to</c> filters of the Situation lists (R5.9, CL-018).</summary>
 internal static class SituationFilters

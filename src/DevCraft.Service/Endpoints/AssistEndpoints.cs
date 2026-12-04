@@ -1,3 +1,4 @@
+using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
@@ -6,9 +7,6 @@ using DevCraft.Core.Logging;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Service.Endpoints;
-
-public sealed record AssistLaunchRequest(
-    string? TargetType, Guid? TargetId, string? AgentSystem, string? Model, string? ThinkingLevel, string? Question);
 
 /// <summary>Desktop Agent Instructions (R2), the API reference file (R2.7) and AI Assistance launches (R11).</summary>
 public static class AssistEndpoints

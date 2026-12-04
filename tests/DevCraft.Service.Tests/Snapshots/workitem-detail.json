@@ -1,0 +1,49 @@
+{
+  "id": "<id1>",
+  "number": 900,
+  "displayNumber": "WI-900",
+  "titleId": "SNAP1",
+  "name": "Snapshot Item",
+  "description": null,
+  "repoSteps": null,
+  "acceptanceCriteria": null,
+  "dossier": null,
+  "system": "Trello",
+  "externalId": "SNAP1",
+  "externalUrl": "https://trello.test/c/SNAP1",
+  "status": "InProgress",
+  "automationLevel": "Gated",
+  "dateCreated": "<time>",
+  "dateCompleted": null,
+  "lastError": null,
+  "lastErrorAt": null,
+  "lastErrorDismissed": false,
+  "waitingForRepoGroup": false,
+  "initRunning": false,
+  "initFailure": null,
+  "activeRunLabel": null,
+  "activeRuns": [],
+  "waitReasons": [],
+  "projects": [
+    {
+      "projectId": "<id2>",
+      "name": "Snapshot Project",
+      "writes": true,
+      "addedBy": "Operator",
+      "changedByAgent": false
+    }
+  ],
+  "features": [
+    {
+      "id": "<id3>",
+      "name": "Snapshot Feature",
+      "status": "Implementation",
+      "branch": "feature/snap",
+      "pullRequestUrl": null,
+      "project": "Snapshot Project",
+      "repoGroup": null,
+      "workingCopy": null,
+      "running": false
+    }
+  ]
+}

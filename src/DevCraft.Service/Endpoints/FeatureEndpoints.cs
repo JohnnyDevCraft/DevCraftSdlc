@@ -1,3 +1,4 @@
+using DevCraft.Core.Api.Contracts;
 using DevCraft.Core;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Data;
@@ -10,9 +11,6 @@ namespace DevCraft.Service.Endpoints;
 /// <summary>Features: board, detail, agent context, documents, log, images and operator actions (UI-6 to UI-17).</summary>
 public static class FeatureEndpoints
 {
-    public sealed record CompleteRequest(bool Confirmed);
-
-    public sealed record MoveRequest(FeatureStatus? Target, bool Confirmed);
 
     private static readonly HashSet<string> ImageTypes = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp" };
     private const long MaxImageBytes = 10 * 1024 * 1024;
@@ -50,15 +48,13 @@ public static class FeatureEndpoints
 
             // The same Run rule and tick report as the board, so detail offers Run exactly when the board does (WI-4 R3.9).
             var agents = await db.Agents.AsNoTracking().ToListAsync();
-            return Results.Ok(new
-            {
-                card = Card(feature, coordinator.LastReport, WaitingForOperator(feature, agents)),
-                waitingForRepoGroup = feature.RepoId is null && feature.WorkItem.InitPlan != null,
+            return Results.Ok(new FeatureDetailResponse(
+                Card(feature, coordinator.LastReport, WaitingForOperator(feature, agents)),
+                feature.RepoId is null && feature.WorkItem.InitPlan != null,
                 feature.Description,
-                docs = feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new { d.Id, d.Type, d.FileName, d.Contents }),
-                logs = Logs(feature),
-                runs = await db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == id).OrderByDescending(r => r.StartedAt).ToListAsync(),
-            });
+                feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new FeatureDocView(d.Id, d.Type, d.FileName, d.Contents)).ToList(),
+                Logs(feature),
+                await db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == id).OrderByDescending(r => r.StartedAt).ToListAsync()));
         });
 
         features.MapGet("/{id:guid}/context", Context);
@@ -146,7 +142,7 @@ public static class FeatureEndpoints
 
         // Approval -> Complete. The merge check runs before the gate; every call that changes state runs inside it, stops the
         // Feature's runs (a review may be working in its copy) and clears the run request first (D9, D18).
-        features.MapPost("/{id:guid}/complete", async (Guid id, CompleteRequest body, IDbContextFactory<DevCraftDbContext> factory, PullRequestService prs,
+        features.MapPost("/{id:guid}/complete", async (Guid id, FeatureCompleteRequest body, IDbContextFactory<DevCraftDbContext> factory, PullRequestService prs,
             TickCoordinator coordinator, EventHub events) =>
         {
             await using var db = await factory.CreateDbContextAsync();
@@ -176,7 +172,7 @@ public static class FeatureEndpoints
         });
 
         // Implementation -> Approval or Complete by hand (Req 23-25). Unconfirmed calls only answer with what applies.
-        features.MapPost("/{id:guid}/move", async (Guid id, MoveRequest body, IDbContextFactory<DevCraftDbContext> factory, PullRequestService prs,
+        features.MapPost("/{id:guid}/move", async (Guid id, FeatureMoveRequest body, IDbContextFactory<DevCraftDbContext> factory, PullRequestService prs,
             TickCoordinator coordinator, EventHub events) =>
         {
             await using var db = await factory.CreateDbContextAsync();
@@ -281,17 +277,14 @@ public static class FeatureEndpoints
         var report = coordinator.LastReport;
         var columns = FeatureLifecycle.BoardColumns
             .Where(s => includeClosed == true || FeatureLifecycle.IsOpen(s))
-            .Select(status => new
-            {
+            .Select(status => new BoardColumn(
                 status,
-                cards = features.Where(f => f.Status == status).OrderBy(f => f.StatusChangedAt)
-                    .Select(f => Card(f, report, WaitingForOperator(f, agents))),
-            });
-        return Results.Ok(new
-        {
+                features.Where(f => f.Status == status).OrderBy(f => f.StatusChangedAt)
+                    .Select(f => Card(f, report, WaitingForOperator(f, agents))).ToList()))
+            .ToList();
+        return Results.Ok(new BoardResponse(
             columns,
-            report = report is null ? null : new { report.At, report.DirtyCopies, report.Errors },
-        });
+            report is null ? null : new BoardReport(report.At, report.DirtyCopies, report.Errors)));
     }
 
     /// <summary>
@@ -321,8 +314,7 @@ public static class FeatureEndpoints
         };
     }
 
-    private static object Card(Feature f, TickReport? report, bool waitingForOperator) => new
-    {
+    private static FeatureCard Card(Feature f, TickReport? report, bool waitingForOperator) => new(
         f.Id,
         f.Name,
         f.Status,
@@ -333,32 +325,29 @@ public static class FeatureEndpoints
         f.StatusChangedAt,
         f.StartDate,
         f.CompleteDate,
-        project = new { f.Project.Id, f.Project.Name },
-        workItem = new { f.WorkItem.Id, f.WorkItem.Number, f.WorkItem.Name, f.WorkItem.AutomationLevel, f.WorkItem.TitleId, f.WorkItem.ExternalUrl },
-        workingCopy = f.Repo is null ? null : WorkingCopyAllocator.PathOf(f.Repo),
-        repoGroup = f.Repo?.RepoGroup?.Name,
+        new CardProject(f.Project.Id, f.Project.Name),
+        new CardWorkItem(f.WorkItem.Id, f.WorkItem.Number, f.WorkItem.Name, f.WorkItem.AutomationLevel, f.WorkItem.TitleId, f.WorkItem.ExternalUrl),
+        f.Repo is null ? null : WorkingCopyAllocator.PathOf(f.Repo),
+        f.Repo?.RepoGroup?.Name,
         waitingForOperator,
         // Without a tick report, follow the allocator's rule: an idle None Feature waits for Run, not for a copy (WI-4 R3.9).
-        waitingForCopy = report?.WaitingForCopy.Contains(f.Id)
-                         ?? (f.RepoId is null && FeatureLifecycle.IsOpen(f.Status)
-                             && (f.RunRequested || f.WorkItem.AutomationLevel != AutomationLevel.None)),
-        noAgent = report?.NoAgent.Contains(f.Id) ?? false,
-        waitingForSlot = report?.WaitingForSlot.Contains(f.Id) ?? false,
-    };
+        report?.WaitingForCopy.Contains(f.Id)
+            ?? (f.RepoId is null && FeatureLifecycle.IsOpen(f.Status)
+                && (f.RunRequested || f.WorkItem.AutomationLevel != AutomationLevel.None)),
+        report?.NoAgent.Contains(f.Id) ?? false,
+        report?.WaitingForSlot.Contains(f.Id) ?? false);
 
-    private static IEnumerable<object> Logs(Feature feature) =>
-        feature.Logs.OrderBy(l => l.LogDate).Select(l => new
-        {
+    private static List<FeatureLogView> Logs(Feature feature) =>
+        feature.Logs.OrderBy(l => l.LogDate).Select(l => new FeatureLogView(
             l.Id,
             l.Type,
             l.Status,
             l.Content,
             l.LogDate,
             l.AgentProcessId,
-            author = l.Agent?.Name ?? l.ReviewAgent?.Name ?? "Operator",
+            l.Agent?.Name ?? l.ReviewAgent?.Name ?? "Operator",
             l.AgentId,
-            l.ReviewAgentId,
-        });
+            l.ReviewAgentId)).ToList();
 
     private static Task<Feature?> LoadFull(DevCraftDbContext db, Guid id) =>
         db.Features.AsNoTracking()

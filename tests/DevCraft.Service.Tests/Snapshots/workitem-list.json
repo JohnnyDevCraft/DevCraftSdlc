@@ -1,0 +1,20 @@
+[
+  {
+    "id": "<id1>",
+    "number": 900,
+    "displayNumber": "WI-900",
+    "titleId": "SNAP1",
+    "name": "Snapshot Item",
+    "system": "Trello",
+    "externalId": "SNAP1",
+    "externalUrl": "https://trello.test/c/SNAP1",
+    "status": "InProgress",
+    "automationLevel": "Gated",
+    "dateCreated": "<time>",
+    "dateCompleted": null,
+    "lastError": null,
+    "featureCount": 1,
+    "activeRunCount": 0,
+    "activeRunLabel": null
+  }
+]

@@ -1,0 +1,80 @@
+{
+  "card": {
+    "id": "<id1>",
+    "name": "Snapshot Feature",
+    "status": "Implementation",
+    "branch": "feature/snap",
+    "isActive": false,
+    "runRequested": false,
+    "pullRequestUrl": null,
+    "statusChangedAt": "<time>",
+    "startDate": "<time>",
+    "completeDate": null,
+    "project": {
+      "id": "<id2>",
+      "name": "Snapshot Project"
+    },
+    "workItem": {
+      "id": "<id3>",
+      "number": 900,
+      "name": "Snapshot Item",
+      "automationLevel": "Gated",
+      "titleId": "SNAP1",
+      "externalUrl": "https://trello.test/c/SNAP1"
+    },
+    "workingCopy": null,
+    "repoGroup": null,
+    "waitingForOperator": false,
+    "waitingForCopy": true,
+    "noAgent": false,
+    "waitingForSlot": false
+  },
+  "waitingForRepoGroup": false,
+  "description": "Snapshot description",
+  "docs": [
+    {
+      "id": "<id4>",
+      "type": "Spec",
+      "fileName": null,
+      "contents": "# Spec"
+    }
+  ],
+  "logs": [
+    {
+      "id": "<id5>",
+      "type": "Comment",
+      "status": "Implementation",
+      "content": "Hello",
+      "logDate": "<time>",
+      "agentProcessId": null,
+      "author": "Operator",
+      "agentId": null,
+      "reviewAgentId": null
+    }
+  ],
+  "runs": [
+    {
+      "id": "<id6>",
+      "kind": "StepAgent",
+      "featureId": "<id1>",
+      "feature": null,
+      "workItemId": null,
+      "workItem": null,
+      "agentId": null,
+      "agent": null,
+      "reviewAgentId": null,
+      "reviewAgent": null,
+      "processId": null,
+      "startedAt": "<time>",
+      "endedAt": "<time>",
+      "outcome": "Completed",
+      "status": "Implementation",
+      "pullRequestDone": false,
+      "reported": false,
+      "interactive": false,
+      "reportedAt": null,
+      "workingDirectory": null,
+      "payload": null
+    }
+  ]
+}
