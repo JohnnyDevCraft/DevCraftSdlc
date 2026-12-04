@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Real git repositories for the release and make-safe integration tests (Beta 12 TEST-019). -->
+    <Compile Include="..\DevCraft.Core.Tests\GitSandbox.cs" Link="Integration\GitSandbox.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\DevCraft.Cli\DevCraft.Cli.csproj" />
     <!-- The real service in memory for CLI integration tests (ServiceFactory and its fakes, Beta 12 TASK-018). -->
     <ProjectReference Include="..\DevCraft.Service.Tests\DevCraft.Service.Tests.csproj" />
