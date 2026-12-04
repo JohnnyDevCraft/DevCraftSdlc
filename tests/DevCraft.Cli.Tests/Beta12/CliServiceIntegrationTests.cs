@@ -63,7 +63,8 @@ public sealed class CliServiceIntegrationTests : IClassFixture<ServiceFactory>
     {
         using var harness = new CliIntegrationHarness(_factory);
         var before = harness.Files();
-        var console = new FakeConsoleInteraction([], [.. MainMenu.Entries]);
+        // Each entry is followed by Back so a built section returns to the main menu; the main menu treats Back as a no-op.
+        var console = new FakeConsoleInteraction([], [.. MainMenu.Entries.Where(e => e != MainMenu.Exit).SelectMany(e => new[] { e, "Back" }), MainMenu.Exit]);
         var opened = false;
 
         new CliStartup(harness.Client, console, new ServiceUnavailableMenu(console, () => null, "AppConfig.json", 5517))
