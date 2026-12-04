@@ -22,15 +22,12 @@ public sealed class AssistAction(CliSession session)
             return;
         }
 
-        var systems = session.Call(ct => session.Client.GetAgentSystemsAsync(ct));
-        var settings = session.Call(ct => session.Client.GetSettingsAsync(ct));
-        if (!systems.IsSuccess || !settings.IsSuccess)
+        if (AgentLaunchSetup.Load(session) is not { } setup)
         {
-            session.Report(systems.IsSuccess ? settings : systems);
             return;
         }
 
-        AgentChoice? choice = new AgentSelectionPrompt(session.Console).Choose(systems.Value ?? [], settings.Value!, "Which agent should assist?");
+        AgentChoice? choice = setup.Choose(session.Console, "Which agent should assist?");
         if (choice is null)
         {
             return;

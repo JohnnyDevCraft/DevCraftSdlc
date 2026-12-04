@@ -34,17 +34,14 @@ public sealed class WorkItemImportFromUrl(CliSession session)
             return;
         }
 
-        var systems = session.Call(ct => session.Client.GetAgentSystemsAsync(ct));
-        var settings = session.Call(ct => session.Client.GetSettingsAsync(ct));
-        if (!systems.IsSuccess || !settings.IsSuccess)
+        if (AgentLaunchSetup.Load(session) is not { } setup)
         {
-            session.Report(systems.IsSuccess ? settings : systems);
             return;
         }
 
         // The UI preselects the built-in agent here, not the last Assist agent.
-        var preselect = new AppConfig { BuiltInAgents = settings.Value!.BuiltInAgents };
-        if (new AgentSelectionPrompt(session.Console).Choose(systems.Value ?? [], preselect, AgentTitle) is not { } choice)
+        var preselect = new AppConfig { BuiltInAgents = setup.Settings.BuiltInAgents };
+        if (new AgentSelectionPrompt(session.Console).Choose(setup.Systems, preselect, AgentTitle) is not { } choice)
         {
             return;
         }

@@ -22,6 +22,19 @@ public sealed class ImportFromUrlTests
     }
 
     [Fact]
+    public void EmptySettingsBodyReportedNotThrown()
+    {
+        var (api, _) = Service(Guid.NewGuid());
+        api.On("GET", "/api/settings", "");
+        var console = new FakeConsoleInteraction(["https://jira.test/browse/PROJ-9"], ["Jira"]);
+
+        new WorkItemImportFromUrl(CliSessions.Create(api, console)).Run();
+
+        Assert.Empty(api.Sent("POST", "/api/workitems/import-url"));
+        Assert.Contains(console.StatusMessages, m => m.Contains("no settings", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void SendsIdsAndPreselectsBuiltIn()
     {
         var (api, preferred) = Service(Guid.NewGuid());
