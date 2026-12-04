@@ -20,12 +20,12 @@ public class DatabaseStartupTests
 
         Assert.Equal(1, exitCode);
         var line = Assert.Single(error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
-        Assert.StartsWith("Database upgrade from schema version 4 to 8 failed at columns for version 5:", line);
+        Assert.StartsWith("Database upgrade from schema version 4 to 9 failed at columns for version 5:", line);
         var entry = Assert.Single(log.Entries);
         Assert.Equal(LogLevel.Critical, entry.Level);
         Assert.Equal("Database", entry.Category);
         Assert.Equal("schema-upgrade", entry.Action);
-        Assert.StartsWith("Database upgrade from schema version 4 to 8 failed at columns for version 5:", entry.Message);
+        Assert.StartsWith("Database upgrade from schema version 4 to 9 failed at columns for version 5:", entry.Message);
         Assert.Contains("no such table: WorkItemProjects", entry.Exception);
     }
 
@@ -74,7 +74,7 @@ public class DatabaseStartupTests
         var exitCode = DatabaseStartup.Initialize(context, error, log: null);
 
         Assert.Equal(1, exitCode);
-        Assert.StartsWith("Database upgrade from schema version 4 to 8 failed at columns for version 5:", error.ToString());
+        Assert.StartsWith("Database upgrade from schema version 4 to 9 failed at columns for version 5:", error.ToString());
     }
 
     /// <summary>A version 4 database whose version 5 column step cannot run.</summary>

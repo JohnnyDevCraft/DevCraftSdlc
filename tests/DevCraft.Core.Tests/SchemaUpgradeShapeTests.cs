@@ -92,6 +92,7 @@ public class SchemaUpgradeShapeTests
     [InlineData(5)]
     [InlineData(6)]
     [InlineData(7)]
+    [InlineData(8)]
     public void UpgradeFromRealVersion_ReachesCurrent(int version)
     {
         using var directory = new TestDirectory();
@@ -156,7 +157,7 @@ public class SchemaUpgradeShapeTests
             Assert.Equal(4, failure.FromVersion);
             Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, failure.TargetVersion);
             Assert.Equal("data for version 5", failure.Step);
-            Assert.StartsWith("Database upgrade from schema version 4 to 8 failed at data for version 5:", failure.Message);
+            Assert.StartsWith("Database upgrade from schema version 4 to 9 failed at data for version 5:", failure.Message);
         }
 
         using (var context = directory.CreateContext())
