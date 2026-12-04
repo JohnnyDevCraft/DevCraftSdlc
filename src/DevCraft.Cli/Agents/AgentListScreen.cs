@@ -195,9 +195,7 @@ public sealed class AgentListScreen(CliSession session, AgentListKind kind)
     }
 
     private static string ModelLabel(AgentSystemModel model) =>
-        (model.Name == model.Value || string.IsNullOrWhiteSpace(model.Name) ? model.Value : $"{model.Value} ({model.Name})")
-        + (model.Active ? "" : " (inactive)");
+        AgentValueLabel.For(model.Name, model.Value) + (model.Active ? "" : " (inactive)");
 
-    private static string LevelLabel(AgentThinkingLevel level) =>
-        level.Name == level.Value || string.IsNullOrWhiteSpace(level.Name) ? level.Value : $"{level.Value} ({level.Name})";
+    private static string LevelLabel(AgentThinkingLevel level) => AgentValueLabel.For(level.Name, level.Value);
 }

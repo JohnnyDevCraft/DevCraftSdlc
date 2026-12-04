@@ -67,9 +67,7 @@ public sealed class AgentSelectionPrompt(IConsoleInteraction console)
         return ordered.First(s => s.Name == answer);
     }
 
-    private static string Label(AgentSystemModel model) =>
-        model.Name == model.Value || string.IsNullOrWhiteSpace(model.Name) ? model.Value : $"{model.Value} ({model.Name})";
+    private static string Label(AgentSystemModel model) => AgentValueLabel.For(model.Name, model.Value);
 
-    private static string Label(AgentThinkingLevel level) =>
-        level.Name == level.Value || string.IsNullOrWhiteSpace(level.Name) ? level.Value : $"{level.Value} ({level.Name})";
+    private static string Label(AgentThinkingLevel level) => AgentValueLabel.For(level.Name, level.Value);
 }

@@ -169,7 +169,7 @@ public sealed class AgentSystemsScreen(CliSession session)
 
     private static string Values(IEnumerable<(string Name, string Value, bool Active)> values)
     {
-        List<string> list = values.Select(v => (v.Name == v.Value || string.IsNullOrWhiteSpace(v.Name) ? v.Value : $"{v.Value} ({v.Name})") + (v.Active ? "" : " [inactive]")).ToList();
+        List<string> list = values.Select(v => AgentValueLabel.For(v.Name, v.Value) + (v.Active ? "" : " [inactive]")).ToList();
         return list.Count == 0 ? "(none)" : string.Join(", ", list);
     }
 }
