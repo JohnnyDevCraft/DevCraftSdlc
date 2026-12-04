@@ -6,6 +6,8 @@ using DevCraft.Core.Library;
 namespace DevCraft.Cli.Tests.Beta12;
 
 /// <summary>TEST-046: the two library imports from the CLI, and <c>devcraft merge</c> (TASK-068, TASK-069, R6.4 to R6.6).</summary>
+// Reads DEVCRAFT_PROFILE_HOME, which ServiceFactory sets process-wide; share its collection so the value is stable.
+[Collection("Service")]
 public sealed class LibraryImportCliTests
 {
     [Fact]
