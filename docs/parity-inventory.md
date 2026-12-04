@@ -66,6 +66,18 @@ Status values:
 
 | UI route or control | API call | CLI equivalent | Test | Status |
 |---|---|---|---|---|
+| Library tabs: Skills, Standards, Architectures, Governance, Templates | `GET /api/library/{kind}` | Library > the five kinds (navigable list) | `LibraryScreenTests.FiveKindsCrud`, `LibraryScreenTests.MenuOffersFiveKindsAuthoringAndImports` | Parity |
+| View an item | `GET /api/library/{kind}/{id}` | Library > kind > View (reads the service's current text) | `LibraryScreenTests.FiveKindsCrud` | Parity |
+| Create, edit an item (name, content) | `POST /api/library/{kind}`, `PUT /api/library/{kind}/{id}` | Library > kind > n / Edit; `EditFields` for the name, `EditText` for the content, pre-filled when editing; service validation shown | `LibraryScreenTests.FiveKindsCrud`, `LibraryScreenTests.ValidationErrorShown` | Parity |
+| Delete an item, in-use refusal | `DELETE /api/library/{kind}/{id}` | Library > kind > Delete (confirm; refusal in the service's words) | `LibraryScreenTests.DeleteInUseShowsRefusal` | Parity |
+| Search box | - (client side) | `/` in a library list: every word must appear in the name or content | `LibraryScreenTests.SearchFilters` | Parity |
+| Templates help | - | "Templates are project types" note on the Templates list (R4.12) | `LibraryScreenTests.TemplatesSayTheyAreProjectTypes` | Parity |
+| - | `GET /api/library/skills/{id}` | Library > Skills > Run skill: interactive agent in this terminal with the current database text | `RunSkillTests.UsesCurrentDatabaseContent` | CLI adds |
+| - | `POST /api/library/{kind}` | Library > Create Skill / Standard / Architecture / Project Type: conversation, then saved to the database (not the profile) | `CreateLibraryItemTests.SavesToDatabaseNotProfile` | CLI adds |
+| Settings > Import v1 library | `POST /api/library/import-v1` (optional `{folder}`) | Library > Import Existing Library: folder pre-filled with the profile folder; keeping it sends no body; all counters, per-item outcomes and errors shown | `LibraryImportCliTests.FolderPromptDefaultsToProfile`, `LibraryImportCliTests.ShowsAllCounters`, `LibraryImportV1FolderApiTests` | Parity |
+| - | `POST /api/library/import-v1` with `{folder}` | A chosen folder other than the profile (the UI always imports the profile) | `LibraryImportV1FolderApiTests.ChosenFolderImports` | CLI adds |
+| Library import modal (GitHub URL) | `POST /api/library/import-repo` | Library > Import from URL; a non-GitHub URL shows the service's message naming GitHub | `LibraryImportCliTests.RepoCountersShownAsProvided`, `LibraryImportCliTests.NonGitHubUrlShowsServiceMessage`, `LibraryImportRepoApiTests` | Parity |
+| Settings import buttons | as above | DevCraft Settings opens the same two imports through `CliScreens` (R8.5; the Settings entry is Phase 8) | `LibraryImportCliTests.SettingsOpensTheSameImports` | Parity |
 
 ## Situational Awareness
 
@@ -101,9 +113,9 @@ Confirmed in Clarification C2. Anything not listed defaults to "kept, adapted to
 | Start a feature conversation, open feature directory | Kept, adapted | Conversation with database context; Open working copy |
 | Project Management actions | Adapted | Projects |
 | Edit Soul | Kept | DevCraft Settings |
-| Create Skill, Standard, Architecture, Project Type | Adapted | Library; saved to the database |
+| Create Skill, Standard, Architecture, Project Type | Adapted | Library > Create ...; the conversation writes a temporary file that is saved through `POST /api/library/{kind}` |
 | Git tooling, supported clients, situation setup | Superseded | DevCraft Settings and Agents > Agent Systems |
 | `devcraft list [category]` | Adapted | Reads the database library |
-| `devcraft merge` | Superseded | Library > Import Existing Library |
+| `devcraft merge` | Superseded | Prints "Import library content under Library > Import Existing Library" and exits 0 |
 | `devcraft select-agent` | Superseded | Prints "Configure agents under Agents > Agent Systems" and exits 0 |
 | Supported terminal clients (`SupportedClients`, incl. GitHub Copilot) | Superseded | Agents > Agent Systems. Copilot users lose the legacy client: the agent system scanner knows Claude Code and Codex only, and there is no route to create a system |

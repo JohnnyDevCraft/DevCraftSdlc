@@ -125,7 +125,7 @@ public sealed class AgentListScreen(CliSession session, AgentListKind kind)
 
         Guid defaultSystem = current?.SystemId ?? (systemList.FirstOrDefault(s => s.Active) ?? systemList[0]).Id;
         AgentSystem system = ChoicePicker.Pick(Console, "System",
-            ChoicePicker.CurrentFirst(systemList.Select(s => (s.Active ? s.Name : $"{s.Name} (inactive)", s)), systemList.FirstOrDefault(s => s.Id == defaultSystem)));
+            ChoicePicker.CurrentFirst(systemList.Select(s => (s.Active ? s.Name : $"{s.Name} (inactive)", s)), systemList.FirstOrDefault(s => s.Id == defaultSystem) ?? systemList[0]));
 
         if (system.Models.Count == 0)
         {

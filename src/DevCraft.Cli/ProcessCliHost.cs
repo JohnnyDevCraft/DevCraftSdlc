@@ -28,11 +28,7 @@ public sealed class ProcessCliHost : ICliHost
         return 0;
     }
 
-    public int RunMerge(IReadOnlyList<string> args)
-    {
-        CatalogMergeCommand.Run(Context(), args.ToList());
-        return 0;
-    }
+    public int RunMerge(IReadOnlyList<string> args) => Library.MergeCommand.Run(Console.Out);
 
     public int RunSelectAgent() => Agents.SelectAgentCommand.Run(Console.Out);
 
