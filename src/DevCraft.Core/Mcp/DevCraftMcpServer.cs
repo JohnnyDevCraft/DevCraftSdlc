@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -65,7 +64,7 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
     private static readonly string[] ProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
     private static readonly string[] Methods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
-    private readonly HttpClient _http = new(handler ?? new HttpClientHandler()) { Timeout = TimeSpan.FromSeconds(100) };
+    private readonly Api.DevCraftApiConnection _connection = new(options.ApiBaseUrl, options.TokenFile, handler);
 
     public static string Instructions =>
         $"Use `{RequestTool}` for every DevCraft API call (method, path such as /api/workitems, optional JSON body). " +
@@ -205,44 +204,28 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
             return ToolResult($"The path must be a DevCraft API path starting with /api/, such as /api/workitems. Got: {path}", isError: true);
         }
 
-        string token;
-        try
-        {
-            token = (await File.ReadAllTextAsync(options.TokenFile, cancellationToken)).Trim();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return ToolResult($"Cannot read the DevCraft token file at {options.TokenFile}: {exception.Message}", isError: true);
-        }
-
-        using var request = new HttpRequestMessage(new HttpMethod(method), target);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        HttpContent? content = null;
         if (arguments["body"] is { } body && method is not ("GET" or "DELETE"))
         {
             var json = body is JsonValue bv && bv.TryGetValue<string>(out var raw) ? raw : body.ToJsonString();
-            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            content = new StringContent(json, Encoding.UTF8, "application/json");
         }
 
-        try
+        var response = await _connection.SendAsync(new HttpMethod(method), target.PathAndQuery, content, authorize: true, cancellationToken);
+        if (response.StatusCode is not { } status)
         {
-            using var response = await _http.SendAsync(request, cancellationToken);
-            var text = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (text.Length > BodyLimit)
-            {
-                text = text[..BodyLimit] + $"\n[truncated: the body is {text.Length} characters; narrow the request with query parameters]";
-            }
+            return response.Failure == Api.ApiFailure.Timeout
+                ? ToolResult($"The DevCraft API did not answer {method} {path} within {_connection.Timeout.TotalSeconds:0} seconds.", isError: true)
+                : ToolResult(response.FailureMessage ?? "The DevCraft service did not answer.", isError: true);
+        }
 
-            var status = (int)response.StatusCode;
-            return ToolResult($"HTTP {status} {response.ReasonPhrase}\n\n{text}".Replace(token, "[redacted]", StringComparison.Ordinal), isError: status >= 400);
-        }
-        catch (HttpRequestException exception)
+        var text = response.Body;
+        if (text.Length > BodyLimit)
         {
-            return ToolResult($"The DevCraft service is not reachable at {options.ApiBaseUrl}: {exception.Message}. Is it running?", isError: true);
+            text = text[..BodyLimit] + $"\n[truncated: the body is {text.Length} characters; narrow the request with query parameters]";
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return ToolResult($"The DevCraft API did not answer {method} {path} within {_http.Timeout.TotalSeconds:0} seconds.", isError: true);
-        }
+
+        return ToolResult($"HTTP {status} {response.ReasonPhrase}\n\n{text}", isError: status >= 400);
     }
 
     /// <summary>The request URI for an API path, or a full URL on the API's own origin; anything else is refused.</summary>
