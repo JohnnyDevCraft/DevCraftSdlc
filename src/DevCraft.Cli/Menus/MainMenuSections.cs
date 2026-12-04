@@ -5,6 +5,7 @@ public static class MainMenuSections
 {
     public static IReadOnlyDictionary<string, ICliSection> Create() => new Dictionary<string, ICliSection>
     {
+        [MainMenu.Agents] = new Agents.AgentsMenu(),
     };
 
     public static void Wire(CliScreens screens)

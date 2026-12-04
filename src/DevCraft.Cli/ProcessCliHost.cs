@@ -34,11 +34,7 @@ public sealed class ProcessCliHost : ICliHost
         return 0;
     }
 
-    public int RunSelectAgent()
-    {
-        AgentSelectionCommand.Run(Context(), new SpectreConsoleInteraction(), CommandLocator.Exists);
-        return 0;
-    }
+    public int RunSelectAgent() => Agents.SelectAgentCommand.Run(Console.Out);
 
     public int RunRepositoryRepair()
     {
