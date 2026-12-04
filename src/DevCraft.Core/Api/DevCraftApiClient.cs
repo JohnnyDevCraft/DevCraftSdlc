@@ -37,8 +37,14 @@ public sealed partial class DevCraftApiClient(DevCraftApiConnection connection) 
     public Task<ApiResult<List<Repo>>> GetReposAsync(CancellationToken cancellationToken = default) =>
         GetAsync<List<Repo>>("/api/repos", cancellationToken);
 
+    public Task<ApiResult<List<Project>>> GetProjectsAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<List<Project>>("/api/projects", cancellationToken);
+
     public Task<ApiResult<List<AgentSystem>>> GetAgentSystemsAsync(CancellationToken cancellationToken = default) =>
         GetAsync<List<AgentSystem>>("/api/agent-systems", cancellationToken);
+
+    public Task<ApiResult> LaunchAssistAsync(AssistLaunchRequest request, CancellationToken cancellationToken = default) =>
+        SendRawAsync(HttpMethod.Post, "/api/assist/launch", request, cancellationToken);
 
     public Task<ApiResult<List<AgentRun>>> GetRunsAsync(bool openOnly = false, CancellationToken cancellationToken = default) =>
         GetAsync<List<AgentRun>>(openOnly ? "/api/runs?open=true" : "/api/runs", cancellationToken);

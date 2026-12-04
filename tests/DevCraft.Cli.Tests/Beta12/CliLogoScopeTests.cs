@@ -1,0 +1,43 @@
+namespace DevCraft.Cli.Tests.Beta12;
+
+[Collection("Console header")]
+public sealed class CliLogoScopeTests : IDisposable
+{
+    [Fact]
+    public void ShowsScopeLine()
+    {
+        CliScopeHeader.Label = "Scope: Global";
+        var global = CliLogoRenderer.Create(new CliHeaderContext("~/x", "main", null));
+        CliScopeHeader.Label = "Scope: Dev Craft SDLC";
+        var project = CliLogoRenderer.Create(new CliHeaderContext("~/x", "main", null));
+
+        Assert.Equal("Scope: Global", global.ScopeLine);
+        Assert.Contains("Scope: Global", global.ToPlainText());
+        Assert.Contains("Scope: Dev Craft SDLC", project.ToPlainText());
+    }
+
+    [Fact]
+    public void CompactHeaderShowsScope()
+    {
+        CliScopeHeader.Label = "Scope: Global";
+        var logo = CliLogoRenderer.Create(new CliHeaderContext("~/x", "main", null));
+
+        var compact = TerminalGuiHeader.Lines(logo, TerminalGuiHeaderMode.Compact);
+        var full = TerminalGuiHeader.Lines(logo, TerminalGuiHeaderMode.Full);
+
+        Assert.Contains("Scope: Global", compact.Single());
+        Assert.Contains(full, line => line == "Scope: Global");
+    }
+
+    [Fact]
+    public void NoScopeBeforeTheMenuSetsOne()
+    {
+        CliScopeHeader.Label = null;
+        var logo = CliLogoRenderer.Create(new CliHeaderContext("~/x", "main", null));
+
+        Assert.Null(logo.ScopeLine);
+        Assert.DoesNotContain("Scope:", logo.ToPlainText());
+    }
+
+    public void Dispose() => CliScopeHeader.Label = null;
+}

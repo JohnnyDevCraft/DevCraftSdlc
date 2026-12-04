@@ -18,5 +18,9 @@ public static class ConsoleLogoWriter
         AnsiConsole.MarkupLine($"[grey]{Markup.Escape(logo.CopyrightLine)}[/]");
         AnsiConsole.MarkupLine($"[grey]{Markup.Escape(logo.CreatorLine)}[/]");
         AnsiConsole.MarkupLine($"[grey]{Markup.Escape(logo.VersionLine)}[/]");
+        if (logo.ScopeLine is not null)
+        {
+            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(logo.ScopeLine)}[/]");
+        }
     }
 }

@@ -1,0 +1,65 @@
+using DevCraft.Cli.Scope;
+using DevCraft.Core.Api;
+
+namespace DevCraft.Cli.Menus;
+
+/// <summary>
+/// What every screen needs: the API client, the console, the launch scope and the recovery menu. <see cref="Call{T}"/>
+/// is how screens reach the service, so an unreachable service always opens recovery and Retry repeats the call.
+/// </summary>
+public sealed class CliSession(
+    IDevCraftApiClient client,
+    IConsoleInteraction console,
+    LaunchScope scope,
+    string launchDirectory,
+    ServiceUnavailableMenu recovery)
+{
+    public IDevCraftApiClient Client { get; } = client;
+
+    public IConsoleInteraction Console { get; } = console;
+
+    public LaunchScope Scope { get; } = scope;
+
+    public string LaunchDirectory { get; } = launchDirectory;
+
+    public ServiceUnavailableMenu Recovery { get; } = recovery;
+
+    /// <summary>Runs an API call; while the service is unreachable, shows recovery and retries. Exit throws <see cref="CliExitException"/>.</summary>
+    public T Call<T>(Func<CancellationToken, Task<T>> call)
+        where T : ApiResult
+    {
+        while (true)
+        {
+            T result = call(CancellationToken.None).GetAwaiter().GetResult();
+            if (result.Kind != ApiResultKind.Unreachable)
+            {
+                return result;
+            }
+
+            if (!Recovery.Recover(result.Message ?? "The DevCraft service is not reachable."))
+            {
+                throw new CliExitException();
+            }
+        }
+    }
+
+    /// <summary>Asks a yes or no question with the service's own warning text.</summary>
+    public bool Confirm(string warning) =>
+        Console.Select(warning, ["Yes", "No"]) == "Yes";
+
+    /// <summary>Tells the operator how a call went: notes, refusals and errors in the service's words.</summary>
+    public void Report(ApiResult result, string? done = null)
+    {
+        string? text = result.Kind switch
+        {
+            ApiResultKind.Ok => done,
+            ApiResultKind.OkWithNote => result.Message,
+            ApiResultKind.Declined => "Cancelled; nothing was changed.",
+            _ => result.Message ?? $"The service refused the request ({result.Kind}).",
+        };
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            Console.WriteStatus(text);
+        }
+    }
+}

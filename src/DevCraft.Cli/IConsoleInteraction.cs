@@ -1,3 +1,5 @@
+using DevCraft.Cli.Navigation;
+
 namespace DevCraft.Cli;
 
 public interface IConsoleInteraction
@@ -25,4 +27,7 @@ public interface IConsoleInteraction
     IReadOnlyList<string> SelectMany(string title, IReadOnlyList<string> choices);
 
     T RunStatus<T>(string message, Func<T> action);
+
+    /// <summary>A list the operator moves through with the arrow keys; returns the intent and the chosen row's id.</summary>
+    NavigationResult NavigateList(NavigationListOptions options);
 }

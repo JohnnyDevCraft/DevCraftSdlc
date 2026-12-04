@@ -29,7 +29,8 @@ public static class CliLogoRenderer
             lines,
             CliBranding.CopyrightLine,
             CliBranding.CreatorLine,
-            CreateVersionLine(headerContext));
+            CreateVersionLine(headerContext),
+            CliScopeHeader.Label);
     }
 
     private static IReadOnlyList<string> Render(string text)

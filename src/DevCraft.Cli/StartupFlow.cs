@@ -24,7 +24,11 @@ public sealed class StartupFlow
             gitRunner ?? new ProcessGitRunner());
     }
 
-    public bool Run(StartupContext context, bool forceInstall = false)
+    /// <summary>
+    /// Creates the profile folder and runs soul setup when they are missing. The central menu calls only this: it needs
+    /// no repository <c>.devcraft</c> folder and creates no legacy store (Beta 12 TASK-013).
+    /// </summary>
+    public void EnsureProfileAndSoul(StartupContext context, bool legacyStores)
     {
         console.ShowStartupStage("Scanning for profile...");
         ProfileState profileState = ProfileStateDetector.Detect(context);
@@ -36,7 +40,7 @@ public sealed class StartupFlow
             profileState = ProfileStateDetector.Detect(context);
         }
 
-        ProfileStructureResult profileStructure = ProfileStructureInitializer.Ensure(context.ProfileDirectory);
+        ProfileStructureResult profileStructure = ProfileStructureInitializer.Ensure(context.ProfileDirectory, legacyStores);
 
         foreach (string directory in profileStructure.CreatedDirectories)
         {
@@ -54,10 +58,15 @@ public sealed class StartupFlow
         {
             RunSoulSetup(context);
         }
-        else if (profileState.SoulFileExists)
+        else
         {
             console.WriteStatus($"Soul file found: {profileState.SoulFilePath}");
         }
+    }
+
+    public bool Run(StartupContext context, bool forceInstall = false)
+    {
+        EnsureProfileAndSoul(context, legacyStores: true);
 
         if (ProfileHome.Is(context))
         {

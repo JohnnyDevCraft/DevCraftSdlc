@@ -38,7 +38,9 @@ internal static class TerminalGuiHeader
     {
         if (mode == TerminalGuiHeaderMode.Compact)
         {
-            return [$"{CliBranding.ProductName} | {logo.VersionLine}"];
+            return logo.ScopeLine is null
+                ? [$"{CliBranding.ProductName} | {logo.VersionLine}"]
+                : [$"{CliBranding.ProductName} | {logo.VersionLine} | {logo.ScopeLine}"];
         }
 
         return logo

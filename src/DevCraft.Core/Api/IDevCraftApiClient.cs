@@ -29,7 +29,12 @@ public partial interface IDevCraftApiClient
 
     Task<ApiResult<List<Repo>>> GetReposAsync(CancellationToken cancellationToken = default);
 
+    Task<ApiResult<List<Project>>> GetProjectsAsync(CancellationToken cancellationToken = default);
+
     Task<ApiResult<List<AgentSystem>>> GetAgentSystemsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Opens AI Assistance in a terminal from the service, as the UI's Assist button does.</summary>
+    Task<ApiResult> LaunchAssistAsync(AssistLaunchRequest request, CancellationToken cancellationToken = default);
 
     Task<ApiResult<List<AgentRun>>> GetRunsAsync(bool openOnly = false, CancellationToken cancellationToken = default);
 
