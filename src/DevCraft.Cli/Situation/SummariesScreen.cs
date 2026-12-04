@@ -14,6 +14,8 @@ namespace DevCraft.Cli.Situation;
 /// </summary>
 public sealed class SummariesScreen(CliSession session, SummaryType? level = null, IRunFollowWaiter? waiter = null)
 {
+    private SummaryType? _level = level;
+
     public const string EditContents = "Edit Contents";
     public const string Sources = "Sources";
     public const string Back = "Back";
@@ -31,9 +33,9 @@ public sealed class SummariesScreen(CliSession session, SummaryType? level = nul
                 return;
             }
 
-            List<LogSummary> list = (summaries.Value ?? []).Where(s => level is null || s.SummaryType == level).ToList();
+            List<LogSummary> list = (summaries.Value ?? []).Where(s => _level is null || s.SummaryType == _level).ToList();
             string? note = SituationFilterForm.Note(_filter);
-            NavigationResult result = session.Console.NavigateList(new NavigationListOptions(level is null ? "Summaries" : $"{level} Summaries",
+            NavigationResult result = session.Console.NavigateList(new NavigationListOptions(_level is null ? "Summaries" : $"{_level} Summaries",
                 list.Select(s => new NavigationItem(s.Id.ToString(), Label(s))).ToList(),
                 note is null ? null : [note],
                 "Arrows move, Space or Enter opens, r refreshes, / search and dates, n summarize a level, Esc back"));
@@ -42,7 +44,11 @@ public sealed class SummariesScreen(CliSession session, SummaryType? level = nul
                 case NavigationIntent.Back:
                     return;
                 case NavigationIntent.New:
-                    new SummarizeScreen(session, waiter ?? new ConsoleRunFollowWaiter()).Run();
+                    if (new SummarizeScreen(session, waiter ?? new ConsoleRunFollowWaiter()).Run() is { } summarized)
+                    {
+                        _level = summarized;
+                    }
+
                     break;
                 case NavigationIntent.Filter:
                     ChangeFilter();

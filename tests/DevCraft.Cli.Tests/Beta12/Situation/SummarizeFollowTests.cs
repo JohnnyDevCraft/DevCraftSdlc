@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using DevCraft.Cli.Navigation;
 using DevCraft.Cli.Situation;
 using DevCraft.Core.Api;
 using DevCraft.Core.Configuration;
@@ -15,31 +16,33 @@ public sealed class SummarizeFollowTests
     public void PollsUntilReported()
     {
         var polls = 0;
-        var weekly = new LogSummary { SummaryType = SummaryType.Weekly, Contents = "new weekly" };
-        var monthly = new LogSummary { SummaryType = SummaryType.Month, Contents = "a month" };
-        var api = Started()
-            .On("GET", $"/api/runs/{_runId}", _ =>
-            {
-                polls++;
-                var run = new AgentRun { Id = _runId, Kind = AgentRunKind.Summary };
-                if (polls == 2)
-                {
-                    run.Reported = true;
-                    run.Outcome = AgentRunOutcome.Completed;
-                }
-
-                return (HttpStatusCode.OK, JsonSerializer.Serialize(run, DevCraftApiClient.Json));
-            })
-            .On("GET", "/api/summaries", new[] { weekly, monthly });
+        var api = CompletesOnSecondPoll(() => ++polls);
         var console = new FakeConsoleInteraction([], ["Weekly"]);
         var waiter = new FakeRunFollowWaiter();
 
-        new SummarizeScreen(CliSessions.Create(api, console), waiter).Run();
+        SummaryType? completed = new SummarizeScreen(CliSessions.Create(api, console), waiter).Run();
 
         Assert.Equal(2, polls);
+        Assert.Equal(SummaryType.Weekly, completed);
         Assert.All(waiter.Waits, w => Assert.Equal(TimeSpan.FromSeconds(3), w));
         Assert.Contains(console.StatusMessages, m => m.Contains("Completed", StringComparison.Ordinal));
-        var relisted = console.NavigationOptions.Single();
+        Assert.Empty(console.NavigationOptions);
+    }
+
+    [Fact]
+    public void SummariesRelistsLevelInPlace()
+    {
+        var weekly = new LogSummary { SummaryType = SummaryType.Weekly, Contents = "new weekly" };
+        var monthly = new LogSummary { SummaryType = SummaryType.Month, Contents = "a month" };
+        var polls = 0;
+        var api = CompletesOnSecondPoll(() => ++polls).On("GET", "/api/summaries", new[] { weekly, monthly });
+        var console = new FakeConsoleInteraction([], ["Weekly"]);
+        console.EnqueueNavigation(NavigationIntent.New);
+
+        new SummariesScreen(CliSessions.Create(api, console), waiter: new FakeRunFollowWaiter()).Run();
+
+        Assert.Equal(2, console.NavigationOptions.Count);
+        var relisted = console.NavigationOptions[1];
         Assert.Contains("Weekly", relisted.Title);
         Assert.Equal([weekly.Id.ToString()], relisted.Items.Select(i => i.Id));
     }
@@ -106,6 +109,19 @@ public sealed class SummarizeFollowTests
         Assert.Equal(["Sprint", "Quarterly", "Annually", SummarizeScreen.Back], console.SelectChoices.Single());
         Assert.Empty(api.Sent("POST", "/api/situation/summarize"));
     }
+
+    private FakeApi CompletesOnSecondPoll(Func<int> poll) =>
+        Started().On("GET", $"/api/runs/{_runId}", _ =>
+        {
+            var run = new AgentRun { Id = _runId, Kind = AgentRunKind.Summary };
+            if (poll() == 2)
+            {
+                run.Reported = true;
+                run.Outcome = AgentRunOutcome.Completed;
+            }
+
+            return (HttpStatusCode.OK, JsonSerializer.Serialize(run, DevCraftApiClient.Json));
+        });
 
     private FakeApi Started() =>
         Settings().On("POST", "/api/situation/summarize", new { runId = _runId, level = "Weekly", sources = 2 }, HttpStatusCode.Accepted);

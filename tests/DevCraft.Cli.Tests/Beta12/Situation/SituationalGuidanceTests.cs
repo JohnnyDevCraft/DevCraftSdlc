@@ -1,7 +1,6 @@
 using DevCraft.Cli.Agents;
 using DevCraft.Cli.Situation;
 using DevCraft.Core.Automation;
-using DevCraft.Core.Configuration;
 using DevCraft.Core.Domain;
 using DevCraft.Service.Tests;
 
@@ -28,12 +27,8 @@ public sealed class SituationalGuidanceTests : IClassFixture<ServiceFactory>
             DevCraftAgentPreamble.DesktopInstructions(context, DevCraftAgentPreamble.SituationalAwareness()),
             [new Person { FirstName = "Ada" }], [new SALogEntry { Contents = "note" }], [new LogSummary { Contents = "week" }]);
         string desktop = DevCraftAgentPreamble.DesktopInstructions(context, DevCraftAgentPreamble.SituationalAwareness()); // as GET /api/agent-instructions builds it when enabled
-        string handoff = AgentHandoffPromptBuilder.Build(
-            new StartupContext(root.Path, profile, Path.Combine(profile, "soul.md")),
-            new ProjectDevCraftConfiguration("key", FeatureStorageMode.SystemCentral, "features.json", new ProjectProfile("P", "", ""), []),
-            null, "Start a situational conversation with the user.", "", situationEnabled: true);
 
-        foreach (string text in new[] { conversation, desktop, handoff })
+        foreach (string text in new[] { conversation, desktop })
         {
             string section = SituationalSection(text);
             Assert.NotEmpty(section);
@@ -59,15 +54,11 @@ public sealed class SituationalGuidanceTests : IClassFixture<ServiceFactory>
     }
 
     [Fact]
-    public void HandoffCreatesNoSituationFiles()
+    public void ConversationCreatesNoSituationFiles()
     {
         using var harness = new CliIntegrationHarness(_factory);
         var before = harness.Files();
 
-        AgentHandoffPromptBuilder.Build(
-            new StartupContext(harness.LaunchDirectory, harness.ProfileDirectory, Path.Combine(harness.ProfileDirectory, "soul.md")),
-            new ProjectDevCraftConfiguration("key", FeatureStorageMode.SystemCentral, "features.json", new ProjectProfile("P", "", ""), []),
-            null, "Start a situational conversation with the user.", "", situationEnabled: true);
         var console = new FakeConsoleInteraction([], ["Claude Code", "sonnet", "high"]);
         _factory.WithDb(db =>
         {

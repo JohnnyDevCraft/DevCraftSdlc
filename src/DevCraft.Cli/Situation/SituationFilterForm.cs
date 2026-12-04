@@ -12,8 +12,8 @@ public static class SituationFilterForm
     public static FieldEditOptions Options(string title, SituationQuery current) => new(title,
     [
         new FieldEditField(Contains, "Contains", current.Contains ?? ""),
-        new FieldEditField(From, "From (yyyy-MM-dd)", SituationDates.Day(current.From)),
-        new FieldEditField(To, "To (yyyy-MM-dd)", SituationDates.Day(current.To)),
+        new FieldEditField(From, "From (yyyy-MM-dd, UTC)", SituationDates.Day(current.From)),
+        new FieldEditField(To, "To (yyyy-MM-dd, UTC)", SituationDates.Day(current.To)),
     ]);
 
     /// <summary>The filter the form describes, or an error message.</summary>
@@ -24,6 +24,11 @@ public static class SituationFilterForm
         if (!SituationDates.TryRead(Value(From), out DateTime? from) || !SituationDates.TryRead(Value(To), out DateTime? to))
         {
             return (null, "From and To must be dates such as 2026-05-01.");
+        }
+
+        if (from > to)
+        {
+            return (null, "From must not be later than To.");
         }
 
         return (new SituationQuery(Value(Contains).Length == 0 ? null : Value(Contains), from, to), null);

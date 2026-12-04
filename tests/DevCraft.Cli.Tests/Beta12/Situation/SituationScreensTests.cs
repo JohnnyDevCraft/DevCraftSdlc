@@ -63,7 +63,8 @@ public sealed class SituationScreensTests
         console.EnqueueNavigation(NavigationIntent.New);
         console.EnqueueFieldEdit(new Dictionary<string, string> { [LogEntryForm.Date] = "2026-05-07 10:30", [LogEntryForm.ContextType] = "Project", [LogEntryForm.Contents] = "Shipped beta" });
         console.EnqueueNavigation(NavigationIntent.Open, entry.Id.ToString());
-        console.EnqueueFieldEdit(new Dictionary<string, string> { [LogEntryForm.Date] = "2026-05-06 09:00", [LogEntryForm.ContextType] = "Meeting", [LogEntryForm.Contents] = "Stand up, longer" });
+        console.EnqueueFieldEdit(new Dictionary<string, string> { [LogEntryForm.Date] = "2026-05-06 09:00", [LogEntryForm.ContextType] = "Meeting" });
+        console.EnqueueTextEdit("Stand up, longer");
         console.EnqueueNavigation(NavigationIntent.Open, entry.Id.ToString());
 
         new LogEntriesScreen(CliSessions.Create(api, console)).Run();
@@ -76,7 +77,27 @@ public sealed class SituationScreensTests
         var updated = JsonNode.Parse(api.Sent("PUT", $"/api/sa-log/{entry.Id}").Single().Body!)!;
         Assert.Equal("Stand up, longer", updated["contents"]!.GetValue<string>());
         Assert.Single(api.Sent("DELETE", $"/api/sa-log/{entry.Id}"));
-        Assert.Equal("Stand up", console.FieldEditFields[2].Single(f => f.Key == LogEntryForm.Contents).InitialValue);
+        Assert.Equal("Stand up", console.TextEditInitialTexts.Single());
+    }
+
+    [Fact]
+    public void EntryContextEditKeepsMultiLineContents()
+    {
+        var entry = new SALogEntry { LogDate = new DateTime(2026, 5, 6, 9, 0, 0, DateTimeKind.Utc), Contents = "Line one\nLine two\nLine three", ContextType = LogContext.Meeting };
+        var api = new FakeApi()
+            .On("GET", "/api/sa-log*", new[] { entry })
+            .On("PUT", $"/api/sa-log/{entry.Id}", entry);
+        var console = new FakeConsoleInteraction([], [LogEntriesScreen.Edit, "Back"]);
+        console.EnqueueNavigation(NavigationIntent.Open, entry.Id.ToString());
+        console.EnqueueFieldEdit(new Dictionary<string, string> { [LogEntryForm.Date] = "2026-05-06 09:00", [LogEntryForm.ContextType] = "Task" });
+
+        new LogEntriesScreen(CliSessions.Create(api, console)).Run();
+
+        var updated = JsonNode.Parse(api.Sent("PUT", $"/api/sa-log/{entry.Id}").Single().Body!)!;
+        Assert.Equal("Task", updated["contextType"]!.GetValue<string>());
+        Assert.Equal("Line one\nLine two\nLine three", updated["contents"]!.GetValue<string>());
+        Assert.DoesNotContain(console.FieldEditFields[0], f => f.Key == LogEntryForm.Contents);
+        Assert.Equal("Line one\nLine two\nLine three", console.TextEditInitialTexts.Single());
     }
 
     [Fact]
