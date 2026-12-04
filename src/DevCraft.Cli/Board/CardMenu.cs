@@ -7,7 +7,7 @@ namespace DevCraft.Cli.Board;
 
 /// <summary>
 /// The menu Space or Enter opens on a card (Beta 12 TASK-022, TASK-025, AN-04): Open details first, then the eligible
-/// actions, then the Git working-copy actions (hidden while an agent runs), the feature conversation, Open working copy
+/// actions, then the Git working-copy actions (only with a working copy, hidden while an agent runs), the feature conversation, Open working copy
 /// and AI Assist. One choice per visit; the caller refreshes afterwards.
 /// </summary>
 public sealed class CardMenu(CliSession session, FeatureTools tools)

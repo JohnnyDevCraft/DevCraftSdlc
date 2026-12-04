@@ -34,15 +34,22 @@ public sealed class GitFeatureActionsTests : IDisposable
         Assert.Contains(tools.Git.Calls, call => call.Arguments == "switch develop");
     }
 
+    /// <summary>
+    /// The launch folder may be another Feature's busy working copy, so a card with no copy of its own never falls back
+    /// to it (C2: Git actions never run in a copy an agent is using).
+    /// </summary>
     [Fact]
-    public void FallsBackToLaunchDirectoryWithoutWorkingCopy()
+    public void NotOfferedWithoutWorkingCopy()
     {
         var card = BoardTestData.Card("No copy", FeatureStatus.Implementation);
-        var (session, tools, _) = Arrange(new AppConfig(), []);
+        var (session, tools, api) = Arrange(new AppConfig(), []);
 
-        new FeatureGitActions(session, tools.Tools).Run(FeatureGitActions.SwitchAndPull, card);
+        new FeatureGitActions(session, tools.Tools).Run(FeatureGitActions.CommitCode, card);
 
-        Assert.All(tools.Git.Calls, call => Assert.Equal(_launch, call.WorkingDirectory));
+        Assert.DoesNotContain(CardMenu.Choices(card, includeDetails: true), c => FeatureGitActions.All.Contains(c));
+        Assert.Empty(tools.Git.Calls);
+        Assert.Empty(api.Requests);
+        Assert.Contains(FeatureGitActions.NoWorkingCopy, ((FakeConsoleInteraction)session.Console).StatusMessages);
     }
 
     [Fact]

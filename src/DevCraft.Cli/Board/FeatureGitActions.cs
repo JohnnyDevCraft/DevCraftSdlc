@@ -9,10 +9,11 @@ using DevCraft.Core.Domain;
 namespace DevCraft.Cli.Board;
 
 /// <summary>
-/// The kept Git working-copy actions on a card (Beta 12 TASK-027, C2): they run in the Feature's working copy, else in
-/// the current repository, read the branch template, variables and feature types from <c>GET /api/settings</c>, write
+/// The kept Git working-copy actions on a card (Beta 12 TASK-027, C2): they run in the Feature's working copy only (never
+/// the launch folder, which may be another Feature's busy copy), read the branch template, variables and feature types from <c>GET /api/settings</c>, write
 /// the commit message with the built-in agent through <see cref="HeadlessAgentRunner"/>, and are not offered while
-/// the card shows a running agent.
+/// the card shows a running agent
+/// or the Feature has no working copy.
 /// </summary>
 public sealed class FeatureGitActions(CliSession session, FeatureTools tools)
 {
@@ -20,25 +21,30 @@ public sealed class FeatureGitActions(CliSession session, FeatureTools tools)
     public const string SwitchAndPull = "Switch and Pull";
     public const string CreateBranch = "Create Branch";
     public const string MergeFrom = "Merge From";
+    public const string NoWorkingCopy = "This Feature has no working copy; Git actions are offered once it has one.";
 
     public static readonly IReadOnlyList<string> All = [CommitCode, SwitchAndPull, CreateBranch, MergeFrom];
 
-    /// <summary>Hidden while an agent runs in the copy.</summary>
-    public static bool Offered(FeatureCard card) => !card.IsActive;
+    /// <summary>Only on a card with its own working copy, and hidden while an agent runs in it.</summary>
+    public static bool Offered(FeatureCard card) => !card.IsActive && HasWorkingCopy(card);
 
-    /// <summary>The Feature's working copy, else the folder the CLI was launched in (the current repository).</summary>
-    public static string WorkingDirectory(FeatureCard card, string launchDirectory) =>
-        string.IsNullOrWhiteSpace(card.WorkingCopy) ? launchDirectory : card.WorkingCopy;
+    private static bool HasWorkingCopy(FeatureCard card) => !string.IsNullOrWhiteSpace(card.WorkingCopy);
 
     public void Run(string action, FeatureCard card)
     {
+        if (!HasWorkingCopy(card))
+        {
+            session.Console.WriteStatus(NoWorkingCopy);
+            return;
+        }
+
         if (!Offered(card))
         {
             session.Console.WriteStatus("An agent is running in this working copy; Git actions are not offered until it finishes.");
             return;
         }
 
-        string directory = WorkingDirectory(card, session.LaunchDirectory);
+        string directory = card.WorkingCopy!;
         if (!Directory.Exists(directory))
         {
             session.Console.WriteStatus($"The working copy {directory} does not exist.");
