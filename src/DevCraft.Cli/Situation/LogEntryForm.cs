@@ -48,8 +48,12 @@ public static class LogEntryForm
         }
 
         LogContext context = LogContext.General;
-        if (Value(ContextType).Length > 0 && (!Enum.TryParse(Value(ContextType), ignoreCase: true, out context) || int.TryParse(Value(ContextType), out _)))
+        if (Value(ContextType).Length > 0
+            && (!Enum.TryParse(Value(ContextType), ignoreCase: true, out context)
+                || !Enum.IsDefined(context)
+                || !Enum.GetNames<LogContext>().Contains(Value(ContextType), StringComparer.OrdinalIgnoreCase)))
         {
+            // Only a single defined name: TryParse also accepts numbers and OR'd lists ("Task, Project" = Interaction).
             return $"Context must be one of {string.Join(", ", Enum.GetNames<LogContext>())}.";
         }
 
