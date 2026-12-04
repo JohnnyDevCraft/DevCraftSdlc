@@ -2,17 +2,18 @@
 
 ## Purpose
 
-Use this file with `soul.md` and `configure.json` when starting an AI client from DevCraft.
+Use this file with `soul.md` and `DevCraft.md` when an agent works with DevCraft.
 
 ## DevCraft Mode
 
 - Treat `soul.md` as the operator and assistant identity context.
-- Treat `configure.json` as the catalog of available skills, standards, architectures, templates, project types, and supported terminal clients.
-- Prefer referenced catalog entries by slug when asking DevCraft to use or export reusable guidance.
+- DevCraft 2.x keeps its data in the DevCraft service. Work Items, Features, Projects, repositories, agents, the library (skills, standards, architectures, governance, templates) and situational awareness are read and written through the Local DevCraft API, or the MCP tools that `devcraft mcp` provides.
+- Treat the profile `configure.json` as the Version 1 catalog of skills, standards, architectures, templates and project types. It is read by `devcraft migrate` and Library > Import Existing Library; the 2.x CLI does not write it.
+- Prefer referenced library items by name or slug when asking DevCraft to use reusable guidance.
 - Keep DevCraft workflow state explicit and auditable.
 - Do not create, modify, or overwrite project workflow files unless DevCraft's current feature state allows implementation.
 - When a repository already contains `.devcraft`, operate in DevCraft mode rather than reinstalling DevCraft.
 
 ## Startup Handoff
 
-When DevCraft launches a terminal AI client, it should provide both this file and `soul.md` so the client knows who it is working for and how DevCraft is organized.
+When the DevCraft CLI launches an agent, it uses the agent system, model and thinking level chosen from Agents > Agent Systems, builds the prompt from the DevCraft service's data, and prints the command line before the launch.

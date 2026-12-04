@@ -44,5 +44,5 @@ Help the operator design a reusable DevCraft skill through a focused back-and-fo
 - A skill Markdown file exists under `skills`.
 - The file was created from `templates/skill-template.md`.
 - The file has a clear skill name, intent, triggers, inputs, workflow, and output or done definition.
-- `configure.json` is updated so the new skill appears with a stable slug, description, and path.
+- When DevCraft runs this skill from Library > Create Skill, the finished document is written only to the file DevCraft names, and DevCraft saves it to the library database. No profile file or catalog is changed in that case.
 

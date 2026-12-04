@@ -51,64 +51,61 @@ Agent Operator Mode allows the agent to operate autonomously for the selected fe
 Agent Operator Mode does not remove the hard rule that code is only allowed while the active feature state is `Implementation`. It gives the agent authority to move the feature into `Implementation` when the feature's own artifacts justify that transition.
 
 
+## DevCraft 2.x: Service and CLI
+
+DevCraft 2.x is service-centred. The DevCraft service (`devcraft-service`) owns the database, the Local DevCraft API on `127.0.0.1` and the automation loop. The desktop app and the `devcraft` CLI are both clients of that API. The CLI requires the DevCraft service: it reads the API token from `<data folder>/api-token`, never shows it, and when the service cannot be reached it opens a recovery menu (status, install or start, retry, settings, exit) instead of falling back to files.
+
+`devcraft` opens the same main menu from any folder: Board, Work Items, Projects, Repository Groups, Agents, Library, Situational Awareness, DevCraft Settings, Exit. The CLI creates no `.devcraft` folder, no situational awareness files and no `features/projects.json`.
+
+Launch scope comes from the folder `devcraft` starts in. From a tracked repository root or any folder inside it, the header shows `Scope: <Project>` and the Board, Work Items and Projects open inside that Project. Anywhere else (an untracked repository, a non-repository folder, the profile home) the header shows `Scope: Global`. When a folder matches more than one Project, DevCraft asks which one to use.
+
+The header also shows the version, the folder DevCraft started in, the current git branch, and how far it is ahead of or behind its upstream (for example `master +2`). DevCraft re-reads the branch and the count each time a menu is shown again.
+
+Other commands:
+
+- `devcraft service install|start|stop|status|uninstall` controls the per-user service.
+- `devcraft mcp` runs the MCP server on stdio for desktop agents.
+- `devcraft migrate` copies Version 1 profile files into the database. Stop the service before running it.
+- `devcraft list [category]` lists the library from the service: skills, standards, architectures, governance or templates (project types).
+- `devcraft feature list` prints the Board's open cards; `devcraft feature new`, `devcraft merge` and `devcraft select-agent` print where that work lives now and exit 0.
+- `devcraft -force` repairs a repository's existing `.devcraft` folder only.
+
 ## Profile DevCraft Folder
 
-The profile `.DevCraft/` folder is the installed DevCraft runtime and reusable knowledge library. It is separate from a project repository's `.devcraft/` workflow folder.
+The profile `.DevCraft/` folder holds the installed binaries, `AppConfig.json` (the service and CLI settings) and the profile seed files. It is separate from a project repository's `.devcraft/` workflow folder.
 
 Profile root files:
 
 - `.DevCraft/DevCraft.md` - the DevCraft operating rules.
-- `.DevCraft/soul.md` - operator and assistant identity context.
-- `.DevCraft/initialized.md` - startup handoff instructions for terminal AI clients.
-- `.DevCraft/configure.json` - catalog of available reusable guidance and supported terminal clients.
+- `.DevCraft/soul.md` - operator and assistant identity context. Edit it under DevCraft Settings > Edit Soul.
+- `.DevCraft/initialized.md` - how DevCraft is organized, for agents.
+- `.DevCraft/configure.json` - the Version 1 catalog. The 2.x CLI does not write it; Library > Import Existing Library and `devcraft migrate` read it.
 
-Profile library folders:
+Profile library folders (`skills/`, `standards/`, `architectures/`, `templates/`, `project-types/`) are the seed and Version 1 copy of the library. The live library is in the service database: Library on the main menu lists, views, creates, edits and deletes skills, standards, architectures, governance and templates (project types), imports a profile folder (Import Existing Library) or a GitHub library repository (Import from URL), and runs a skill (Library > Skills > Run skill). Library > Create Skill, Create Standard, Create Architecture and Create Project Type hold a conversation whose result DevCraft saves to the library through the API.
 
-- `.DevCraft/skills/` - reusable DevCraft skills.
-- `.DevCraft/standards/` - reusable coding and engineering standards.
-- `.DevCraft/architectures/` - reusable architecture guidance.
-- `.DevCraft/templates/` - reusable creation templates for profile resources, project control files, and feature workflow artifacts.
-- `.DevCraft/project-types/` - reusable project type definitions.
-
-`configure.json` is the index for the profile library. Entries use lowercase kebab-case slugs so DevCraft commands can list, import, export, and reference exact items. The configuration also includes supported terminal clients such as Codex, Claude Code, and GitHub Copilot.
-
-When DevCraft launches a terminal AI client, it should pass or reference `soul.md`, `initialized.md`, `configure.json`, and this `DevCraft.md` file so the client knows who it is working for, what resources are available, and how to operate in DevCraft mode.
-
-Before every interactive handoff, DevCraft asks the operator for an optional starting prompt in a multi-line editor, then asks which AI client to use. When the operator provides one, it is the final section of the handoff prompt under `Operator starting prompt:`. Treat it as the operator's opening message for the session, still bound by DevCraft rules and feature-state gates.
+Agents come from the service's Agent Systems (Agents > Agent Systems), not from a supported-client list in a profile file. Before an interactive conversation DevCraft asks which active agent system, model and thinking level to use, and may ask for an optional starting prompt in a multi-line editor. When the operator provides one, it is the final section of the handoff prompt under `Operator starting prompt:`. Treat it as the operator's opening message for the session, still bound by DevCraft rules and feature-state gates. The command line comes from the Agent System's configured interactive arguments, which by default include permission-bypass flags, and DevCraft prints it before the launch.
 
 `Projects` on the main menu also runs the project flows against the DevCraft service. They write the Project record through the API and never write `.devcraft` files:
 
 - `Project Discovery`, `Project Design`, `Project Theme`, `Project Setup` and `Create Project` start an interactive agent in the project's checkout (or the new project's folder). DevCraft writes the current Project fields to a temporary hand-back folder (`DESCRIPTION.md`, `ARCH.md`, `DISCOVERY.md`, `THEME.md`, `DESIGN.md`, `STANDARDS.md`, `MODEL.md`, `GOV.md`); the agent edits only those files. After the session DevCraft lists the changed fields, saves the ones the operator confirms, and deletes the folder.
 - `Import SpecKit Constitution` and `Infer Project Details` run the built-in agent headless; it returns `{ "success", "summary", "files": [{ "name", "content" }], "projectConventions" }`. ARCH, DISCOVERY, THEME, DESIGN, MODEL and GOV go to their fields, the README overview becomes a short description, project facts go to standards under `## Project conventions`, and the constitution path and MD5 go to `## SpecKit Constitution` in governance. AGENT.md workflow state and working agreements are not stored. Only fields whose content changed are written.
 
-## Git Tooling
+## Board and Feature Actions
 
-DevCraft runs everyday git work itself, so it does not need an AI agent session for it.
+Features live in the service database and appear on the Board. Only the service creates Features, from Work Items (Work Items > Create Work Item or Import from URL). Arrow keys move between cards and Space or Enter opens a card's menu: Open details, the eligible actions (Run, Unblock, Complete, Return to Implementation, Move to Approval, Move to Complete, Cancel, Release working copy), Start a conversation about the feature, Open working copy, and the git actions below. `t` shows or hides closed cards and `/` filters by Project or Work Item inside the launch scope.
 
-`Configure DevCraft` → `Configure GIT Tooling` stores its settings in the profile `.DevCraft/configure.json`:
+DevCraft runs everyday git work itself, so it does not need an AI agent session for it. The git actions act on the Feature's working copy (or the current repository), are hidden while an agent runs in that copy, and do not change feature state:
 
-- `Setup GIT Configuration (Email & Name)` opens a form pre-filled with the current `git config --global user.email` and `user.name`, and replaces both on save.
-- `Setup Branch Variables` adds, edits, and removes `GitTooling.BranchVariables`, a dictionary of template tokens and their values. `WorkItem`, `Title`, and `FeatureType` are built-in and cannot be redefined. A variable whose value is `INPUT` is asked for when a branch is created, but only when the template uses it.
-- `Setup Branch Template` sets `GitTooling.BranchTemplate`, for example `{adUser}/{FeatureType}/{WorkItem}-{Title}`. Tokens match case-insensitively. A token with no variable is asked for, the same as `INPUT`.
-
-`FeatureTypes` (default `["enabler", "bug", "story"]`) is the list offered for `{FeatureType}`. It is separate from the spec `Type` values.
-
-`Feature actions` also offers `Edit Work Item` (Work Item ID, Title, and URL), `Set Feature to Current Branch` (links the working copy's current branch; one branch per feature and one feature per branch, confirmed before replacing or moving), and `Clear Feature Branch`. List Features shows the feature linked to the current branch first and marks where other working copies have features checked out. `Repository Groups` → `Repositories` → `Remove Working Copy` removes the repository record; the folder on disk is kept. Changing feature storage between Repo Central and System Central offers to move selected active features. New Feature asks for the feature name, an optional Work Item ID, an optional Work Item Title, and an optional Work Item URL.
-
-`Feature actions` adds four git actions. They act on the current repository and do not change feature state:
-
-- `Commit Code` stages every change and asks the default agent, headless, for a commit message only. DevCraft then commits and pushes to `origin`, setting the upstream when the branch has none. With a clean tree, DevCraft calls no agent and pushes only when the branch is ahead or has no upstream.
+- `Commit Code` stages every change and asks the built-in agent, headless, for a commit message only. DevCraft then commits and pushes to `origin`, setting the upstream when the branch has none. With a clean tree, DevCraft calls no agent and pushes only when the branch is ahead or has no upstream.
 - `Switch and Pull` lists local and `origin` branches, switches to the selected one, and pulls when it has an upstream. When there are uncommitted changes, it offers `Commit Code first` or `Cancel`.
-- `Create Branch` branches from the current branch, using either the template or a custom name. The template path pre-fills Title from the feature's Work Item Title (or its name when there is none) and WorkItem from its work item ID, and shows the resolved name for editing. Values are made ref-safe, and Title is capped at 55 characters. The name is validated with `git check-ref-format --branch` and must not already exist.
+- `Create Branch` branches from the current branch, using either the branch template (`git.branchTemplate` under DevCraft Settings, for example `{adUser}/{FeatureType}/{WorkItem}-{Title}`) or a custom name. The template path pre-fills Title and WorkItem from the Feature and shows the resolved name for editing. Values are made ref-safe, and Title is capped at 55 characters. The name is validated with `git check-ref-format --branch` and must not already exist.
 - `Merge From` commits the current changes (without pushing), switches to the selected source branch and pulls it, switches back, and merges the source into the original branch. Conflicts are listed and left for the operator to resolve.
 
-DevCraft never runs destructive recovery such as `reset --hard`, `clean`, `merge --abort`, or a force push. A failed step stops the action with a notice.
-
-The header shows the version, the folder DevCraft started in, the current git branch, and how far it is ahead of or behind its upstream (for example `master +2`). DevCraft re-reads the branch and the count each time a command finishes and a menu is shown again, so a branch created or switched by DevCraft or in another terminal appears on the next menu. Prompts inside a command, and the startup stages, reuse the last value and run no git.
+DevCraft never runs destructive recovery such as `reset --hard`, `clean`, `merge --abort`, or a force push. A failed step stops the action with a notice. `Repository Groups` → `Repositories` → `Remove Working Copy` removes the repository record; the folder on disk is kept.
 
 ## DevCraft Control Folder
 
-The hidden `.devcraft/` folder is the source of truth for DevCraft workflow artifacts.
+The hidden `.devcraft/` folder is the source of truth for DevCraft workflow artifacts in repositories that use DevCraft mode. The 2.x CLI does not create it; agents working in DevCraft mode maintain it, and `devcraft -force` repairs an existing one.
 
 Default project control files:
 
@@ -134,37 +131,24 @@ Only create the feature files that are needed for the feature's current state, e
 Repository configuration lives in `.devcraft/configure.json`.
 
 - `ProjectKey` identifies the repository project and links every clone and worktree of the repository to its entry in profile `.DevCraft/features/projects.json`.
-- `SelectedFeatureStorage` is the storage type new features get in this repository.
+- `SelectedFeatureStorage` is the storage type of this repository's file-based features.
 - `Features` lists only repo-central features, and is left out when there are none. Features of every storage type are indexed in profile `.DevCraft/features/projects.json`, which also records each feature's `work-item-id`, `work-item-title`, `external-reference` (the work item URL), and `branch`, and each project's `working-copies` and `repo-remote`. See `feature-storage/system-central.md`.
 
-DevCraft never treats the folder that holds the profile (normally `~`) as a project. On case-insensitive file systems its `.devcraft` is the profile folder `~/.DevCraft` itself. Run there, DevCraft installs nothing, never runs the `-force` upgrade, refuses `devcraft feature ...`, and opens a profile-only menu (Logging, Situational Conversation, Skills, Configure DevCraft without feature storage). Writing a project `configure.json` into the profile folder is refused everywhere. A `configure.json` with no `ProjectKey` is reported ("run `devcraft -force` here to repair it"); `-force` restores a missing key or profile before anything else, even when the repository version is current.
+DevCraft never treats the folder that holds the profile (normally `~`) as a project. On case-insensitive file systems its `.devcraft` is the profile folder `~/.DevCraft` itself; `devcraft -force` does nothing there, and writing a project `configure.json` into the profile folder is refused everywhere. A `configure.json` with no `ProjectKey` is reported ("run `devcraft -force` here to repair it"); `-force` restores a missing key or control file before anything else, even when the repository version is current.
 
-When DevCraft finds an existing `.devcraft` folder, it restores any missing control files, `configure.json`, and the `features` folder before continuing, and reports what it restored. Existing files are never changed. This covers clones, where git drops the empty `features` folder. It does not write `.devcraft/version`, so `devcraft -force` still upgrades an older or unversioned install.
-
-`devcraft -force` upgrades an install whose `.devcraft/version` is older or missing. Legacy feature folders (repository `.devcraft/features` folders without a GUID name that no index lists) are handed to the soul's default agent in a headless, read-only run. The agent returns JSON `{ "success", "summary", "features": [{ "legacyFolder", "name", "shortDescription", "status", "workItemId", "externalReference" }] }`. DevCraft then copies each described folder into a GUID folder in the effective storage (Repo Central for tracker storage types), verifies every file, records the feature, and only then deletes the old folder. Folders the agent did not describe stay in place, the version is not updated, and running `-force` again retries them. With no legacy folders, no agent runs.
-
-Feature storage selection is repository-scoped. The profile `.DevCraft/configure.json` catalogs available feature storage types, but it must not store the selected feature storage for every repository. If `.devcraft/configure.json` does not have a `SelectedFeatureStorage` value when a user lists or creates features, DevCraft must ask the user to choose one and save that choice back to the current repository's `.devcraft/configure.json`. Changing feature storage from Configure DevCraft updates only the current repository.
+`devcraft -force` upgrades an install whose `.devcraft/version` is older or missing. Legacy feature folders (repository `.devcraft/features` folders without a GUID name that no index lists) are handed to an agent in a headless, read-only run. The agent returns JSON `{ "success", "summary", "features": [{ "legacyFolder", "name", "shortDescription", "status", "workItemId", "externalReference" }] }`. DevCraft then copies each described folder into a GUID folder in the effective storage (Repo Central for tracker storage types), verifies every file, records the feature, and only then deletes the old folder. Folders the agent did not describe stay in place, the version is not updated, and running `-force` again retries them. With no legacy folders, no agent runs.
 
 ## Situational Awareness AI Handoff
 
-When `SituationEnabled` is true, DevCraft gives terminal AI agents instructions for reading situational-awareness data without embedding the records in the prompt.
+When situational awareness is enabled (`situation.enabled` under DevCraft Settings), DevCraft tells agents how to read and write it through the DevCraft API only, without embedding the records in the prompt. No files, no database connection and no credentials are involved; desktop agents use the MCP tools that `devcraft mcp` provides.
 
-File storage mode:
+- People: `GET /api/people`.
+- Log entries: `GET /api/sa-log` (optional `contains`, `from`, `to`; newest first). Add one with `POST /api/sa-log` and a body of `logDate`, `contents` and `contextType` (Meeting, Project, Task, Interaction, General or Personal).
+- Summaries: `GET /api/summaries` (optional `contains`, `from`, `to`). Each has a `summaryType` and the `coveredFrom` and `coveredTo` dates. Its sources: `GET /api/sa-log?summaryId={id}` and `GET /api/summaries?summaryId={id}`.
+- Records with `legacySummarized` true were summarized in Version 1; their source is unknown.
+- Do not repeat these records back unless the operator asks.
 
-- Data lives under profile `.DevCraft/situation/`.
-- `people.json` contains relationship/contact records and all records may be read.
-- `log-entries.json` contains individual entries; agents should read only records where `IsCompressed=false`.
-- `summaries.json` contains summary records; agents should read only records where `IsCompressed=false`.
-- Summary `Type` values define the level: `week` means daily rollups, `sprint` means sprint summaries, `month` means weekly rollups, `quarter` means month or sprint rollups depending on the configured scale, and `year` means quarter rollups.
-
-Database storage mode:
-
-- Agents must read profile `.DevCraft/configure.json` locally to obtain `SituationConnection`; DevCraft must not paste the connection string into the handoff prompt.
-- MongoDB defaults to database `DevCraft` when the connection string does not name a database.
-- Collections are `People`, `LogEntries`, and `Summaries`.
-- Agents may read all `People` documents.
-- Agents must read only `LogEntries` and `Summaries` documents where `IsCompressed=false`.
-- Agents should use read-only MongoDB access when available, such as `mongosh` or an installed MongoDB driver/library, and report missing MongoDB access/tooling rather than falling back to stale file-mode data.
+The operator manages people, log entries and summaries under Situational Awareness on the main menu, and runs a summary for one level of the configured scale from Manage Summaries. Version 1 situational files are imported once under DevCraft Settings > Import Situational Awareness Logs.
 
 ## Project Status
 
@@ -354,7 +338,7 @@ DevCraft supports two branching models.
 ### Advanced Branching
 
 - Create a feature branch from the master branch for each implementation feature.
-- `Create Branch` in Feature actions can build the name from the profile branch template (see Git Tooling).
+- `Create Branch` on a Board card can build the name from the branch template (`git.branchTemplate` under DevCraft Settings; see Board and Feature Actions).
 - Use the naming convention:
   - `[username]/[bug|feature|task|enabler]/[ticket-id]-[ai_generated_description_up_to_55_chars]`
 
@@ -413,7 +397,7 @@ These are the default DevCraft project control files for a new project:
 
 ## Template Files
 
-Reusable creation templates live in the profile `.DevCraft/templates/` folder and are indexed by `configure.json`.
+Reusable creation templates live in the profile `.DevCraft/templates/` folder.
 
 Profile library templates:
 

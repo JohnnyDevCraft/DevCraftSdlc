@@ -1,5 +1,9 @@
 # JIRA Work Item Feature Storage
 
+## DevCraft 2.x
+
+The 2.x CLI and desktop app keep Features in the DevCraft service database (Board and Work Items); they neither create nor list file-based features. This file describes the Version 1 file layout that agents in DevCraft mode still maintain by hand, that `devcraft migrate` copies into the database, and that `devcraft -force` repairs in an existing repository.
+
 ## Purpose
 
 Use this feature storage mode when DevCraft feature artifacts should live on a JIRA issue instead of inside the project repository.
@@ -62,4 +66,4 @@ Feature artifacts such as `spec.md`, `research.md`, `tasks.md`, `analysis.md`, `
 
 ## Moving Features
 
-DevCraft does not yet move existing features to or from this storage type. Choosing it in Configure DevCraft sets the storage for new features only; moving existing features will come in a later feature.
+DevCraft does not move existing features to or from this storage type. To track the work in DevCraft 2.x, create or import a Work Item (Work Items > Create Work Item or Import from URL); the service creates its Features.

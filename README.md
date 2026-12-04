@@ -1,6 +1,6 @@
 # DevCraft
 
-DevCraft is an AI-driven software delivery toolkit with a console-first workflow, profile-level skills, standards, architectures, project types, and feature storage modes.
+DevCraft is an AI-driven software delivery toolkit. A background service owns the data and runs the agents; the `devcraft` CLI and the desktop app are its clients.
 
 ## Install
 
@@ -50,21 +50,45 @@ Open a new PowerShell window after installation, then run:
 devcraft
 ```
 
-## Commands
+## Using the CLI
 
-List the installed profile catalog:
+The CLI requires the DevCraft service. The installers register and start it; `devcraft service status` shows whether it
+is running. When the CLI cannot reach the service it opens a recovery menu (status, install or start, retry, settings,
+exit) and never falls back to profile files.
 
-```sh
-devcraft list
-```
+Run `devcraft` from any folder. The main menu is the same everywhere:
 
-Merge another DevCraft catalog into the profile catalog:
+Board, Work Items, Projects, Repository Groups, Agents, Library, Situational Awareness, DevCraft Settings, Exit.
 
-```sh
-devcraft merge ./configure.json
-```
+- **Board**: the Feature cards in column order. Arrow keys move, Space or Enter opens a card's actions (Run, Unblock,
+  Complete, Return, Move, Cancel, Release working copy, conversation, git actions), `t` shows closed cards, `/` filters.
+- **Work Items**: list, search and filter, create and edit, Import from URL, Mark Ready, project links.
+- **Projects** and **Repository Groups**: the records, documents, links, repositories, rescans, resets and update from
+  remote, plus the agent-assisted project flows.
+- **Agents**: step agents, review agents and Agent Systems (configure the executable, arguments and Active).
+- **Library**: skills, standards, architectures, governance and templates; Run skill; create with an agent; import a
+  folder or a GitHub library repository.
+- **Situational Awareness**: people, log entries and summaries, Summarize, and the situational conversation.
+- **DevCraft Settings**: the `AppConfig.json` form, service control and log, rescans, desktop agent instructions,
+  imports, Trello watchers and Edit Soul.
 
-The merge command reads `Skills`, `Standards`, `Architectures`, and `ProjectTypes` from the supplied JSON file and merges them into `~/.DevCraft/configure.json`. Existing entries with the same slug are replaced, and new slugs are appended.
+The launch folder sets the scope. In a tracked repository (its root or any folder inside it) the header shows
+`Scope: <Project>` and the Board, Work Items and Projects open inside that Project. Anywhere else it shows
+`Scope: Global`. The CLI creates no `.devcraft` folder and no profile data files.
+
+Interactive conversations use the Agent System's configured interactive arguments, which by default include
+permission-bypass flags. The CLI prints the command line before it launches the agent.
+
+### Commands
+
+- `devcraft list` (optionally with a category: `skills`, `standards`, `architectures`, `governance` or `templates`)
+  lists the library from the service.
+- `devcraft merge` no longer merges a catalog file. It prints "Import library content under Library > Import Existing
+  Library" and exits 0.
+- `devcraft select-agent` prints "Configure agents under Agents > Agent Systems" and exits 0.
+- `devcraft feature list` prints the Board's open cards; `devcraft feature new` points to Work Items > Create Work Item.
+- `devcraft -force` repairs an existing repository `.devcraft` folder only.
+- `devcraft service ...`, `devcraft mcp` and `devcraft migrate` are described below.
 
 ## Version 2: service, automation and desktop app
 
@@ -90,6 +114,9 @@ run again safely:
 ```sh
 devcraft migrate
 ```
+
+Stop the service before running `devcraft migrate` (`devcraft service stop`, then `devcraft service start` after it
+finishes). It is the only command that writes the database directly.
 
 Settings live in `AppConfig.json` beside the binaries (`~/.DevCraft`): data folder, database provider and connection
 string, API port (default 5517), agent limit (default 2), agent timeout (default 60 minutes), built-in agent system and
@@ -138,8 +165,8 @@ The installers are not code-signed yet. Windows SmartScreen asks you to confirm 
 open the app the first time with right-click, Open (or `xattr -dr com.apple.quarantine /Applications/DevCraft.app`).
 
 Agents run unattended with full access in your own login shell (so they have your `PATH`, `gh`, and tracker tools).
-Agent systems, models and thinking levels are found by scanning for `claude` and `codex` (Agents screen, Reinitialize
-agents).
+Agent systems, models and thinking levels are found by scanning for `claude` and `codex` (Agents > Agent Systems >
+Rescan, or DevCraft Settings > Rescan Agents).
 
 ## Release
 

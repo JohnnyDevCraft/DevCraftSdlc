@@ -71,5 +71,5 @@ If a new item would duplicate an existing slug in the same section, add the next
 - Every catalog entry points to an existing Markdown file.
 - Removed files no longer have catalog entries.
 - New skills, standards, architectures, and project types have catalog entries.
-- The catalog is ready for `devcraft merge catalog.json` after installer files are copied into the profile-level DevCraft folder.
+- The catalog is ready for Library > Import from URL (a GitHub library repository) or, after installer files are copied into the profile-level DevCraft folder, Library > Import Existing Library.
 - The operator receives a concise summary of catalog changes and validation results.
