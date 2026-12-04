@@ -10,7 +10,8 @@ public static partial class ConnectionStringMask
 {
     public const string Mask = "********";
 
-    [GeneratedRegex(@"(?<key>(?:^|;)\s*(?:password|pwd)\s*=)(?<value>[^;]*)", RegexOptions.IgnoreCase)]
+    // A quoted value may contain ';' (doubled quotes escape a quote), so it is matched whole before the plain form.
+    [GeneratedRegex(@"(?<key>(?:^|;)\s*(?:password|pwd)\s*=)(?<value>\s*""(?:[^""]|"""")*""\s*|\s*'(?:[^']|'')*'\s*|[^;]*)", RegexOptions.IgnoreCase)]
     private static partial Regex PasswordPart();
 
     /// <summary>The connection string with every password value replaced by <see cref="Mask"/>.</summary>
