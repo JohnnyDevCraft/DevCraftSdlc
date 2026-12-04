@@ -46,4 +46,42 @@ public class OperatorShellTests
         Assert.Equal(0, result.ExitCode);
         Assert.Contains("hello", result.Output);
     }
+
+    [Fact]
+    public async Task RunAsync_Cancelled_KillsProcessTree()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var directory = new TestDirectory();
+        var pidFile = Path.Combine(directory.Path, "child.pid");
+        using var cancel = new CancellationTokenSource();
+        var run = new OperatorShell("/bin/sh", windows: false).RunAsync("sleep 30 & echo $! > child.pid; wait", directory.Path, cancel.Token);
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (!(File.Exists(pidFile) && File.ReadAllText(pidFile).Trim().Length > 0) && waited.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            await Task.Delay(50);
+        }
+
+        var childId = int.Parse(File.ReadAllText(pidFile).Trim());
+        cancel.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        Assert.True(Exited(childId), "The agent's child process kept running after cancellation.");
+    }
+
+    private static bool Exited(int processId)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(processId);
+            return process.WaitForExit(TimeSpan.FromSeconds(5));
+        }
+        catch (ArgumentException)
+        {
+            return true;
+        }
+    }
 }
