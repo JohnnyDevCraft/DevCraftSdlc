@@ -6,13 +6,13 @@ namespace DevCraft.Cli;
 /// </summary>
 public static class CliScopeHeader
 {
-    // Per thread: the CLI runs its menus on one thread, and parallel tests must not see each other's scope.
-    [ThreadStatic]
-    private static string? label;
+    // Flows with the execution context: prompts shown after an await (possibly on another thread) still see it, and
+    // parallel tests, each in its own context, do not see each other's scope.
+    private static readonly AsyncLocal<string?> label = new();
 
     public static string? Label
     {
-        get => label;
-        set => label = value;
+        get => label.Value;
+        set => label.Value = value;
     }
 }

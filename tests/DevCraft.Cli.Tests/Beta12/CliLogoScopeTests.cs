@@ -39,5 +39,19 @@ public sealed class CliLogoScopeTests : IDisposable
         Assert.DoesNotContain("Scope:", logo.ToPlainText());
     }
 
+    /// <summary>A prompt shown after an <c>await</c> can run on another thread; it must still see the scope.</summary>
+    [Fact]
+    public void ScopeFlowsToAnotherThread()
+    {
+        CliScopeHeader.Label = "Scope: Global";
+        string? seen = null;
+        var thread = new Thread(() => seen = CliScopeHeader.Label);
+
+        thread.Start();
+        thread.Join();
+
+        Assert.Equal("Scope: Global", seen);
+    }
+
     public void Dispose() => CliScopeHeader.Label = null;
 }
