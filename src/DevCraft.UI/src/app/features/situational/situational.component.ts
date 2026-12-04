@@ -24,6 +24,12 @@ function preview(text: unknown): string {
   return line.length > 140 ? `${line.slice(0, 140)}…` : line;
 }
 
+/** Yes when rolled up here, Legacy (v1) when summarized in Version 1, otherwise blank. */
+function rolledUp(row: Record<string, unknown>): string {
+  if (row['summaryId']) return 'Yes';
+  return row['legacySummarized'] ? 'Legacy (v1)' : '';
+}
+
 function day(value: unknown): string {
   return typeof value === 'string' && value.length >= 10 ? value.slice(0, 10) : '';
 }
@@ -170,7 +176,7 @@ export class SituationalComponent {
     { key: 'logDate', label: 'Date', date: true },
     { key: 'contextType', label: 'Context' },
     { key: 'contents', label: 'Contents', format: (r) => preview(r['contents']) },
-    { key: 'summaryId', label: 'Summarized', format: (r) => (r['summaryId'] ? 'Yes' : '') },
+    { key: 'summaryId', label: 'Summarized', format: rolledUp },
   ];
 
   protected readonly summaryFields: FieldDef[] = [
@@ -186,6 +192,7 @@ export class SituationalComponent {
       format: (r) => (r['coveredFrom'] ? `${day(r['coveredFrom'])} – ${day(r['coveredTo'])}` : ''),
     },
     { key: 'contents', label: 'Contents', format: (r) => preview(r['contents']) },
+    { key: 'summaryId', label: 'Rolled up', format: rolledUp },
   ];
 
   private async loadScale(): Promise<void> {
@@ -205,7 +212,10 @@ export class SituationalComponent {
       const result = await this.api.summarize(level);
       if (result.nothing || !result.runId) {
         const source = levelsSource(this.levels(), level);
-        this.dialogs.info(`Nothing to summarize: every ${source ? `${source} summary` : 'log entry'} is already part of a ${level} summary.`);
+        this.dialogs.info(
+          `Nothing to summarize: there are no unsummarized ${source ? `${source} summaries` : 'log entries'} for a ${level} summary. ` +
+            'Records summarized in Version 1 are marked Legacy (v1) and are never summarized again.',
+        );
         return;
       }
       this.running.update((r) => ({ ...r, [level]: result.runId! }));
