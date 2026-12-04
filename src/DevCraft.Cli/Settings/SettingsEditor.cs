@@ -117,6 +117,8 @@ public sealed class SettingsEditor(CliSession session, Func<IServiceManager?> se
             return SettingsSaveOutcome.None;
         }
 
+        List<SettingsField> restart = [.. edits.Select(e => e.Field).Where(f => f.NeedsRestart)];
+        Func<IServiceManager?> manager = SettingsRestart.PinBeforeSave(restart, serviceManager);
         JsonObject settings = fresh.Value;
         foreach ((SettingsField field, JsonNode? value) in edits)
         {
@@ -131,8 +133,7 @@ public sealed class SettingsEditor(CliSession session, Func<IServiceManager?> se
         }
 
         session.Console.WriteStatus($"Settings saved: {string.Join(", ", edits.Select(e => SettingsRestart.Name(e.Field)))}.");
-        List<SettingsField> restart = [.. edits.Select(e => e.Field).Where(f => f.NeedsRestart)];
-        SettingsRestart.Announce(session.Console, restart, serviceManager);
+        SettingsRestart.Announce(session.Console, restart, manager);
         return new SettingsSaveOutcome(true, [.. edits.Select(e => e.Field.Path)], [.. restart.Select(f => f.Path)]);
     }
 

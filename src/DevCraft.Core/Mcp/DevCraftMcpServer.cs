@@ -30,21 +30,38 @@ public sealed record McpServerOptions(string ApiBaseUrl, string TokenFile, strin
             return null;
         }
 
-        AppConfig config;
-        try
+        // Read only when --api or --token-file leaves a value to fill. An unreadable file still gives the defaults,
+        // but the reason is kept (S16) so the CLI can show it and the MCP server can log it to stderr.
+        AppConfig? config = null;
+        string? configError = null;
+        AppConfig Config()
         {
-            config = loadConfig();
-        }
-        catch (Exception)
-        {
-            config = new AppConfig();
+            if (config is null)
+            {
+                try
+                {
+                    config = loadConfig();
+                }
+                catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+                {
+                    configError = $"Cannot read AppConfig.json ({exception.Message}); using the default port and data folder.";
+                    config = new AppConfig();
+                }
+            }
+
+            return config;
         }
 
-        return new McpServerOptions(
-            Value("--api") ?? $"http://127.0.0.1:{config.Api.Port}",
-            Value("--token-file") ?? Path.Combine(DataFolders.Resolve(config), "api-token"),
-            Value("--profile") ?? Library.V1LibraryImporter.DefaultProfileFolder());
+        var apiBaseUrl = Value("--api") ?? $"http://127.0.0.1:{Config().Api.Port}";
+        var tokenFile = Value("--token-file") ?? Path.Combine(DataFolders.Resolve(Config()), "api-token");
+        return new McpServerOptions(apiBaseUrl, tokenFile, Value("--profile") ?? Library.V1LibraryImporter.DefaultProfileFolder())
+        {
+            ConfigError = configError,
+        };
     }
+
+    /// <summary>Why <c>AppConfig.json</c> could not be read, when the defaults were used instead; otherwise null.</summary>
+    public string? ConfigError { get; init; }
 }
 
 /// <summary>
@@ -269,6 +286,12 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
     public static async Task<int> RunStdioAsync(IReadOnlyList<string> args)
     {
         var options = McpServerOptions.From(args, () => AppConfigStore.Load(DataFolders.AppConfigPath()));
+        if (options.ConfigError is { } configError)
+        {
+            // stdout carries JSON-RPC only; the reason goes to stderr, which MCP clients keep as the server log.
+            await Console.Error.WriteLineAsync($"devcraft mcp: {configError}");
+        }
+
         var server = new DevCraftMcpServer(options);
         var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = false, NewLine = "\n" };
