@@ -4,14 +4,6 @@ public static class DevCraftMenuCommand
 {
     public static Func<string, bool> CommandExists { get; set; } = CommandLocator.Exists;
 
-    private const string ProjectManagement = "Project Management";
-    private const string ProjectDiscovery = "Project discovery";
-    private const string ProjectDesign = "Project design";
-    private const string ProjectTheme = "Project theme";
-    private const string ProjectSetup = "Project setup";
-    private const string CreateProject = "Create Project";
-    private const string ImportSpecKitConstitution = "Import SpecKit Constitution";
-    private const string InferProjectDetails = "Infer Project Details";
     private const string Logging = "Logging";
     private const string SituationalConversation = "Situational Conversation";
     private const string Features = "Features";
@@ -102,15 +94,12 @@ public static class DevCraftMenuCommand
                 title,
                 profileHome
                     ? [Logging, SituationalConversation, Skills, ConfigureDevCraft, Exit]
-                    : [ProjectManagement, Logging, SituationalConversation, Features, Skills, ConfigureDevCraft, Exit]);
+                    : [Logging, SituationalConversation, Features, Skills, ConfigureDevCraft, Exit]);
 
             switch (selected)
             {
                 case Exit:
                     return;
-                case ProjectManagement:
-                    notice = RunProjectManagementMenu(context, console, launcher, documentAgent, projectConfiguration);
-                    break;
                 case Logging:
                     notice = RunLoggingMenu(context, console, summaryGenerator ?? new TerminalSituationSummaryGenerator());
                     break;
@@ -162,53 +151,6 @@ public static class DevCraftMenuCommand
             []);
     }
 
-    private static string? RunProjectManagementMenu(
-        StartupContext context,
-        IConsoleInteraction console,
-        IDevCraftAiSessionLauncher launcher,
-        IRepositoryDocumentAgent documentAgent,
-        ProjectDevCraftConfiguration projectConfiguration)
-    {
-        console.ShowMenuShell();
-        string selected = console.Select(
-            ProjectManagement,
-            [ProjectDiscovery, ProjectDesign, ProjectTheme, ProjectSetup, CreateProject, ImportSpecKitConstitution, InferProjectDetails, WorkingCopyCommand.RemoveWorkingCopy, Back]);
-
-        return selected switch
-        {
-            Back => null,
-            ProjectDiscovery => LaunchClient(
-                () => launcher.Launch(
-                    context,
-                    projectConfiguration,
-                    SelectHandoff(context, console),
-                    "Work on project discovery. Use and maintain the repository DevCraft discovery artifact for this project.")),
-            ProjectDesign => LaunchClient(
-                () => launcher.Launch(
-                    context,
-                    projectConfiguration,
-                    SelectHandoff(context, console),
-                    "Work on project design and component design. Use and maintain the repository DevCraft design artifact for this project.")),
-            ProjectTheme => LaunchClient(
-                () => launcher.Launch(
-                    context,
-                    projectConfiguration,
-                    SelectHandoff(context, console),
-                    "Work on project theme. Use and maintain the repository DevCraft theme artifact for this project.")),
-            ProjectSetup => LaunchClient(
-                () => launcher.Launch(
-                    context,
-                    projectConfiguration,
-                    SelectHandoff(context, console),
-                    "Work on project setup. Use and maintain the repository DevCraft setup context for this project.")),
-            CreateProject => RunCreateProject(context, console, launcher, projectConfiguration),
-            ImportSpecKitConstitution => RepositoryDocumentCommand.ImportSpecKitConstitution(context, console, documentAgent),
-            InferProjectDetails => RepositoryDocumentCommand.InferProjectDetails(context, console, documentAgent),
-            WorkingCopyCommand.RemoveWorkingCopy => WorkingCopyCommand.Remove(context, console, projectConfiguration),
-            _ => throw new InvalidOperationException($"Unsupported project management option: {selected}."),
-        };
-    }
-
     private static string? RunSituationalConversation(
         StartupContext context,
         IConsoleInteraction console,
@@ -236,55 +178,6 @@ public static class DevCraftMenuCommand
 
                 For conversational project and feature tracking, read the profile projects index at {Path.Combine(context.ProfileDirectory, "features", "projects.json")} when it is relevant. It tracks projects by id, name, repo-name, repo-remote, and working-copies (path, branch, last-seen), and features with id, feature-name, description, storage-type, work-item-id, work-item-title, external-reference (the work item URL), branch, and status. Re-read it right before editing and change only the values you mean to change; other DevCraft sessions may be writing it. The canonical DevCraft feature statuses are Discovery, Clarification, Research, Planning, Analysis, Implementation, and Complete. Update tracked project and feature information only when the conversation establishes a real change; do not manufacture projects, features, work item IDs, or status changes just to fill the index. Setting a status records the actual DevCraft state only and does not authorize implementation or bypass DevCraft gates.
                 """));
-    }
-
-    private static string? RunCreateProject(
-        StartupContext context,
-        IConsoleInteraction console,
-        IDevCraftAiSessionLauncher launcher,
-        ProjectDevCraftConfiguration projectConfiguration)
-    {
-        DevCraftProfileConfiguration profileConfiguration = ProfileConfigurationReader.Read(context.ProfileDirectory);
-
-        if (profileConfiguration.ProjectTypes.Count == 0)
-        {
-            return "There are no project types in the catalog. Please add a project type and try again.";
-        }
-
-        console.ShowMenuShell();
-        string selected = console.Select(
-            "Select a project type",
-            profileConfiguration.ProjectTypes.Select(ProjectTypeChoice).Append(Back).ToList());
-
-        if (selected == Back)
-        {
-            return null;
-        }
-
-        ProfileCatalogDocument projectType = profileConfiguration.ProjectTypes.First(item => selected.EndsWith($"({item.Slug})", StringComparison.Ordinal));
-        string projectTypePath = ProfilePath(context, projectType.Path);
-
-        return LaunchClient(
-            () => launcher.Launch(
-                context,
-                projectConfiguration,
-                SelectHandoff(context, console),
-                $"""
-                Help the user create a project using the selected DevCraft project type.
-
-                Selected project type:
-                - Name: {projectType.Name}
-                - Slug: {projectType.Slug}
-                - Description: {projectType.Description}
-                - Project type file: {projectTypePath}
-
-                Read the selected project type Markdown file before making recommendations or creating project files.
-                """));
-    }
-
-    private static string ProjectTypeChoice(ProfileCatalogDocument projectType)
-    {
-        return $"{projectType.Name} ({projectType.Slug})";
     }
 
     private static void RunConfigureDevCraft(

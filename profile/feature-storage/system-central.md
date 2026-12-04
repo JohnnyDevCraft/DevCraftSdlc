@@ -104,7 +104,7 @@ Because a rename keeps the slug, agents can keep resolving a renamed feature by 
 
 ## Working Copies
 
-`Project Management` → `Remove Working Copy` lists the project's working copies (name, path, branch, last seen, and `missing` when the folder is gone) and removes the selected one after confirmation. The copy DevCraft is running in cannot be removed.
+Working copies are repository records in the DevCraft service. `Repository Groups` → `Repositories` → `Remove Working Copy` removes the selected record after confirmation; the folder on disk is never deleted.
 
 ## Changing Feature Storage
 
