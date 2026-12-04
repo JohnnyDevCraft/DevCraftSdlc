@@ -54,14 +54,24 @@ public sealed class FeatureGitActions(CliSession session, FeatureTools tools)
 
         WorkingCopyGitActions git = new(session.Console, tools.Git, directory, settings.Value.Git, settings.Value.FeatureTypes,
             prompt => WriteCommitMessage(settings.Value, prompt, directory));
-        string? notice = action switch
+        string? notice;
+        try
         {
-            CommitCode => git.CommitCode(),
-            SwitchAndPull => git.SwitchAndPull(),
-            CreateBranch => git.CreateBranch(new BranchContext(card.Branch, card.WorkItem.TitleId, card.WorkItem.Name)),
-            MergeFrom => git.MergeFrom(),
-            _ => null,
-        };
+            notice = action switch
+            {
+                CommitCode => git.CommitCode(),
+                SwitchAndPull => git.SwitchAndPull(),
+                CreateBranch => git.CreateBranch(new BranchContext(card.Branch, card.WorkItem.TitleId, card.WorkItem.Name)),
+                MergeFrom => git.MergeFrom(),
+                _ => null,
+            };
+        }
+        catch (InvalidOperationException exception)
+        {
+            // ProcessGitRunner throws this when git is missing or will not start; report it and stay on the Board.
+            notice = exception.Message;
+        }
+
         if (!string.IsNullOrWhiteSpace(notice))
         {
             session.Console.WriteStatus(notice);

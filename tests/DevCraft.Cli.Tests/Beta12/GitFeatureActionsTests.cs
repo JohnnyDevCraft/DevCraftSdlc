@@ -70,6 +70,18 @@ public sealed class GitFeatureActionsTests : IDisposable
     }
 
     [Fact]
+    public void MissingGitReported()
+    {
+        var card = BoardTestData.Card("Copy feature", FeatureStatus.Implementation, workingCopy: _copy);
+        var (session, tools, _) = Arrange(new AppConfig(), ["develop"]);
+        tools.Git.Throws = new InvalidOperationException("Git is not installed or is not on your PATH.");
+
+        new FeatureGitActions(session, tools.Tools).Run(FeatureGitActions.SwitchAndPull, card);
+
+        Assert.Contains("Git is not installed or is not on your PATH.", ((FakeConsoleInteraction)session.Console).StatusMessages);
+    }
+
+    [Fact]
     public void HiddenWhileAgentRunning()
     {
         var card = BoardTestData.Card("Busy", FeatureStatus.Implementation, isActive: true, workingCopy: _copy);
