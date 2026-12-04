@@ -115,6 +115,46 @@ public sealed class FeatureExtrasTests : IDisposable
     }
 
     [Fact]
+    public void ExportAsksBeforeOverwriting()
+    {
+        var target = Path.Combine(_folder, "login-page-fix.md");
+        File.WriteAllText(target, "keep me");
+        var api = Api();
+        var console = new FakeConsoleInteraction([], [FeatureDetailScreen.Export, "No", FeatureDetailScreen.Back]);
+
+        Run(api, console);
+
+        Assert.Equal("keep me", File.ReadAllText(target));
+        Assert.Contains(console.SelectTitles, t => t == $"{target} already exists. Replace it?");
+        Assert.Contains(FeatureExporter.Cancelled, console.StatusMessages);
+    }
+
+    [Fact]
+    public void ExportOverwritesWhenConfirmed()
+    {
+        var target = Path.Combine(_folder, "login-page-fix.md");
+        File.WriteAllText(target, "old");
+        var api = Api();
+        var console = new FakeConsoleInteraction([], [FeatureDetailScreen.Export, "Yes", FeatureDetailScreen.Back]);
+
+        Run(api, console);
+
+        Assert.Equal("# Login Page: Fix?\n\nExported body\n", File.ReadAllText(target));
+    }
+
+    [Fact]
+    public void ExportEmptyBodyReported()
+    {
+        var api = Api().On("GET", $"/api/features/{_card.Id}/export", "");
+        var console = new FakeConsoleInteraction([], [FeatureDetailScreen.Export, FeatureDetailScreen.Back]);
+
+        Run(api, console);
+
+        Assert.False(File.Exists(Path.Combine(_folder, "login-page-fix.md")));
+        Assert.Contains(FeatureExporter.EmptyExport, console.StatusMessages);
+    }
+
+    [Fact]
     public void ExportCancelled()
     {
         var api = Api();

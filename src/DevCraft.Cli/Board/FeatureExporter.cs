@@ -8,6 +8,7 @@ namespace DevCraft.Cli.Board;
 public sealed class FeatureExporter(CliSession session)
 {
     public const string Cancelled = "Export cancelled; nothing was written.";
+    public const string EmptyExport = "The service returned an empty export; nothing was written.";
 
     public static string DefaultFileName(FeatureCard card) => $"{SlugGenerator.Create(card.Name)}.md";
 
@@ -23,11 +24,22 @@ public sealed class FeatureExporter(CliSession session)
         }
 
         string path = Path.GetFullPath(chosen, session.LaunchDirectory);
+        if (File.Exists(path) && !session.Confirm($"{path} already exists. Replace it?"))
+        {
+            session.Console.WriteStatus(Cancelled);
+            return null;
+        }
 
         ApiResult<string> export = session.Call(ct => session.Client.ExportFeatureAsync(card.Id, ct));
-        if (!export.IsSuccess || export.Value is null)
+        if (!export.IsSuccess)
         {
             session.Report(export);
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(export.Value))
+        {
+            session.Console.WriteStatus(EmptyExport);
             return null;
         }
 
