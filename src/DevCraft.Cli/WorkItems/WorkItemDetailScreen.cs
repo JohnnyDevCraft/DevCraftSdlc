@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DevCraft.Cli.Assist;
+using DevCraft.Cli.Board;
 using DevCraft.Cli.Menus;
 using DevCraft.Cli.Navigation;
 using DevCraft.Core.Api;
@@ -206,30 +207,7 @@ public sealed class WorkItemDetailScreen(CliSession session)
         return choice.Intent == NavigationIntent.Open ? features.FirstOrDefault(f => f.Id.ToString() == choice.ItemId) : null;
     }
 
-    /// <summary>The UI's Release working copy: confirm, then on a refusal for a Feature with a branch offer Make safe and release.</summary>
-    private void Release(WorkItemFeature feature)
-    {
-        if (!session.Confirm($"Release the working copy {feature.WorkingCopy} from \"{feature.Name}\"? No git command runs; the Feature gets a copy again when work resumes."))
-        {
-            return;
-        }
-
-        var result = session.Call(ct => session.Client.ReleaseFeatureCopyAsync(feature.Id, ct));
-        if (result.Kind != ApiResultKind.Refused || result.StatusCode != 409 || feature.Branch is null)
-        {
-            session.Report(result, "Working copy released.");
-            return;
-        }
-
-        var safe = session.Confirm(
-            $"{result.Message}{Environment.NewLine}{Environment.NewLine}Make safe and release runs in the copy:{Environment.NewLine}" +
-            $"git add -A{Environment.NewLine}git commit -m \"<Work Item> {feature.Name}: work in progress, released by DevCraft\"{Environment.NewLine}" +
-            $"git push -u origin {feature.Branch}{Environment.NewLine}git switch <base branch>{Environment.NewLine}{Environment.NewLine}Then the copy is released.");
-        if (safe)
-        {
-            session.Report(session.Call(ct => session.Client.MakeSafeReleaseFeatureCopyAsync(feature.Id, ct)), "Work saved and the working copy released.");
-        }
-    }
+    private void Release(WorkItemFeature feature) => new FeatureActionRunner(session).Release(ReleasableFeature.From(feature));
 
     private static string? RawErrorAt(ApiResult result)
     {

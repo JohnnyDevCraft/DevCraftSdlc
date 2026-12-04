@@ -48,10 +48,4 @@ public partial interface IDevCraftApiClient
 
     /// <summary>Creates a Work Item from a tracker URL and starts its import agent, chosen by ids.</summary>
     Task<ApiResult<WorkItemImportUrlResult>> ImportWorkItemFromUrlAsync(ImportUrlRequest request, CancellationToken cancellationToken = default);
-
-    /// <summary>Releases a Feature's working copy (no git command runs).</summary>
-    Task<ApiResult> ReleaseFeatureCopyAsync(Guid featureId, CancellationToken cancellationToken = default);
-
-    /// <summary>Commits, pushes and switches the copy to the base branch, then releases it.</summary>
-    Task<ApiResult> MakeSafeReleaseFeatureCopyAsync(Guid featureId, CancellationToken cancellationToken = default);
 }

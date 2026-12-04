@@ -49,10 +49,4 @@ public sealed partial class DevCraftApiClient
 
     public Task<ApiResult<WorkItemImportUrlResult>> ImportWorkItemFromUrlAsync(ImportUrlRequest request, CancellationToken cancellationToken = default) =>
         GatedAsync<WorkItemImportUrlResult>(HttpMethod.Post, "/api/workitems/import-url", request, cancellationToken);
-
-    public async Task<ApiResult> ReleaseFeatureCopyAsync(Guid featureId, CancellationToken cancellationToken = default) =>
-        await GatedAsync<JsonNode>(HttpMethod.Post, $"/api/features/{featureId}/release-copy", null, cancellationToken);
-
-    public async Task<ApiResult> MakeSafeReleaseFeatureCopyAsync(Guid featureId, CancellationToken cancellationToken = default) =>
-        await GatedAsync<JsonNode>(HttpMethod.Post, $"/api/features/{featureId}/make-safe-release", null, cancellationToken);
 }

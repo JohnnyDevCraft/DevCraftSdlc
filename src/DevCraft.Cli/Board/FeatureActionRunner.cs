@@ -21,14 +21,14 @@ public sealed class FeatureActionRunner(CliSession session)
         FeatureAction.MoveToApproval => Move(card, FeatureStatus.Approval),
         FeatureAction.MoveToComplete => Move(card, FeatureStatus.Complete),
         FeatureAction.Cancel => Cancel(card),
-        FeatureAction.Release => Release(card),
+        FeatureAction.Release => Release(ReleasableFeature.From(card)),
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
 
-    public static string ReleaseText(FeatureCard card) =>
+    public static string ReleaseText(ReleasableFeature card) =>
         $"Release the working copy {card.WorkingCopy ?? ""} from \"{card.Name}\"? No git command runs; the Feature gets a copy again when work resumes.";
 
-    public static string MakeSafeText(string error, FeatureCard card) =>
+    public static string MakeSafeText(string error, ReleasableFeature card) =>
         $"{error}\n\nMake safe and release runs in the copy:\n" +
         $"git add -A\ngit commit -m \"<Work Item> {card.Name}: work in progress, released by DevCraft\"\n" +
         $"git push -u origin {card.Branch}\ngit switch <base branch>\n\nThen the copy is released.";
@@ -102,7 +102,11 @@ public sealed class FeatureActionRunner(CliSession session)
         return result.IsSuccess;
     }
 
-    private bool Release(FeatureCard card)
+    /// <summary>
+    /// The UI's Release working copy: confirm, release, and only after a 409 refusal for a Feature with a non-blank
+    /// branch offer Make safe and release. Shared by the Board and the Work Item detail screen (review S13).
+    /// </summary>
+    public bool Release(ReleasableFeature card)
     {
         if (!session.Confirm(ReleaseText(card)))
         {

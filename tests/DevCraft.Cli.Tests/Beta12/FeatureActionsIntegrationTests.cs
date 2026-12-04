@@ -67,7 +67,7 @@ public sealed class FeatureActionsIntegrationTests : IClassFixture<ServiceFactor
         var done = new FeatureActionRunner(_harness.Session(console)).Perform(FeatureAction.Release, card);
 
         Assert.True(done);
-        Assert.Equal(FeatureActionRunner.ReleaseText(card), console.SelectTitles[0]);
+        Assert.Equal(FeatureActionRunner.ReleaseText(ReleasableFeature.From(card)), console.SelectTitles[0]);
         Assert.Contains($"has branch {branch} checked out", console.SelectTitles[1]);
         Assert.Contains($"git push -u origin {branch}", console.SelectTitles[1]);
         Assert.Equal(

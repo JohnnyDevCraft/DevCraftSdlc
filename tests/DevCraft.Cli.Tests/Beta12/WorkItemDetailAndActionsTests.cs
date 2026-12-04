@@ -166,6 +166,23 @@ public sealed class WorkItemDetailAndActionsTests
     }
 
     [Fact]
+    public void ReleaseRefusedWithEmptyBranchOffersNoMakeSafe()
+    {
+        var featureId = Guid.NewGuid();
+        var feature = new WorkItemFeature(featureId, "Login API", FeatureStatus.Implementation, "", null, "Api", "G", "/copies/api", false);
+        var (api, console) = Open(WorkItemData.Detail(Id, status: WorkItemStatus.InProgress, features: [feature]),
+            WorkItemDetailScreen.ReleaseCopy, "Yes");
+        console.EnqueueNavigation(NavigationIntent.Open, featureId.ToString());
+        api.On("POST", $"/api/features/{featureId}/release-copy", new { ok = false, error = "The copy has uncommitted changes." }, HttpStatusCode.Conflict);
+
+        new WorkItemDetailScreen(CliSessions.Create(api, console)).Show(Id);
+
+        Assert.DoesNotContain(console.SelectTitles, t => t.Contains("Make safe and release", StringComparison.Ordinal));
+        Assert.Empty(api.Sent("POST", $"/api/features/{featureId}/make-safe-release"));
+        Assert.Contains(console.StatusMessages, m => m.Contains("The copy has uncommitted changes.", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ImportFromTrackerPrefillsReference()
     {
         var (api, console) = Open(WorkItemData.Detail(Id, system: WorkItemSystem.Jira, externalUrl: "https://jira.test/PROJ-1"), WorkItemDetailScreen.ImportFromTracker);
