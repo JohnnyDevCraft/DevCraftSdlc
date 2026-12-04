@@ -107,6 +107,13 @@ async function render() {
       logEntriesAdded: 17,
       summariesAdded: 3,
       skipped: 6,
+      scale: 'weeks',
+      markedLegacy: 9,
+      alreadyRolledUp: 2,
+      alreadyRolledUpRecords: ['summary 2025-W01 (already rolled up)'],
+      derivedIds: 5,
+      orphanSummaries: 7,
+      topLevelSummaries: 1,
       errors: ['log-entries.json: entry 9 has no date'],
     }),
   };
@@ -191,6 +198,22 @@ describe('Settings', () => {
     expect(panel.textContent).toContain('6 skipped');
     expect(panel.querySelector('.error-text')?.textContent).toContain('log-entries.json: entry 9 has no date');
     expect(panel.textContent).toContain('/Users/someone/.DevCraft');
+  });
+
+  it('import result shows marked legacy and orphan counters', async () => {
+    const { fixture, element } = await render();
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Import situational awareness from DevCraft 1.x')!
+      .click();
+    await settle(fixture);
+    const panel = element.querySelector('[data-panel="situation-import"]') as HTMLElement;
+    expect(panel.querySelector('[data-situation-count="markedLegacy"]')?.textContent).toContain('9');
+    expect(panel.querySelector('[data-situation-count="alreadyRolledUp"]')?.textContent).toContain('2');
+    expect(panel.querySelector('[data-situation-count="derivedIds"]')?.textContent).toContain('5');
+    expect(panel.querySelector('[data-situation-count="orphanSummaries"]')?.textContent).toContain('7');
+    expect(panel.querySelector('[data-situation-count="orphanSummaries"]')?.textContent).toContain('weeks');
+    expect(panel.querySelector('[data-situation-count="topLevelSummaries"]')?.textContent).toContain('1');
+    expect(panel.querySelector('[data-situation-rolled-up]')?.textContent).toContain('summary 2025-W01 (already rolled up)');
   });
 
   it('does not import situational awareness when the confirmation is declined', async () => {

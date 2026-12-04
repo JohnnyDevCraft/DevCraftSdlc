@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
 using V2 = DevCraft.Core.Domain;
@@ -18,13 +16,21 @@ public sealed class V1MigrationReport
     public int LogEntriesMigrated { get; set; }
     public int SummariesMigrated { get; set; }
     public List<string> Unmapped { get; } = [];
+
+    /// <summary>The full situational awareness import report (TASK-075), when situational awareness was migrated.</summary>
+    public DevCraft.Core.Migration.V1SituationReport? Situation { get; set; }
 }
 
 /// <summary>
 /// Copies Version 1 data into the Version 2 database (DB-3, DB-5 to DB-10, CL-025). It backs up the Version 1 files
 /// first, never changes them, and skips records that already exist, so it can run again safely.
+/// The last parameter opens the Version 1 MongoDB store; tests pass a fake.
 /// </summary>
-public sealed class V1Migrator(string profileDirectory, string appConfigPath, DevCraftDbContext db)
+public sealed class V1Migrator(
+    string profileDirectory,
+    string appConfigPath,
+    DevCraftDbContext db,
+    Func<string, DevCraftProfileConfiguration, ISituationStore>? openSituationStore = null)
 {
     private readonly V1MigrationReport _report = new();
 
@@ -169,96 +175,48 @@ public sealed class V1Migrator(string profileDirectory, string appConfigPath, De
             : V2.WorkItemSystem.CustomUrl;
     }
 
+    /// <summary>
+    /// Situational awareness through the shared mapper (R7.15, TASK-074): flat files through the file importer, MongoDB
+    /// rows read through the Version 1 store and converted to neutral rows. Both mark compressed history as legacy.
+    /// </summary>
     private void MigrateSituation(DevCraftProfileConfiguration configuration)
     {
+        DevCraft.Core.Migration.V1SituationReport result;
         if (configuration.SituationStorage != SituationStorage.Database)
         {
-            var result = new DevCraft.Core.Migration.V1SituationImporter(db).Import(profileDirectory);
-            _report.PeopleMigrated += result.PeopleAdded;
-            _report.LogEntriesMigrated += result.LogEntriesAdded;
-            _report.SummariesMigrated += result.SummariesAdded;
-            _report.Unmapped.AddRange(result.Errors.Where(e => !e.StartsWith("No Version 1 situational", StringComparison.Ordinal)));
-            return;
+            result = new DevCraft.Core.Migration.V1SituationImporter(db).Import(profileDirectory, configuration.SituationScale);
+            result.Errors.RemoveAll(e => e.StartsWith("No Version 1 situational", StringComparison.Ordinal));
         }
-
-        SituationSnapshot snapshot;
-        try
+        else
         {
-            snapshot = SituationStoreFactory.Create(profileDirectory, configuration).Read(uncompressedOnly: false);
-        }
-        catch (Exception exception)
-        {
-            _report.Unmapped.Add("Situational awareness was not migrated: " + exception.Message);
-            return;
-        }
-
-        foreach (var person in snapshot.People)
-        {
-            var id = StableId(person.RowId);
-            if (db.People.Any(p => p.Id == id))
+            SituationSnapshot snapshot;
+            try
             {
-                continue;
+                snapshot = (openSituationStore ?? SituationStoreFactory.Create)(profileDirectory, configuration).Read(uncompressedOnly: false);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or TimeoutException or MongoDB.Driver.MongoException)
+            {
+                _report.Unmapped.Add("Situational awareness was not migrated: " + exception.Message);
+                return;
             }
 
-            db.People.Add(new V2.Person
-            {
-                Id = id,
-                FirstName = person.FirstName,
-                LastName = person.LastName,
-                EmailAddress = person.Email,
-                CellPhone = person.Phone,
-                Company = person.Organization,
-                Division = person.AssignedTeam,
-                Role = person.JobTitle,
-                Relationship = person.Relation,
-                Active = !person.Status.Equals("INACTIVE", StringComparison.OrdinalIgnoreCase),
-                InactiveDate = person.InactiveDate?.UtcDateTime,
-            });
-            _report.PeopleMigrated++;
+            result = new DevCraft.Core.Migration.V1SituationRowMapper(db, configuration.SituationScale)
+                .Apply(NeutralRows(snapshot), new DevCraft.Core.Migration.V1SituationReport { ProfileFolder = profileDirectory });
         }
 
-        foreach (var entry in snapshot.LogEntries)
-        {
-            var id = StableId(entry.RowId);
-            if (db.SALogEntries.Any(e => e.Id == id))
-            {
-                continue;
-            }
-
-            db.SALogEntries.Add(new V2.SALogEntry { Id = id, LogDate = entry.DateTime.UtcDateTime, Contents = entry.LogData, ContextType = V2.LogContext.General });
-            _report.LogEntriesMigrated++;
-        }
-
-        foreach (var summary in snapshot.Summaries)
-        {
-            var id = StableId(summary.RowId);
-            if (db.LogSummaries.Any(s => s.Id == id))
-            {
-                continue;
-            }
-
-            V2.SummaryType? type = summary.Type.ToLowerInvariant() switch
-            {
-                "day" or "daily" => V2.SummaryType.Daily,
-                "week" => V2.SummaryType.Weekly,
-                "sprint" => V2.SummaryType.Sprint,
-                "month" => V2.SummaryType.Month,
-                "quarter" => V2.SummaryType.Quarterly,
-                "year" => V2.SummaryType.Annually,
-                _ => null,
-            };
-            if (type is null)
-            {
-                _report.Unmapped.Add($"Summary {summary.RowId}: type '{summary.Type}' has no Version 2 match.");
-                continue;
-            }
-
-            db.LogSummaries.Add(new V2.LogSummary { Id = id, DateCreated = summary.DateTime.UtcDateTime, Contents = summary.SummaryData, SummaryType = type.Value });
-            _report.SummariesMigrated++;
-        }
+        _report.Situation = result;
+        _report.PeopleMigrated += result.PeopleAdded;
+        _report.LogEntriesMigrated += result.LogEntriesAdded;
+        _report.SummariesMigrated += result.SummariesAdded;
+        _report.Unmapped.AddRange(result.Errors);
     }
 
-    /// <summary>The Version 1 ID when it is a GUID, otherwise a GUID derived from it, so reruns find the same row.</summary>
-    private static Guid StableId(string value) =>
-        Guid.TryParse(value, out var id) ? id : new Guid(MD5.HashData(Encoding.UTF8.GetBytes(value)));
+    private static DevCraft.Core.Migration.V1SituationRows NeutralRows(SituationSnapshot snapshot) => new(
+        snapshot.People.Select(p => new DevCraft.Core.Migration.V1PersonRow(
+            p.RowId, p.FirstName, p.LastName, p.Email, p.Phone, p.Relation, p.Status, p.JobTitle, p.AssignedTeam, p.Organization,
+            p.InactiveDate?.UtcDateTime)).ToList(),
+        snapshot.LogEntries.Select(e => new DevCraft.Core.Migration.V1SituationRow(
+            e.RowId, e.DateTime.UtcDateTime, e.LogData, null, e.IsCompressed)).ToList(),
+        snapshot.Summaries.Select(s => new DevCraft.Core.Migration.V1SituationRow(
+            s.RowId, s.DateTime.UtcDateTime, s.SummaryData, s.Type, s.IsCompressed)).ToList());
 }

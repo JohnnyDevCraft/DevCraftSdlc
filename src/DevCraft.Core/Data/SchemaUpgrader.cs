@@ -138,6 +138,12 @@ public static class SchemaUpgrader
             ("Repos", "CleanupAt", AddDateColumn(provider, "Repos", "CleanupAt")),
             ("Repos", "CleanupFeatureId", AddGuidColumn(provider, "Repos", "CleanupFeatureId")),
         ],
+        // Version 9 (2.0.0-beta.12): v1 history summarized with the source unknown (R7.11). No data step.
+        8 =>
+        [
+            ("SALogEntries", "LegacySummarized", AddBoolColumn(provider, "SALogEntries", "LegacySummarized")),
+            ("LogSummaries", "LegacySummarized", AddBoolColumn(provider, "LogSummaries", "LegacySummarized")),
+        ],
         _ => [],
     };
 

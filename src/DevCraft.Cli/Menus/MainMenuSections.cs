@@ -1,5 +1,7 @@
 using DevCraft.Cli.Board;
 using DevCraft.Cli.WorkItems;
+using DevCraft.Cli.Settings;
+using DevCraft.Cli.Situation;
 
 namespace DevCraft.Cli.Menus;
 
@@ -13,6 +15,7 @@ public static class MainMenuSections
         [MainMenu.Agents] = new Agents.AgentsMenu(),
         [MainMenu.Library] = new Library.LibraryMenu(),
         [MainMenu.Settings] = new Settings.SettingsMenu(),
+        [MainMenu.SituationalAwareness] = new SituationSection(),
     };
 
     public static void Wire(CliScreens screens)
@@ -21,5 +24,6 @@ public static class MainMenuSections
         screens.OpenWorkItem = (session, id) => new WorkItemDetailScreen(session).Show(id);
         screens.ImportLibraryFolder = session => new Library.LibraryImportScreen(session).ImportFolder();
         screens.ImportLibraryUrl = session => new Library.LibraryImportScreen(session).ImportUrl();
+        screens.ImportSituationLogs = session => new SituationImportScreen(session).Run();
     }
 }

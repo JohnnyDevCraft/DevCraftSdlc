@@ -66,11 +66,12 @@ public static class CatalogEndpoints
             return Results.Ok(result);
         });
 
-        // Version 1 situational awareness from file storage (DB-17).
-        app.MapPost("/api/situation/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
+        // Version 1 situational awareness from file storage (DB-17); orphan counts use the configured scale (TASK-073).
+        app.MapPost("/api/situation/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events, ServiceEnvironment environment) =>
         {
             await using var db = await factory.CreateDbContextAsync();
-            var result = new DevCraft.Core.Migration.V1SituationImporter(db).Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder());
+            var result = new DevCraft.Core.Migration.V1SituationImporter(db)
+                .Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder(), environment.Config.Situation.Scale);
             events.Publish("situation");
             return Results.Ok(result);
         });

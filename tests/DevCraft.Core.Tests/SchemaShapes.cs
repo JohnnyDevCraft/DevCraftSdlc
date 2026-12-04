@@ -35,6 +35,8 @@ internal static class SchemaShapes
         (8, "Repos", "CleanupError"),
         (8, "Repos", "CleanupAt"),
         (8, "Repos", "CleanupFeatureId"),
+        (9, "SALogEntries", "LegacySummarized"),
+        (9, "LogSummaries", "LegacySummarized"),
     ];
 
     /// <summary>Removes everything added after <paramref name="version"/> and records that version.</summary>

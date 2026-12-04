@@ -19,7 +19,8 @@ public static class AssistEndpoints
         app.MapGet("/api/agent-instructions", (ServiceEnvironment environment, DevCraft.Core.Mcp.McpLaunch mcp) =>
             Results.Ok(new
             {
-                text = DevCraftAgentPreamble.DesktopInstructions(Preamble(environment)),
+                text = DevCraftAgentPreamble.DesktopInstructions(Preamble(environment),
+                    environment.Config.Situation.Enabled ? DevCraftAgentPreamble.SituationalAwareness() : null),
                 mcp = new
                 {
                     mcp.Command,

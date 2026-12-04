@@ -128,7 +128,7 @@ public sealed class ProfileHomeTests
 
         DevCraftMenuCommand.Run(home.Context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
 
-        Assert.Equal(["Logging", "Situational Conversation", "Skills", "Exit"], console.SelectChoices[0]);
+        Assert.Equal(["Skills", "Exit"], console.SelectChoices[0]);
     }
 
     private static IAiProjectScanner ThrowingScanner()
