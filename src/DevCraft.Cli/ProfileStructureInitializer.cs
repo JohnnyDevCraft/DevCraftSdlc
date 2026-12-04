@@ -749,16 +749,13 @@ public static class ProfileStructureInitializer
             GitTooling = existing.GitTooling,
         };
 
-        if (File.Exists(configurePath))
+        bool existed = File.Exists(configurePath);
+        if (!DevCraftProfileConfigurationWriter.WriteIfChanged(profileDirectory, configuration))
         {
-            updatedFiles.Add(configurePath);
-        }
-        else
-        {
-            createdFiles.Add(configurePath);
+            return;
         }
 
-        DevCraftProfileConfigurationWriter.Write(profileDirectory, configuration);
+        (existed ? updatedFiles : createdFiles).Add(configurePath);
     }
 
     private static void RemoveLegacyDesktopAgentInstructions(string profileDirectory)
