@@ -42,4 +42,29 @@ public sealed class ApiResultMappingTests
         Assert.Equal(ApiResultKind.Unreachable, result.Kind);
         Assert.False(result.IsSuccess);
     }
+
+    [Theory]
+    [InlineData(ApiFailure.Timeout)]
+    [InlineData(ApiFailure.Interrupted)]
+    [InlineData(ApiFailure.Unreachable)]
+    public void NoAnswerCarriesTheFailureKind(ApiFailure failure)
+    {
+        var result = ApiResultMapper.Map(new ApiResponse(null, null, "", failure, "No answer."));
+
+        Assert.Equal(ApiResultKind.Unreachable, result.Kind);
+        Assert.Equal(failure, result.Failure);
+    }
+
+    [Theory]
+    [InlineData("POST", ApiFailure.Timeout, true)]
+    [InlineData("PUT", ApiFailure.Interrupted, true)]
+    [InlineData("DELETE", ApiFailure.Timeout, true)]
+    [InlineData("GET", ApiFailure.Timeout, false)]
+    [InlineData("POST", ApiFailure.Unreachable, false)]
+    public void OnlyAnUnansweredChangeMayHaveBeenApplied(string method, ApiFailure failure, bool mayHaveApplied)
+    {
+        var result = ApiResultMapper.Map(new ApiResponse(null, null, "", failure, "No answer."), new HttpMethod(method));
+
+        Assert.Equal(mayHaveApplied, result.MayHaveApplied);
+    }
 }

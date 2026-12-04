@@ -70,6 +70,11 @@ public sealed class DevCraftApiConnection : IDisposable
             var text = await response.Content.ReadAsStringAsync(cancellationToken);
             return new ApiResponse((int)response.StatusCode, response.ReasonPhrase, Redact(text, token));
         }
+        catch (HttpRequestException exception) when (SentBeforeFailing(exception))
+        {
+            return new ApiResponse(null, null, "", ApiFailure.Interrupted,
+                Redact($"The DevCraft service at {BaseUrl} stopped answering {method} {StripQuery(pathAndQuery)}: {exception.Message}.", token));
+        }
         catch (HttpRequestException exception)
         {
             return new ApiResponse(null, null, "", ApiFailure.Unreachable,
@@ -85,6 +90,11 @@ public sealed class DevCraftApiConnection : IDisposable
     /// <summary>Removes the token from any text, so it never reaches the screen, a log or an exception.</summary>
     public static string Redact(string text, string? token) =>
         string.IsNullOrEmpty(token) ? text : text.Replace(token, Redacted, StringComparison.Ordinal);
+
+    /// <summary>Errors that can only happen once the request went out, so the service may have acted on it.</summary>
+    private static bool SentBeforeFailing(HttpRequestException exception) =>
+        exception.HttpRequestError is HttpRequestError.ResponseEnded or HttpRequestError.InvalidResponse
+            or HttpRequestError.HttpProtocolError or HttpRequestError.ConfigurationLimitExceeded;
 
     private static string StripQuery(string path)
     {

@@ -6,11 +6,17 @@ namespace DevCraft.Core.Api;
 /// <summary>The only place that turns an HTTP status and body into an <see cref="ApiResult"/> (Research Topic 1).</summary>
 public static class ApiResultMapper
 {
-    public static ApiResult Map(ApiResponse response)
+    /// <summary>Maps one response; <paramref name="method"/> tells whether an unanswered request may have changed something.</summary>
+    public static ApiResult Map(ApiResponse response, HttpMethod? method = null)
     {
         if (response.StatusCode is not { } status)
         {
-            return new ApiResult(ApiResultKind.Unreachable, response.FailureMessage ?? "The DevCraft service did not answer.");
+            return new ApiResult(ApiResultKind.Unreachable, response.FailureMessage ?? "The DevCraft service did not answer.")
+            {
+                Failure = response.Failure,
+                MayHaveApplied = response.Failure is ApiFailure.Timeout or ApiFailure.Interrupted
+                    && method is not null && method != HttpMethod.Get && method != HttpMethod.Head,
+            };
         }
 
         var json = TryParse(response.Body);

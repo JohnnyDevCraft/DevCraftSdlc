@@ -65,6 +65,30 @@ public sealed class DevCraftApiConnectionTests : IDisposable
     }
 
     [Fact]
+    public async Task ResponseCutOffAfterSendingIsInterrupted()
+    {
+        File.WriteAllText(TokenFile, "t");
+        var cut = new RecordingHttpHandler(_ => throw new HttpRequestException(HttpRequestError.ResponseEnded, "The response ended prematurely."));
+        using var connection = new DevCraftApiConnection("http://127.0.0.1:5517", TokenFile, cut);
+
+        var response = await connection.SendAsync(HttpMethod.Post, "/api/things", null, authorize: true, CancellationToken.None);
+
+        Assert.Equal(ApiFailure.Interrupted, response.Failure);
+    }
+
+    [Fact]
+    public async Task RefusedConnectionIsUnreachable()
+    {
+        File.WriteAllText(TokenFile, "t");
+        var refused = new RecordingHttpHandler(_ => throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused"));
+        using var connection = new DevCraftApiConnection("http://127.0.0.1:5517", TokenFile, refused);
+
+        var response = await connection.SendAsync(HttpMethod.Post, "/api/things", null, authorize: true, CancellationToken.None);
+
+        Assert.Equal(ApiFailure.Unreachable, response.Failure);
+    }
+
+    [Fact]
     public void TimeoutAtLeast150Seconds()
     {
         using var connection = new DevCraftApiConnection("http://127.0.0.1:5517", TokenFile, RecordingHttpHandler.Json(HttpStatusCode.OK, "{}"), TimeSpan.FromSeconds(5));

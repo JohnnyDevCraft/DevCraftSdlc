@@ -27,7 +27,10 @@ public sealed class CliSession(
     /// <summary>Cross-package screen entry points (open a Feature from a Work Item, imports under Settings).</summary>
     public CliScreens Screens { get; } = new();
 
-    /// <summary>Runs an API call; while the service is unreachable, shows recovery and retries. Exit throws <see cref="CliExitException"/>.</summary>
+    /// <summary>
+    /// Runs an API call; while the service is unreachable, shows recovery and retries. A change that was sent but got no
+    /// answer is returned without a retry, because the service may have applied it. Exit throws <see cref="CliExitException"/>.
+    /// </summary>
     public T Call<T>(Func<CancellationToken, Task<T>> call)
         where T : ApiResult
     {
@@ -37,6 +40,12 @@ public sealed class CliSession(
             if (result.Kind != ApiResultKind.Unreachable)
             {
                 return result;
+            }
+
+            if (result.MayHaveApplied)
+            {
+                // S1: a change that got no answer may already be applied, so it is never resent automatically.
+                return (T)((ApiResult)result with { Message = $"{result.Message} The service may still be applying this; refresh before retrying." });
             }
 
             if (!Recovery.Recover(result.Message ?? "The DevCraft service is not reachable."))

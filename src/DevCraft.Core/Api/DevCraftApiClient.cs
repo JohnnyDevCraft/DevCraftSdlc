@@ -109,6 +109,6 @@ public sealed partial class DevCraftApiClient(DevCraftApiConnection connection) 
             _ => new StringContent(JsonSerializer.Serialize(body, body.GetType(), Json), Encoding.UTF8, "application/json"),
         };
         var response = await connection.SendAsync(method, path, content, authorize, cancellationToken);
-        return ApiResultMapper.Map(response);
+        return ApiResultMapper.Map(response, method);
     }
 }
