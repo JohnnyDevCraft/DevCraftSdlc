@@ -147,6 +147,70 @@ public sealed class HeadlessAgentRunnerTests
     }
 
     [Fact]
+    public void TimeoutReportedAndWritesNothing()
+    {
+        var shell = new HangingShellRunner();
+
+        var result = new HeadlessAgentRunner(shell, new FakeGitRunner(), TimeSpan.FromMilliseconds(50)).Run(Choice, "p", Path.GetTempPath());
+
+        Assert.False(result.Ok);
+        Assert.Null(result.Json);
+        Assert.True(shell.Cancelled);
+        Assert.Contains("did not finish within", result.Error);
+    }
+
+    [Fact]
+    public void CallerCancellationStopsTheAgent()
+    {
+        var shell = new HangingShellRunner();
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        var result = new HeadlessAgentRunner(shell, new FakeGitRunner()).Run(Choice, "p", Path.GetTempPath(), cancel.Token);
+
+        Assert.False(result.Ok);
+        Assert.True(shell.Cancelled);
+        Assert.Contains("cancelled", result.Error);
+    }
+
+    [Fact]
+    public void PromptFolderIsPrivateAndDeleted()
+    {
+        string? promptFile = null;
+        UnixFileMode? mode = null;
+        var shell = new FakeShellRunner((command, _) =>
+        {
+            promptFile = command[(command.LastIndexOf('<') + 1)..].Trim().Trim('\'', '"');
+            if (!OperatingSystem.IsWindows())
+            {
+                mode = File.GetUnixFileMode(Path.GetDirectoryName(promptFile)!);
+            }
+
+            return new ShellResult(0, "{}", "");
+        });
+
+        new HeadlessAgentRunner(shell, new FakeGitRunner()).Run(Choice, "p", Path.GetTempPath());
+
+        Assert.NotNull(promptFile);
+        Assert.StartsWith("devcraft-", Path.GetFileName(Path.GetDirectoryName(promptFile)), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(promptFile)));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, mode);
+        }
+    }
+
+    [Fact]
+    public void MissingGitStillRunsTheAgent()
+    {
+        var shell = new FakeShellRunner((_, _) => new ShellResult(0, "{\"ok\":true}", ""));
+
+        var result = new HeadlessAgentRunner(shell, new ThrowingGitRunner()).Run(Choice, "p", Path.GetTempPath());
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Empty(result.ChangedPaths);
+    }
+
+    [Fact]
     public void UnexpectedFileChangesReported()
     {
         var git = new FakeGitRunner()
