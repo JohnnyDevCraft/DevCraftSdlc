@@ -79,7 +79,7 @@ Profile root files:
 - `.DevCraft/DevCraft.md` - the DevCraft operating rules.
 - `.DevCraft/soul.md` - operator and assistant identity context. Edit it under DevCraft Settings > Edit Soul.
 - `.DevCraft/initialized.md` - how DevCraft is organized, for agents.
-- `.DevCraft/configure.json` - the Version 1 catalog. The 2.x CLI does not write it; Library > Import Existing Library and `devcraft migrate` read it.
+- `.DevCraft/configure.json` - the Version 1 catalog. Library > Import Existing Library and `devcraft migrate` read it. The 2.x CLI keeps its structure current at launch and rewrites it only when its content would change.
 
 Profile library folders (`skills/`, `standards/`, `architectures/`, `templates/`, `project-types/`) are the seed and Version 1 copy of the library. The live library is in the service database: Library on the main menu lists, views, creates, edits and deletes skills, standards, architectures, governance and templates (project types), imports a profile folder (Import Existing Library) or a GitHub library repository (Import from URL), and runs a skill (Library > Skills > Run skill). Library > Create Skill, Create Standard, Create Architecture and Create Project Type hold a conversation whose result DevCraft saves to the library through the API.
 
