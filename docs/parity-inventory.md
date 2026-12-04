@@ -52,6 +52,15 @@ Status values:
 
 | UI route or control | API call | CLI equivalent | Test | Status |
 |---|---|---|---|---|
+| Agents tab: list step agents | `GET /api/agents` | Agents > Agents (navigable list) | `AgentsScreenTests.AgentCrudAllFields` | Parity |
+| Agents tab: create, edit step agent (name, system, model, thinking level, prompt, project, status, gated, skills, governance) | `POST /api/agents`, `PUT /api/agents/{id}` (sends `active:null`) | Agents > Agents > n / Edit; `EditFields` for the name, `EditText` for the prompt | `AgentsScreenTests.AgentCrudAllFields`, `AgentsScreenTests.StepAgentSendsNullActive` | Parity |
+| Agents tab: delete step agent, in-use refusal | `DELETE /api/agents/{id}` | Agents > Agents > Delete (confirm, refusal shown in the service's words) | `AgentsScreenTests.DeleteInUseShowsRefusal` | Parity |
+| Review agents tab: list, create, edit, delete (active instead of status and gated) | `GET/POST/PUT/DELETE /api/review-agents` (sends `status:null, gated:false`) | Agents > Review Agents | `AgentsScreenTests.ReviewAgentSendsNullStatusFalseGated` | Parity |
+| Agent systems: list, Rescan | `GET /api/agent-systems`, `POST /api/agent-systems/scan` | Agents > Agent Systems > Rescan | `AgentSystemsScreenTests.RescanShowsSystems` | Parity |
+| Agent systems: edit executable, arguments, interactive arguments, model and level flags | `PUT /api/agent-systems/{id}` | Agents > Agent Systems > View > Configure | `AgentSystemsScreenTests.ConfigurePutsActiveAndArgs`, `AgentSystemsConfigureIntegrationTests.CliPutEqualsApiGet` | Parity |
+| - | `PUT /api/agent-systems/{id}` with `active` | Agents > Agent Systems > Configure asks Active (the UI has no Active control) | `AgentSystemsScreenTests.ConfigurePutsActiveAndArgs` | CLI adds |
+| Agent systems: add model, add thinking level | `POST /api/agent-systems/{id}/models`, `POST /api/agent-systems/{id}/levels` | Agents > Agent Systems > View > Add model / Add thinking level | `AgentSystemsScreenTests.AddModelAndLevel` | Parity |
+| Agent choice for Assist and conversations | `GET /api/agent-systems`, `GET /api/settings` | `AgentSelectionPrompt` (active systems, models, levels; last Assist agent, then built-in agent first) | `AgentSelectionPromptTests`, `HandoffUsesConfiguredSystemsTests.NoSupportedClientReadAtRuntime` | Parity |
 
 ## Library
 
@@ -96,4 +105,5 @@ Confirmed in Clarification C2. Anything not listed defaults to "kept, adapted to
 | Git tooling, supported clients, situation setup | Superseded | DevCraft Settings and Agents > Agent Systems |
 | `devcraft list [category]` | Adapted | Reads the database library |
 | `devcraft merge` | Superseded | Library > Import Existing Library |
-| `devcraft select-agent` | Superseded | Agents > Agent Systems |
+| `devcraft select-agent` | Superseded | Prints "Configure agents under Agents > Agent Systems" and exits 0 |
+| Supported terminal clients (`SupportedClients`, incl. GitHub Copilot) | Superseded | Agents > Agent Systems. Copilot users lose the legacy client: the agent system scanner knows Claude Code and Codex only, and there is no route to create a system |
