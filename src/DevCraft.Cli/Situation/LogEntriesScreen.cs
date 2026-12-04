@@ -136,8 +136,15 @@ public sealed class LogEntriesScreen(CliSession session)
             return entry;
         }
 
+        TextEditResult contents = session.Console.EditText(new TextEditOptions("Edit log entry contents", entry.Contents));
+        if (!contents.Saved)
+        {
+            session.Console.WriteStatus("Nothing was saved.");
+            return entry;
+        }
+
         var edited = new SALogEntry { Id = entry.Id, SummaryId = entry.SummaryId, LegacySummarized = entry.LegacySummarized };
-        if (LogEntryForm.Apply(form.Values, edited, now) is { } error)
+        if (LogEntryForm.Apply(form.Values, edited, now, contents.Text) is { } error)
         {
             session.Console.WriteStatus(error + " Nothing was saved.");
             return entry;
