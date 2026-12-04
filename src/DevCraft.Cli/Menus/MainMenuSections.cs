@@ -1,4 +1,5 @@
 using DevCraft.Cli.Board;
+using DevCraft.Cli.WorkItems;
 
 namespace DevCraft.Cli.Menus;
 
@@ -8,10 +9,12 @@ public static class MainMenuSections
     public static IReadOnlyDictionary<string, ICliSection> Create() => new Dictionary<string, ICliSection>
     {
         [MainMenu.Board] = new BoardScreen(FeatureTools.Production()),
+        [MainMenu.WorkItems] = new WorkItemsMenu(),
     };
 
     public static void Wire(CliScreens screens)
     {
         screens.OpenFeature = (session, id) => new FeatureDetailScreen(session, FeatureTools.Production()).Run(id);
+        screens.OpenWorkItem = (session, id) => new WorkItemDetailScreen(session).Show(id);
     }
 }

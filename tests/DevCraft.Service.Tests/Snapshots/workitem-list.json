@@ -15,6 +15,13 @@
     "lastError": null,
     "featureCount": 1,
     "activeRunCount": 0,
-    "activeRunLabel": null
+    "activeRunLabel": null,
+    "projects": [
+      {
+        "projectId": "<id2>",
+        "name": "Snapshot Project",
+        "writes": true
+      }
+    ]
   }
 ]
