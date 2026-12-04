@@ -58,9 +58,11 @@ public static class V2Commands
         return Service(args, manager, output);
     }
 
-    public static int Migrate(string profileDirectory, TextWriter output)
+    public static int Migrate(string profileDirectory, TextWriter output) =>
+        Migrate(profileDirectory, output, DataFolders.AppConfigPath());
+
+    public static int Migrate(string profileDirectory, TextWriter output, string appConfigPath)
     {
-        var appConfigPath = DataFolders.AppConfigPath();
         AppConfigStore.Merge(appConfigPath);
         var config = AppConfigStore.Load(appConfigPath);
         var dataFolder = DataFolders.Resolve(config);
@@ -68,7 +70,11 @@ public static class V2Commands
         var options = new DbContextOptionsBuilder<DevCraftDbContext>();
         DatabaseInitializer.Configure(options, config, dataFolder);
         using var db = new DevCraftDbContext(options.Options);
-        DatabaseInitializer.Initialize(db);
+        var ready = DatabaseStartup.Initialize(db, output, log: null);
+        if (ready != 0)
+        {
+            return ready;
+        }
 
         var report = new V1Migrator(profileDirectory, appConfigPath, db).Migrate();
         output.WriteLine($"Version 1 files backed up to {report.BackupFolder} (they were not changed).");

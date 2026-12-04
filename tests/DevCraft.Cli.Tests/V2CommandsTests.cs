@@ -1,5 +1,7 @@
 using DevCraft.Cli;
+using DevCraft.Core.Data;
 using DevCraft.Core.ServiceControl;
+using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Cli.Tests;
 
@@ -66,5 +68,35 @@ public class V2CommandsTests
 
         Assert.Equal(2, code);
         Assert.Contains("devcraft service install|uninstall|start|stop|status", output.ToString());
+    }
+
+    [Fact]
+    public void Migrate_UpgradeFails_PrintsOneLineReturns1AndSkipsV1Import()
+    {
+        using var root = new TestDirectory();
+        var dataFolder = Path.Combine(root.Path, "data");
+        var profile = Path.Combine(root.Path, "profile");
+        Directory.CreateDirectory(dataFolder);
+        Directory.CreateDirectory(Path.Combine(profile, "features"));
+        var appConfigPath = Path.Combine(root.Path, "AppConfig.json");
+        File.WriteAllText(appConfigPath, System.Text.Json.JsonSerializer.Serialize(new { DataFolder = dataFolder }));
+        var options = new DbContextOptionsBuilder<DevCraftDbContext>()
+            .UseSqlite($"Data Source={Path.Combine(dataFolder, "devcraft.db")};Pooling=False")
+            .Options;
+        using (var db = new DevCraftDbContext(options))
+        {
+            // A version 4 database whose version 5 column step cannot run.
+            db.Database.EnsureCreated();
+            db.Database.ExecuteSqlRaw("DROP TABLE \"WorkItemProjects\"");
+            db.Database.ExecuteSqlRaw("INSERT INTO \"SchemaInfo\" (\"Id\", \"Version\", \"CreatedAt\") VALUES (1, 4, '2026-12-01 00:00:00')");
+        }
+
+        var output = new StringWriter();
+        var code = V2Commands.Migrate(profile, output, appConfigPath);
+
+        Assert.Equal(1, code);
+        var line = Assert.Single(output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.StartsWith("Database upgrade from schema version 4 to 8 failed at columns for version 5:", line);
+        Assert.False(Directory.Exists(Path.Combine(profile, "backups")));
     }
 }

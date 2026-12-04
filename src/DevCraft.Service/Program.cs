@@ -68,7 +68,11 @@ using (var scope = app.Services.CreateScope())
 {
     var factory = scope.ServiceProvider.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<DevCraftDbContext>>();
     using var db = factory.CreateDbContext();
-    DatabaseInitializer.Initialize(db);
+    // A failed upgrade is logged once and the service exits 1 (the OS service manager decides whether to restart).
+    if (DatabaseStartup.Initialize(db, Console.Error, app.Services.GetRequiredService<IServiceActivityLog>()) != 0)
+    {
+        return 1;
+    }
 }
 
 var launcher = app.Services.GetRequiredService<ShellAgentLauncher>();

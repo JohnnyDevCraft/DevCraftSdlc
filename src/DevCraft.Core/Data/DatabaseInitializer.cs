@@ -34,7 +34,6 @@ public static class DatabaseInitializer
         if (version < CurrentSchemaVersion)
         {
             SchemaUpgrader.Upgrade(context, version.Value);
-            context.SchemaInfo.ExecuteUpdate(s => s.SetProperty(i => i.Version, CurrentSchemaVersion));
         }
     }
 

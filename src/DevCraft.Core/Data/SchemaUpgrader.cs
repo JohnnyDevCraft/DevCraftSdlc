@@ -13,29 +13,76 @@ namespace DevCraft.Core.Data;
 /// </summary>
 public static class SchemaUpgrader
 {
+    /// <summary>
+    /// Brings the schema from <paramref name="fromVersion"/> to the current version and records it. Every pending
+    /// version's columns and tables are added first (no transaction: they are skipped when they already exist, so an
+    /// interrupted upgrade resumes). Then every pending data step and the version update run in one transaction, so a
+    /// failing data step leaves no data changes behind and the next start runs them all again.
+    /// </summary>
+    /// <exception cref="SchemaUpgradeException">A step failed; names the version range and the step.</exception>
     public static void Upgrade(DevCraftDbContext context, int fromVersion)
     {
+        var target = DatabaseInitializer.CurrentSchemaVersion;
         var provider = context.Database.ProviderName ?? "";
-        for (var version = fromVersion; version < DatabaseInitializer.CurrentSchemaVersion; version++)
+        for (var version = fromVersion; version < target; version++)
         {
-            foreach (var (table, column, sql) in StepsFrom(version, provider))
+            Step(fromVersion, $"columns for version {version + 1}", () =>
             {
-                if (!ColumnExists(context, table, column))
+                foreach (var (table, column, sql) in StepsFrom(version, provider))
                 {
-                    context.Database.ExecuteSqlRaw(sql);
+                    if (!ColumnExists(context, table, column))
+                    {
+                        context.Database.ExecuteSqlRaw(sql);
+                    }
                 }
-            }
+            });
 
-            foreach (var table in TablesFrom(version))
+            Step(fromVersion, $"tables for version {version + 1}", () =>
             {
-                CreateTable(context, table);
+                foreach (var table in TablesFrom(version))
+                {
+                    CreateTable(context, table);
+                }
+            });
+        }
+
+        using var transaction = context.Database.BeginTransaction();
+        try
+        {
+            for (var version = fromVersion; version < target; version++)
+            {
+                var dataStep = DataStepsFrom(version);
+                Step(fromVersion, $"data for version {version + 1}", () => dataStep(context));
             }
 
-            DataStepsFrom(version)(context);
+            Step(fromVersion, "recording the schema version",
+                () => context.SchemaInfo.ExecuteUpdate(s => s.SetProperty(i => i.Version, target)));
+            transaction.Commit();
+        }
+        catch
+        {
+            transaction.Rollback();
+            context.ChangeTracker.Clear();
+            throw;
         }
     }
 
-    /// <summary>Data fixes that run once, after the columns and tables of the same version exist.</summary>
+    private static void Step(int fromVersion, string step, Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception exception) when (exception is not SchemaUpgradeException)
+        {
+            throw new SchemaUpgradeException(fromVersion, DatabaseInitializer.CurrentSchemaVersion, step, exception);
+        }
+    }
+
+    /// <summary>
+    /// Data fixes that run once. They run after every pending version's columns and tables exist, so they are written
+    /// against the current schema (EF entity queries select every mapped column).
+    /// </summary>
     private static Action<DevCraftDbContext> DataStepsFrom(int version) => version switch
     {
         // Version 5 (2.0.0-beta.5): idle Features stop holding working copies (AFC-10a), and waiting plans move their
