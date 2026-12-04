@@ -128,20 +128,7 @@ public sealed class ProfileHomeTests
 
         DevCraftMenuCommand.Run(home.Context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
 
-        Assert.Equal(["Logging", "Situational Conversation", "Skills", "Configure DevCraft", "Exit"], console.SelectChoices[0]);
-    }
-
-    [Fact]
-    public void ConfigureDevCraft_InHome_HasNoFeatureStorageItem()
-    {
-        using Home home = new();
-        FakeConsoleInteraction console = new([], ["Configure DevCraft", "Back", "Exit"]);
-
-        DevCraftMenuCommand.Run(home.Context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
-
-        IReadOnlyList<string> configure = console.SelectChoices[console.SelectTitles.IndexOf("Configure DevCraft")];
-        Assert.DoesNotContain("Change Repository-Level Feature Storage", configure);
-        Assert.Contains("Edit Soul", configure);
+        Assert.Equal(["Logging", "Situational Conversation", "Skills", "Exit"], console.SelectChoices[0]);
     }
 
     [Theory]
