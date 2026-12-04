@@ -417,6 +417,8 @@ public class V1SituationImporterTests
         var first = db.SALogEntries.OrderBy(e => e.LogDate).First();
         Assert.True(Math.Abs((first.LogDate - new DateTime(2026, 10, 11, 21, 47, 34, DateTimeKind.Utc)).TotalSeconds) < 1);
         Assert.Equal("Dinner.", first.Contents);
+        Assert.True(first.LegacySummarized); // the fixture's "IsCompressed": true entry (R7.11)
+        Assert.False(db.SALogEntries.Single(e => e.Contents == "Work.").LegacySummarized);
         Assert.Equal(SummaryType.Weekly, db.LogSummaries.Single().SummaryType);
     }
 

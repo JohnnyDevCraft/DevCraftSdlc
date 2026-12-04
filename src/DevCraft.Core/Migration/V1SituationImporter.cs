@@ -1,29 +1,21 @@
 using System.Globalization;
 using System.Text.Json;
 using DevCraft.Core.Data;
-using DevCraft.Core.Domain;
 
 namespace DevCraft.Core.Migration;
 
-public sealed class V1SituationReport
-{
-    public string ProfileFolder { get; init; } = "";
-    public int PeopleAdded { get; set; }
-    public int LogEntriesAdded { get; set; }
-    public int SummariesAdded { get; set; }
-    public int Skipped { get; set; }
-    public List<string> Errors { get; } = [];
-}
-
 /// <summary>
-/// Imports Version 1 situational awareness from file storage: people, log entries and summaries (DB-17). Records keep
-/// their Version 1 IDs, so a second run skips them. A MongoDB store is left to <c>devcraft migrate</c>.
+/// Imports Version 1 situational awareness from file storage: people, log entries and summaries (DB-17). The rows go
+/// through <see cref="V1SituationRowMapper"/>, so ids are stable, a second run adds nothing, and compressed history is
+/// marked as summarized in Version 1 (R7.11, R7.12). The files are only read. A MongoDB store is left to
+/// <c>devcraft migrate</c>.
 /// </summary>
 public sealed class V1SituationImporter(DevCraftDbContext db)
 {
-    public V1SituationReport Import(string profileFolder)
+    /// <summary>Imports the profile's flat files; orphan counts are measured against <paramref name="scale"/> (TASK-073).</summary>
+    public V1SituationReport Import(string profileFolder, string? scale = null)
     {
-        var report = new V1SituationReport { ProfileFolder = profileFolder };
+        var report = new V1SituationReport { ProfileFolder = profileFolder, Scale = Configuration.SituationSettings.NormalizeScale(scale) };
         if (StorageIsDatabase(profileFolder))
         {
             report.Errors.Add("Version 1 keeps situational awareness in MongoDB. Run `devcraft migrate` in a terminal to import it.");
@@ -37,78 +29,23 @@ public sealed class V1SituationImporter(DevCraftDbContext db)
             return report;
         }
 
-        foreach (var row in Rows(Path.Combine(folder, "people.json"), report))
-        {
-            var id = V1ProjectImporter.StableId(Text(row, "RowId") ?? Guid.NewGuid().ToString());
-            if (db.People.Any(p => p.Id == id) || db.People.Local.Any(p => p.Id == id))
-            {
-                report.Skipped++;
-                continue;
-            }
-
-            db.People.Add(new Person
-            {
-                Id = id,
-                FirstName = Text(row, "FirstName") ?? "",
-                LastName = Text(row, "LastName") ?? "",
-                EmailAddress = Text(row, "Email"),
-                CellPhone = Text(row, "Phone"),
-                Company = Text(row, "Organization"),
-                Division = Text(row, "AssignedTeam"),
-                Role = Text(row, "JobTitle"),
-                Relationship = Text(row, "Relation"),
-                Active = !string.Equals(Text(row, "Status"), "INACTIVE", StringComparison.OrdinalIgnoreCase),
-                InactiveDate = Date(row, "InactiveDate"),
-            });
-            report.PeopleAdded++;
-        }
-
-        foreach (var row in Rows(Path.Combine(folder, "log-entries.json"), report))
-        {
-            var id = V1ProjectImporter.StableId(Text(row, "RowId") ?? Guid.NewGuid().ToString());
-            if (db.SALogEntries.Any(e => e.Id == id) || db.SALogEntries.Local.Any(e => e.Id == id))
-            {
-                report.Skipped++;
-                continue;
-            }
-
-            db.SALogEntries.Add(new SALogEntry { Id = id, LogDate = Date(row, "DateTime") ?? DateTime.UtcNow, Contents = Text(row, "LogData") ?? "", ContextType = LogContext.General });
-            report.LogEntriesAdded++;
-        }
-
-        foreach (var row in Rows(Path.Combine(folder, "summaries.json"), report))
-        {
-            var rowId = Text(row, "RowId") ?? Guid.NewGuid().ToString();
-            var id = V1ProjectImporter.StableId(rowId);
-            if (db.LogSummaries.Any(s => s.Id == id) || db.LogSummaries.Local.Any(s => s.Id == id))
-            {
-                report.Skipped++;
-                continue;
-            }
-
-            var typeName = Text(row, "Type") ?? "";
-            SummaryType? type = typeName.ToLowerInvariant() switch
-            {
-                "day" or "daily" => SummaryType.Daily,
-                "week" or "weekly" => SummaryType.Weekly,
-                "sprint" => SummaryType.Sprint,
-                "month" or "monthly" => SummaryType.Month,
-                "quarter" or "quarterly" => SummaryType.Quarterly,
-                "year" or "annual" or "annually" => SummaryType.Annually,
-                _ => null,
-            };
-            if (type is null)
-            {
-                report.Errors.Add($"Summary {rowId}: type '{typeName}' has no Version 2 match; skipped.");
-                continue;
-            }
-
-            db.LogSummaries.Add(new LogSummary { Id = id, DateCreated = Date(row, "DateTime") ?? DateTime.UtcNow, Contents = Text(row, "SummaryData") ?? "", SummaryType = type.Value });
-            report.SummariesAdded++;
-        }
-
-        db.SaveChanges();
-        return report;
+        var people = Rows(Path.Combine(folder, "people.json"), report).Select(row => new V1PersonRow(
+            Text(row, "RowId"),
+            Text(row, "FirstName") ?? "",
+            Text(row, "LastName") ?? "",
+            Text(row, "Email"),
+            Text(row, "Phone"),
+            Text(row, "Relation"),
+            Text(row, "Status"),
+            Text(row, "JobTitle"),
+            Text(row, "AssignedTeam"),
+            Text(row, "Organization"),
+            Date(row, "InactiveDate"))).ToList();
+        var entries = Rows(Path.Combine(folder, "log-entries.json"), report).Select(row => new V1SituationRow(
+            Text(row, "RowId"), Date(row, "DateTime"), Text(row, "LogData") ?? "", Text(row, "ContextType"), Flag(row, "IsCompressed"))).ToList();
+        var summaries = Rows(Path.Combine(folder, "summaries.json"), report).Select(row => new V1SituationRow(
+            Text(row, "RowId"), Date(row, "DateTime"), Text(row, "SummaryData") ?? "", Text(row, "Type"), Flag(row, "IsCompressed"))).ToList();
+        return new V1SituationRowMapper(db, scale).Apply(new V1SituationRows(people, entries, summaries), report);
     }
 
     private static bool StorageIsDatabase(string profileFolder)
@@ -165,6 +102,20 @@ public sealed class V1SituationImporter(DevCraftDbContext db)
         }
 
         return null;
+    }
+
+    private static bool Flag(JsonElement row, string name)
+    {
+        foreach (var property in row.EnumerateObject())
+        {
+            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return property.Value.ValueKind == JsonValueKind.True
+                       || (property.Value.ValueKind == JsonValueKind.String && bool.TryParse(property.Value.GetString(), out var flag) && flag);
+            }
+        }
+
+        return false;
     }
 
     private static DateTime? Date(JsonElement row, string name) =>
