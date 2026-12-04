@@ -1,20 +1,31 @@
-namespace DevCraft.Cli;
+using DevCraft.Core.Configuration;
 
-// Git actions offered from Feature actions. Only Commit Code calls an AI agent, and only to write the
-// commit message; DevCraft runs every git command itself and never runs destructive recovery commands.
-public sealed class GitFeatureActions(
-    StartupContext context,
+namespace DevCraft.Cli.Board;
+
+/// <summary>
+/// Commit Code, Switch and Pull, Create Branch and Merge From in an explicit working directory (Beta 12 TASK-027). The
+/// branch template, variables and feature types come from the service settings; the commit message comes from the
+/// supplied writer (a headless agent). DevCraft runs every git command itself and never runs destructive recovery.
+/// Adapted from the legacy <c>GitFeatureActions</c>, which worked in the current directory with profile files.
+/// </summary>
+public sealed class WorkingCopyGitActions(
     IConsoleInteraction console,
     IGitRunner git,
-    IRepositoryDocumentAgent agent)
+    string workingDirectory,
+    GitSettings settings,
+    IReadOnlyList<string> featureTypes,
+    Func<string, CommitMessageResponse> writeCommitMessage)
 {
     public const string UseTemplate = "Use branch template";
     public const string CustomName = "Enter a custom branch name";
     public const string CommitFirst = "Commit Code first";
     public const string Cancel = "Cancel";
+    public const string NoTemplate = "No branch template is set. Set git.branchTemplate under DevCraft Settings.";
     private const string Back = "Back";
     private const string NotCreated = "Branch was not created.";
     private const string DetachedHead = "HEAD is detached. Switch to a branch first.";
+
+    public static string UseAssigned(string branch) => $"Use the Feature's branch {branch}";
 
     public string CommitCode()
     {
@@ -34,10 +45,7 @@ public sealed class GitFeatureActions(
         }
 
         CommitResult commit = CommitChanges(branch);
-
-        return commit.Committed
-            ? $"{commit.Notice} {Push(branch)}"
-            : commit.Notice;
+        return commit.Committed ? $"{commit.Notice} {Push(branch)}" : commit.Notice;
     }
 
     public string? SwitchAndPull()
@@ -49,13 +57,11 @@ public sealed class GitFeatureActions(
 
         string? current = CurrentBranch();
         string? commitNotice = null;
-
         if (HasChanges())
         {
             string choice = console.Select(
                 $"You have uncommitted changes.{Environment.NewLine}{Environment.NewLine}Commit them before switching?",
                 [CommitFirst, Cancel]);
-
             if (choice != CommitFirst)
             {
                 return "Switch and Pull cancelled. You have uncommitted changes.";
@@ -67,7 +73,6 @@ public sealed class GitFeatureActions(
             }
 
             CommitResult commit = CommitChanges(current);
-
             if (!commit.Committed)
             {
                 return commit.Notice;
@@ -77,14 +82,12 @@ public sealed class GitFeatureActions(
         }
 
         string? target = SelectBranch("Switch to which branch?", current);
-
         if (target is null)
         {
             return commitNotice;
         }
 
         TerminalProcessResult switched = Git("switch", target);
-
         if (switched.ExitCode != 0)
         {
             return Join(commitNotice, Failure($"Switch to {target}", switched));
@@ -96,7 +99,6 @@ public sealed class GitFeatureActions(
         }
 
         TerminalProcessResult pulled = Git("pull", "--no-edit");
-
         return Join(
             commitNotice,
             pulled.ExitCode == 0
@@ -104,7 +106,7 @@ public sealed class GitFeatureActions(
                 : $"Switched to {target}. {Failure("Pull", pulled)}");
     }
 
-    public string? CreateBranch(DevCraftFeature feature)
+    public string? CreateBranch(BranchContext feature)
     {
         if (RepositoryProblem() is string problem)
         {
@@ -112,9 +114,15 @@ public sealed class GitFeatureActions(
         }
 
         string source = CurrentBranch() ?? "HEAD";
-        string choice = console.Select($"Create a branch from {source}", [UseTemplate, CustomName, Back]);
-        string? proposed;
+        List<string> choices = [];
+        if (!string.IsNullOrWhiteSpace(feature.AssignedBranch))
+        {
+            choices.Add(UseAssigned(feature.AssignedBranch));
+        }
 
+        choices.AddRange([UseTemplate, CustomName, Back]);
+        string choice = console.Select($"Create a branch from {source}", choices);
+        string? proposed;
         if (choice == Back)
         {
             return null;
@@ -123,20 +131,22 @@ public sealed class GitFeatureActions(
         if (choice == UseTemplate)
         {
             (proposed, string? notice) = ResolveTemplate(feature);
-
             if (proposed is null)
             {
                 return notice;
             }
         }
-        else
+        else if (choice == CustomName)
         {
             proposed = string.Empty;
+        }
+        else
+        {
+            proposed = feature.AssignedBranch!;
         }
 
         ValueEditResult edit = console.EditValue("Create Branch", "Branch name", proposed, required: true);
         string name = edit.Value.Trim();
-
         if (!edit.Saved || name.Length == 0)
         {
             return NotCreated;
@@ -153,7 +163,6 @@ public sealed class GitFeatureActions(
         }
 
         TerminalProcessResult created = Git("switch", "-c", name);
-
         return created.ExitCode == 0
             ? $"Created branch {name} from {source} and switched to it."
             : $"{Failure($"Create branch {name}", created)} {NotCreated}";
@@ -172,18 +181,15 @@ public sealed class GitFeatureActions(
         }
 
         string? source = SelectBranch($"Merge which branch into {original}?", original);
-
         if (source is null)
         {
             return null;
         }
 
         string? commitNotice = null;
-
         if (HasChanges())
         {
             CommitResult commit = CommitChanges(original);
-
             if (!commit.Committed)
             {
                 return commit.Notice;
@@ -193,7 +199,6 @@ public sealed class GitFeatureActions(
         }
 
         TerminalProcessResult switched = Git("switch", source);
-
         if (switched.ExitCode != 0)
         {
             return Join(commitNotice, $"{Failure($"Switch to {source}", switched)} Nothing was merged.");
@@ -202,7 +207,6 @@ public sealed class GitFeatureActions(
         if (HasUpstream())
         {
             TerminalProcessResult pulled = Git("pull", "--no-edit");
-
             if (pulled.ExitCode != 0)
             {
                 Git("switch", original);
@@ -211,21 +215,18 @@ public sealed class GitFeatureActions(
         }
 
         TerminalProcessResult returned = Git("switch", original);
-
         if (returned.ExitCode != 0)
         {
             return Join(commitNotice, $"{Failure($"Switch back to {original}", returned)} Nothing was merged.");
         }
 
         TerminalProcessResult merged = Git("merge", "--no-edit", source);
-
         if (merged.ExitCode == 0)
         {
             return Join(commitNotice, $"Merged {source} into {original}.");
         }
 
         List<string> conflicts = Lines(Git("diff", "--name-only", "--diff-filter=U").StandardOutput);
-
         return Join(
             commitNotice,
             conflicts.Count > 0
@@ -233,34 +234,30 @@ public sealed class GitFeatureActions(
                 : Failure($"Merge of {source} into {original}", merged));
     }
 
-    private (string? BranchName, string? Notice) ResolveTemplate(DevCraftFeature feature)
+    private (string? BranchName, string? Notice) ResolveTemplate(BranchContext feature)
     {
-        DevCraftProfileConfiguration profile = ProfileConfigurationReader.Read(context.ProfileDirectory);
-        GitToolingSettings tooling = profile.GitTooling;
-
-        if (string.IsNullOrWhiteSpace(tooling.BranchTemplate))
+        if (string.IsNullOrWhiteSpace(settings.BranchTemplate))
         {
-            return (null, "No branch template is set. Set one in Configure DevCraft > Configure GIT Tooling > Setup Branch Template.");
+            return (null, NoTemplate);
         }
 
         Dictionary<string, string> values = new(StringComparer.OrdinalIgnoreCase);
         List<FieldEditField> fields = [];
-
-        foreach (string token in BranchNameResolver.Tokens(tooling.BranchTemplate))
+        foreach (string token in BranchNameResolver.Tokens(settings.BranchTemplate))
         {
-            if (token.Equals(BranchNameResolver.FeatureTypeToken, StringComparison.OrdinalIgnoreCase))
+            if (token.Equals(BranchNameResolver.FeatureTypeToken, StringComparison.OrdinalIgnoreCase) && featureTypes.Count > 0)
             {
-                values[token] = console.Select("Feature type", profile.FeatureTypes);
+                values[token] = console.Select("Feature type", featureTypes);
             }
             else if (token.Equals(BranchNameResolver.WorkItemToken, StringComparison.OrdinalIgnoreCase))
             {
-                fields.Add(new FieldEditField(token, "Work item", feature.WorkItemId ?? string.Empty, Required: true));
+                fields.Add(new FieldEditField(token, "Work item", feature.WorkItem, Required: true));
             }
             else if (token.Equals(BranchNameResolver.TitleToken, StringComparison.OrdinalIgnoreCase))
             {
-                fields.Add(new FieldEditField(token, "Title", feature.WorkItemTitle ?? feature.Name, Required: true));
+                fields.Add(new FieldEditField(token, "Title", feature.Title, Required: true));
             }
-            else if (VariableValue(tooling, token) is string value && !IsInput(value))
+            else if (VariableValue(token) is string value && !IsInput(value))
             {
                 values[token] = value;
             }
@@ -273,7 +270,6 @@ public sealed class GitFeatureActions(
         if (fields.Count > 0)
         {
             FieldEditResult edit = console.EditFields(new FieldEditOptions("Create Branch", fields));
-
             if (!edit.Saved)
             {
                 return (null, NotCreated);
@@ -282,7 +278,6 @@ public sealed class GitFeatureActions(
             foreach (FieldEditField field in fields)
             {
                 string value = edit.Values.TryGetValue(field.Key, out string? entered) ? entered.Trim() : string.Empty;
-
                 if (value.Length == 0)
                 {
                     return (null, $"{field.Label} is required. {NotCreated}");
@@ -292,63 +287,40 @@ public sealed class GitFeatureActions(
             }
         }
 
-        BranchNameResolution resolution = BranchNameResolver.Resolve(tooling.BranchTemplate, values);
-
+        BranchNameResolution resolution = BranchNameResolver.Resolve(settings.BranchTemplate, values);
         return resolution.UnresolvedTokens.Count == 0
             ? (resolution.BranchName, null)
             : (null, $"No value for {string.Join(", ", resolution.UnresolvedTokens)}. {NotCreated}");
     }
 
-    private static string? VariableValue(GitToolingSettings tooling, string token)
-    {
-        return tooling.BranchVariables.FirstOrDefault(pair => pair.Key.Equals(token, StringComparison.OrdinalIgnoreCase)).Value;
-    }
+    private string? VariableValue(string token) =>
+        settings.BranchVariables.FirstOrDefault(pair => pair.Key.Equals(token, StringComparison.OrdinalIgnoreCase)).Value;
 
-    private static bool IsInput(string value)
-    {
-        return value.Trim().Equals(BranchNameResolver.InputValue, StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsInput(string value) =>
+        value.Trim().Equals(BranchNameResolver.InputValue, StringComparison.OrdinalIgnoreCase);
 
     private CommitResult CommitChanges(string branch)
     {
         TerminalProcessResult staged = Git("add", "-A");
-
         if (staged.ExitCode != 0)
         {
             return new CommitResult(false, Failure("Staging changes", staged));
         }
 
         string stat = Git("diff", "--cached", "--stat").StandardOutput;
-
         if (stat.Trim().Length == 0)
         {
             return new CommitResult(false, "Nothing to commit.");
         }
 
         string diff = Git("diff", "--cached").StandardOutput;
-        string prompt = CommitMessagePromptBuilder.Build(context.CurrentDirectory, branch, stat, diff);
-        CommitMessageResponse response;
-
-        try
-        {
-            SupportedTerminalClient client = DefaultTerminalClient.Resolve(context);
-            string output = console.RunStatus(
-                $"Writing a commit message with {client.Name}...",
-                () => agent.Run(context, client, prompt));
-            response = CommitMessageResponse.Parse(output);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            response = new CommitMessageResponse(false, exception.Message, string.Empty);
-        }
-
+        CommitMessageResponse response = writeCommitMessage(CommitMessagePromptBuilder.Build(workingDirectory, branch, stat, diff));
         if (!response.Success)
         {
             return new CommitResult(false, $"Commit Code failed: {response.Summary} The changes are staged and nothing was committed.");
         }
 
         TerminalProcessResult committed = Git("commit", "-m", response.Message);
-
         if (committed.ExitCode != 0)
         {
             return new CommitResult(false, $"{Failure("Commit", committed)} The changes are staged.");
@@ -366,10 +338,7 @@ public sealed class GitFeatureActions(
         }
 
         string ahead = Git("rev-list", "--count", "@{u}..HEAD").StandardOutput.Trim();
-
-        return int.TryParse(ahead, out int count) && count > 0
-            ? Push(branch)
-            : $"{branch} is up to date with origin.";
+        return int.TryParse(ahead, out int count) && count > 0 ? Push(branch) : $"{branch} is up to date with origin.";
     }
 
     private string Push(string branch)
@@ -386,30 +355,20 @@ public sealed class GitFeatureActions(
         }
 
         TerminalProcessResult created = Git("push", "-u", "origin", branch);
-
-        return created.ExitCode == 0
-            ? $"Pushed {branch} to origin and set it as the upstream."
-            : Failure("Push", created);
+        return created.ExitCode == 0 ? $"Pushed {branch} to origin and set it as the upstream." : Failure("Push", created);
     }
 
     private string? SelectBranch(string title, string? exclude)
     {
         List<string> branches = [];
-
         foreach (string reference in Lines(Git("for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin").StandardOutput))
         {
-            string name = reference;
-
             if (reference == "origin" || reference == "origin/HEAD")
             {
                 continue;
             }
 
-            if (reference.StartsWith("origin/", StringComparison.Ordinal))
-            {
-                name = reference["origin/".Length..];
-            }
-
+            string name = reference.StartsWith("origin/", StringComparison.Ordinal) ? reference["origin/".Length..] : reference;
             if (name != exclude && !branches.Contains(name, StringComparer.Ordinal))
             {
                 branches.Add(name);
@@ -422,62 +381,36 @@ public sealed class GitFeatureActions(
         }
 
         string selected = console.Select(title, [.. branches, Back]);
-
         return selected == Back ? null : selected;
     }
 
-    private string? RepositoryProblem()
-    {
-        return Git("rev-parse", "--is-inside-work-tree").ExitCode == 0
-            ? null
-            : "This folder is not a git repository.";
-    }
+    private string? RepositoryProblem() =>
+        Git("rev-parse", "--is-inside-work-tree").ExitCode == 0 ? null : $"{workingDirectory} is not a git repository.";
 
     private string? CurrentBranch()
     {
         // symbolic-ref also names an unborn branch in a repository with no commits; it fails on a detached HEAD.
         TerminalProcessResult result = Git("symbolic-ref", "--short", "-q", "HEAD");
         string branch = result.StandardOutput.Trim();
-
         return result.ExitCode != 0 || branch.Length == 0 ? null : branch;
     }
 
-    private bool HasChanges()
-    {
-        return Git("status", "--porcelain").StandardOutput.Trim().Length > 0;
-    }
+    private bool HasChanges() => Git("status", "--porcelain").StandardOutput.Trim().Length > 0;
 
-    private bool HasUpstream()
-    {
-        return Git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").ExitCode == 0;
-    }
+    private bool HasUpstream() => Git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").ExitCode == 0;
 
-    private TerminalProcessResult Git(params string[] arguments)
-    {
-        return git.Run(context.CurrentDirectory, arguments);
-    }
+    private TerminalProcessResult Git(params string[] arguments) => git.Run(workingDirectory, arguments);
 
     private static string Failure(string step, TerminalProcessResult result)
     {
         string detail = result.StandardError.Trim().Length > 0 ? result.StandardError.Trim() : result.StandardOutput.Trim();
-
-        return detail.Length == 0
-            ? $"{step} failed (git exit code {result.ExitCode})."
-            : $"{step} failed: {detail}";
+        return detail.Length == 0 ? $"{step} failed (git exit code {result.ExitCode})." : $"{step} failed: {detail}";
     }
 
-    private static string Join(string? first, string second)
-    {
-        return first is null ? second : $"{first} {second}";
-    }
+    private static string Join(string? first, string second) => first is null ? second : $"{first} {second}";
 
-    private static List<string> Lines(string output)
-    {
-        return output
-            .ReplaceLineEndings("\n")
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToList();
-    }
+    private static List<string> Lines(string output) =>
+        output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
     private sealed record CommitResult(bool Committed, string Notice);
 }

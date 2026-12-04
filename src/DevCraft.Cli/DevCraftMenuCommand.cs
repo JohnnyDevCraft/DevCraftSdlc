@@ -14,17 +14,12 @@ public static class DevCraftMenuCommand
     private const string InferProjectDetails = "Infer Project Details";
     private const string Logging = "Logging";
     private const string SituationalConversation = "Situational Conversation";
-    private const string Features = "Features";
     private const string Skills = "Skills";
     private const string ConfigureDevCraft = "Configure DevCraft";
     private const string Back = "Back";
     private const string Exit = "Exit";
-    private const string ListFeatures = "List features";
-    private const string NewFeature = "Create new feature";
-    private const string NewFeatureNameKey = "FeatureName";
     private const string EditSoul = "Edit Soul";
     private const string ImportSettings = "Import Settings";
-    private const string ChangeFeatureStorage = "Change Repository-Level Feature Storage";
     private const string CreateSkill = "Create Skill";
     private const string CreateStandards = "Create Standards";
     private const string CreateArchitecture = "Create Architecture";
@@ -61,7 +56,7 @@ public static class DevCraftMenuCommand
         StartupContext context,
         IConsoleInteraction console,
         IDevCraftAiSessionLauncher launcher,
-        IFeatureAiSessionLauncher featureLauncher,
+        IFeatureAiSessionLauncher featureLauncher, // unused since Beta 12 Package 2 (Features moved to the Board); goes with this legacy menu
         ISituationSummaryGenerator? summaryGenerator = null,
         IRepositoryDocumentAgent? documentAgent = null,
         IGitRunner? gitRunner = null)
@@ -102,7 +97,7 @@ public static class DevCraftMenuCommand
                 title,
                 profileHome
                     ? [Logging, SituationalConversation, Skills, ConfigureDevCraft, Exit]
-                    : [ProjectManagement, Logging, SituationalConversation, Features, Skills, ConfigureDevCraft, Exit]);
+                    : [ProjectManagement, Logging, SituationalConversation, Skills, ConfigureDevCraft, Exit]);
 
             switch (selected)
             {
@@ -116,9 +111,6 @@ public static class DevCraftMenuCommand
                     break;
                 case SituationalConversation:
                     notice = RunSituationalConversation(context, console, launcher, projectConfiguration);
-                    break;
-                case Features:
-                    notice = LaunchClient(() => RunFeatureMenu(context, console, featureLauncher, gitRunner, documentAgent));
                     break;
                 case Skills:
                     notice = RunSkillsMenu(context, console, launcher, projectConfiguration);
@@ -295,12 +287,7 @@ public static class DevCraftMenuCommand
         IGitRunner gitRunner,
         bool profileHome)
     {
-        List<string> choices = [EditSoul, ImportSettings, ChangeFeatureStorage, ConfigureSituationalAwareness, ConfigureSupportedClients, GitToolingConfigurationCommand.ConfigureGitTooling, AddDevCraftToDesktopAgent, CreateSkill, CreateStandards, CreateArchitecture, CreateProjectType, Back];
-
-        if (profileHome)
-        {
-            choices.Remove(ChangeFeatureStorage);
-        }
+        List<string> choices = [EditSoul, ImportSettings, ConfigureSituationalAwareness, ConfigureSupportedClients, GitToolingConfigurationCommand.ConfigureGitTooling, AddDevCraftToDesktopAgent, CreateSkill, CreateStandards, CreateArchitecture, CreateProjectType, Back];
 
         console.ShowMenuShell();
         string selected = console.Select("Configure DevCraft", choices);
@@ -314,9 +301,6 @@ public static class DevCraftMenuCommand
                 break;
             case ImportSettings:
                 RunImportSettings(context, console, launcher, projectConfiguration);
-                break;
-            case ChangeFeatureStorage:
-                FeatureStorageSelector.Change(context, console, projectConfiguration, gitRunner);
                 break;
             case ConfigureSituationalAwareness:
                 RunConfigureSituationalAwareness(context, console);
@@ -1221,74 +1205,6 @@ public static class DevCraftMenuCommand
             If the user chooses the current repository, use the matching repository library folder for the item type and do not silently add it to the profile catalog.
             If the user chooses the profile DevCraft folder, write it to the matching profile folder and update profile configure.json with the new slug, name, description, and path.
             """);
-    }
-
-    private static string? RunFeatureMenu(
-        StartupContext context,
-        IConsoleInteraction console,
-        IFeatureAiSessionLauncher featureLauncher,
-        IGitRunner gitRunner,
-        IRepositoryDocumentAgent documentAgent)
-    {
-        console.ShowMenuShell();
-        string selected = console.Select("Feature options", [ListFeatures, NewFeature, Back]);
-
-        if (selected == Back)
-        {
-            return null;
-        }
-
-        if (selected == ListFeatures)
-        {
-            ProjectDevCraftConfiguration? projectConfiguration = ProjectDevCraftConfigurationReader.Read(context.CurrentDirectory);
-
-            if (projectConfiguration is null)
-            {
-                return null;
-            }
-
-            FeatureStorageSelector.EnsureSelected(context, console, projectConfiguration);
-            FeatureCommand.Run(
-                context,
-                ["list"],
-                console,
-                featureLauncher,
-                selectHandoff: () => SelectHandoff(context, console),
-                gitRunner: gitRunner,
-                commitAgent: documentAgent);
-            return null;
-        }
-
-        FieldEditResult form = WorkItemForm.Edit(
-            console,
-            "New Feature",
-            [new FieldEditField(NewFeatureNameKey, "Feature name", Required: true), .. WorkItemForm.Fields(null, null, null)]);
-        string featureName = WorkItemForm.Value(form, NewFeatureNameKey) ?? string.Empty;
-
-        if (!form.Saved || featureName.Length == 0)
-        {
-            return "Feature was not created.";
-        }
-
-        ProjectDevCraftConfiguration? configuration = ProjectDevCraftConfigurationReader.Read(context.CurrentDirectory);
-
-        if (configuration is null)
-        {
-            return null;
-        }
-
-        FeatureStorageSelector.EnsureSelected(context, console, configuration);
-        FeatureCommand.Run(
-            context,
-            ["new", featureName],
-            console,
-            featureLauncher,
-            SelectHandoff(context, console),
-            gitRunner: gitRunner,
-            workItemId: WorkItemForm.Value(form, WorkItemForm.WorkItemIdKey),
-            workItemUrl: WorkItemForm.Value(form, WorkItemForm.WorkItemUrlKey),
-            workItemTitle: WorkItemForm.Value(form, WorkItemForm.WorkItemTitleKey));
-        return null;
     }
 
     private static string? RunSkillsMenu(

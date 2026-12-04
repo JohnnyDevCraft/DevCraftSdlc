@@ -1,3 +1,5 @@
+using DevCraft.Cli.Board;
+using DevCraft.Cli.Commands;
 using DevCraft.Cli.Menus;
 using DevCraft.Cli.Scope;
 using DevCraft.Core.Api;
@@ -18,14 +20,14 @@ public sealed class ProcessCliHost : ICliHost
 
     public int RunList(string? category)
     {
-        ListCommand.Run(Context(), category);
-        return 0;
+        using DevCraftApiConnection connection = DevCraftApiConnection.FromAppConfig();
+        return LibraryListCommand.Run(category, new DevCraftApiClient(connection), Console.Out, Console.Error);
     }
 
     public int RunFeature(IReadOnlyList<string> args)
     {
-        FeatureCommand.Run(Context(), args.ToList(), new SpectreConsoleInteraction(), new FeatureAiSessionLauncher());
-        return 0;
+        using DevCraftApiConnection connection = DevCraftApiConnection.FromAppConfig();
+        return FeatureCliCommand.Run(args, new DevCraftApiClient(connection), Console.Out, Console.Error);
     }
 
     public int RunMerge(IReadOnlyList<string> args)
