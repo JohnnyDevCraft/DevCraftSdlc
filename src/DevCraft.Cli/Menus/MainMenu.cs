@@ -35,7 +35,15 @@ public sealed class MainMenu(CliSession session, IReadOnlyDictionary<string, ICl
                 return;
             }
 
-            RunEntry(choice);
+            try
+            {
+                RunEntry(choice);
+            }
+            catch (Exception exception) when (exception is not CliExitException)
+            {
+                // Last resort (review B2): an unexpected error ends the section, not the CLI session.
+                session.Console.WriteStatus($"{choice} stopped because of an unexpected error: {exception.Message}");
+            }
         }
     }
 

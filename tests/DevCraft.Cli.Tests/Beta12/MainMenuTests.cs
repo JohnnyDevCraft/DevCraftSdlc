@@ -36,6 +36,35 @@ public sealed class MainMenuTests
 
         Assert.Contains(console.StatusMessages, m => m.Contains("Available later in this release", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void UnexpectedSectionErrorIsReportedAndTheMenuStaysOpen()
+    {
+        var console = new FakeConsoleInteraction([], ["Board", "Exit"]);
+        var session = CliSessions.Create(new FakeApi(), console);
+        var menu = new MainMenu(session, new Dictionary<string, ICliSection>
+        {
+            ["Board"] = new ThrowingSection(new IOException("Disk unplugged.")),
+        });
+
+        menu.Run();
+
+        Assert.Equal(2, console.SelectTitles.Count(t => t == "DevCraft"));
+        Assert.Contains(console.StatusMessages, m => m.Contains("Disk unplugged.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ExitFromASectionStillEndsTheMenu()
+    {
+        var console = new FakeConsoleInteraction([], ["Board"]);
+        var session = CliSessions.Create(new FakeApi(), console);
+        var menu = new MainMenu(session, new Dictionary<string, ICliSection>
+        {
+            ["Board"] = new ThrowingSection(new CliExitException()),
+        });
+
+        Assert.Throws<CliExitException>(menu.Run);
+    }
 }
 
 /// <summary>Builds a CLI session over the fake API for tests.</summary>
