@@ -1,8 +1,12 @@
 # CLI and UI Parity Inventory (2.0.0-beta.12)
 
 Every UI route, control and API call, its CLI equivalent and the test that covers it (R9.1), and the disposition of
-every existing CLI command and menu action (R9.2). Seeded from Research Topic 2; each package fills in its own
-section.
+every existing CLI command and menu action (R9.2). Seeded from Research Topic 2 and completed in Package 9.
+
+`ParityInventoryTests.EveryUiApiCallHasCliEquivalentAndTest` parses the UI's `core/api.service.ts` and this file: every
+endpoint the UI client calls must have a row with status Parity, CLI differs, Visual only or Unused by the UI, and every
+test named here must exist in the Cli, Core or Service test assemblies. `DispositionTests.EveryLegacyCommandRecorded`
+checks the disposition table at the end.
 
 Status values:
 
@@ -10,6 +14,10 @@ Status values:
 - **CLI adds**: the CLI does more than the UI (the card asked for it and the API already supports it).
 - **CLI differs**: same data and rules, different interaction.
 - **Visual only**: a presentation difference with no CLI equivalent needed.
+- **Unused by the UI**: the UI's API client has the method, but no screen calls it. The row names the test that covers
+  the endpoint.
+
+"CLI differs" counts as parity: the same data and rules reach the service, through a different interaction.
 
 ## Foundation
 
@@ -21,6 +29,11 @@ Status values:
 | App navigation (routes) | - | Main menu: Board, Work Items, Projects, Repository Groups, Agents, Library, Situational Awareness, DevCraft Settings, Exit | `MainMenuTests.OrderMatchesSpec` | Parity |
 | - | `GET /api/repo-groups`, `GET /api/repos`, `GET /api/projects` | Launch scope from the repository root; header shows `Scope: <Project>` or `Scope: Global` | `ScopeResolverTests`, `LaunchScopeServiceTests`, `CliLogoScopeTests` | CLI adds |
 | AI Assist buttons (Feature, Work Item, Project, Repo, Situation, Person, Log entry, Summary) | `POST /api/assist/launch` | `AssistAction` from each screen: question, then agent system name, model and level values | `AssistActionTests.AssistSendsNamesAndValues` | Parity |
+| `tick()` client method (no screen calls it) | `POST /api/loop/tick` | None needed: the service runs the loop on its own timer | `RepoResetGateApiTests.Reset_WhileRunning_TickWaitsAndCannotAllocate` | Unused by the UI |
+| Markdown preview of documents, comments and summaries | - | Text is printed as stored; documents are edited in `EditText` | `FeatureDetailScreenTests.ShowsAllSections` | Visual only |
+| Badge and status colors | - | The badge and status words are printed; colors come from the console theme | `BoardScreenTests.ShowsBadges` | Visual only |
+| Toasts and inline notices after an action | - | The service's message is printed as a status line, and the screen refreshes | `BoardScreenTests.ActionRefreshesTheBoard` | Visual only |
+| Native folder chooser (desktop app only) | - | Folders are typed into a pre-filled `EditFields` form | `LibraryImportCliTests.FolderPromptDefaultsToProfile` | Visual only |
 
 ## Board
 
@@ -30,7 +43,8 @@ Status values:
 | Feature card (name, status, project, work item) | `GET /api/board` | One `NavigateList` row per card: name, status, project, work item | `BoardScreenTests.ShowsBadges`, `FeatureCommandTests.ListReadsApi` | Parity |
 | Card badges (Running, Run requested, Waiting for operator, Waiting for a working copy, No agent, Waiting for a slot) | `GET /api/board` | The same six badges and words on the row | `BoardScreenTests.ShowsBadges` | Parity |
 | Show closed toggle | `GET /api/board?includeClosed=true` | `t` shows or hides Complete and Canceled | `BoardScreenTests.ClosedToggleRefetchesWithIncludeClosed` | Parity |
-| Project and work item filters | (client-side) | `/` filters by project or work item, inside the launch scope | `BoardScreenTests.ProjectFilterStaysInsideScope`, `BoardScreenTests.WorkItemFilter` | Parity |
+| - (the UI has no Board filters) | (client-side over `GET /api/board`) | `/` filters by project or work item, inside the launch scope | `BoardScreenTests.ProjectFilterStaysInsideScope`, `BoardScreenTests.WorkItemFilter` | CLI adds |
+| `features()` client method with `workItemId` and `projectId` (no screen calls it) | `GET /api/features` | The Board filters client-side instead (row above) | `FeatureListApiTests.FiltersByWorkItemAndProject` | Unused by the UI |
 | Loop errors banner | `GET /api/board` (`report.errors`) | "Loop errors" section above the cards | `BoardScreenTests.ShowsLoopErrors` | Parity |
 | Live board refresh | `GET /api/events` | `r`, on entry and after every action (AN-24) | `FeatureActionsIntegrationTests.CardRefreshesAfterAction`, `BoardScreenTests.ActionRefreshesTheBoard` | CLI differs |
 | Card click opens details | `GET /api/features/{id}` | Space or Enter opens the card menu; its first entry is Open details (AN-04) | `BoardScreenTests.SpaceOpensActions`, `BoardScreenTests.CardMenuFirstEntryOpensDetails` | CLI differs |
@@ -109,7 +123,7 @@ Status values:
 | Repo Groups list | `GET /api/repo-groups` | Repository Groups > Repo Groups (navigable list) | `RepoGroupsScreenTests.CrudSendsAllFields` | Parity |
 | New, edit, Delete group (name, path, sort order, For PRs) | `POST /api/repo-groups`, `PUT /api/repo-groups/{id}`, `DELETE /api/repo-groups/{id}` | `n`, Edit and Delete; pre-filled form with all four fields | `RepoGroupsScreenTests.CrudSendsAllFields` | Parity |
 | First scan shown after create | `POST /api/repo-groups` (`{ group, scan }`) | The scan report is printed after create | `RepoGroupsScreenTests.CreateShowsFirstScan` | Parity |
-| Rescan Repos | `POST /api/repo-groups/{id}/rescan` | Rescan Repos: the full report, including `linkedRepos` and any extra list such as `dirtyCopies` | `RepoGroupsScreenTests.RescanShowsFullReport` | CLI adds |
+| Rescan Repos | `POST /api/repo-groups/{id}/rescan` | Rescan Repos: the full report; the CLI also prints `linkedRepos` and any extra list such as `dirtyCopies`, which the UI receives but does not show | `RepoGroupsScreenTests.RescanShowsFullReport` | Parity |
 | Repositories (add, edit, remove) | `GET/POST/PUT/DELETE /api/repos` | Repository Groups > Repositories: folder name, project, optional group; Remove Working Copy deletes the record, never the folder | `ReposScreenTests.AddEditRemove`, `ReposScreenTests.RemoveWorkingCopyMapsToRepoDelete` | Parity |
 | Group detail (copies, holders, branch, base, ahead/behind, badges, cleanup errors) | `GET /api/repo-groups/{id}/details` | Details on a group; opening a copy prints its holders and cleanup state | `RepoResetIntegrationTests.DetailShowsHoldersAndCleanupErrors` | Parity |
 | Reset Repository (preview, confirm) | `GET /api/repos/{id}/reset-preview`, `POST /api/repos/{id}/reset` | Reset Repository: preview, confirm, `confirmed` plus the Writes holders' `expectedFeatureIds`; a holders-changed warning previews and asks again | `RepoResetIntegrationTests.PreviewConfirmSendsExpectedIds`, `.ChangedHoldersAsksAgain` | Parity |
@@ -126,8 +140,8 @@ Status values:
 | Agents tab: delete step agent, in-use refusal | `DELETE /api/agents/{id}` | Agents > Agents > Delete (confirm, refusal shown in the service's words) | `AgentsScreenTests.DeleteInUseShowsRefusal` | Parity |
 | Review agents tab: list, create, edit, delete (active instead of status and gated) | `GET/POST/PUT/DELETE /api/review-agents` (sends `status:null, gated:false`) | Agents > Review Agents | `AgentsScreenTests.ReviewAgentSendsNullStatusFalseGated` | Parity |
 | Agent systems: list, Rescan | `GET /api/agent-systems`, `POST /api/agent-systems/scan` | Agents > Agent Systems > Rescan | `AgentSystemsScreenTests.RescanShowsSystems` | Parity |
-| Agent systems: edit executable, arguments, interactive arguments, model and level flags | `PUT /api/agent-systems/{id}` | Agents > Agent Systems > View > Configure | `AgentSystemsScreenTests.ConfigurePutsActiveAndArgs`, `AgentSystemsConfigureIntegrationTests.CliPutEqualsApiGet` | Parity |
-| - | `PUT /api/agent-systems/{id}` with `active` | Agents > Agent Systems > Configure asks Active (the UI has no Active control) | `AgentSystemsScreenTests.ConfigurePutsActiveAndArgs` | CLI adds |
+| - (the UI cannot edit a system) | `PUT /api/agent-systems/{id}` | Agents > Agent Systems > View > Configure: executable, arguments, interactive arguments, model and level flags, and Active | `AgentSystemsScreenTests.ConfigurePutsActiveAndArgs`, `AgentSystemsConfigureIntegrationTests.CliPutEqualsApiGet` | CLI adds |
+| `saveAgentSystem()` client method (no screen calls it) | `PUT /api/agent-systems/{id}` | Agents > Agent Systems > Configure (row above) | `AgentSystemsConfigureIntegrationTests.CliPutEqualsApiGet` | Unused by the UI |
 | Agent systems: add model, add thinking level | `POST /api/agent-systems/{id}/models`, `POST /api/agent-systems/{id}/levels` | Agents > Agent Systems > View > Add model / Add thinking level | `AgentSystemsScreenTests.AddModelAndLevel` | Parity |
 | Agent choice for Assist and conversations | `GET /api/agent-systems`, `GET /api/settings` | `AgentSelectionPrompt` (active systems, models, levels; last Assist agent, then built-in agent first) | `AgentSelectionPromptTests`, `HandoffUsesConfiguredSystemsTests.NoSupportedClientReadAtRuntime` | Parity |
 
@@ -152,6 +166,18 @@ Status values:
 
 | UI route or control | API call | CLI equivalent | Test | Status |
 |---|---|---|---|---|
+| Situational Awareness nav entry (People, Log entries, Summaries tabs) | - | Main menu > Situational Awareness: Manage People, Manage Log Entries, Manage Summaries, Situational Conversation, Back | `SituationConversationTests.ConversationShownWhenEnabled` | Parity |
+| People: list, create, edit, delete (first and last name, email, phone, job title, team, organization, relation, status) | `GET/POST/PUT/DELETE /api/people` | Manage People: navigable list; `n`, Edit (pre-filled `EditFields`) and Delete | `SituationScreensTests.PeopleCrudAllFields`, `SituationScreensIntegrationTests.CliChangesEqualApiGetResults` | Parity |
+| Log entries: list, create, edit, delete | `GET/POST/PUT/DELETE /api/sa-log` | Manage Log Entries: navigable list; `n` (type defaults to General), Edit and Delete | `SituationScreensTests.EntriesCrudSearchDateFilter`, `SituationScreensTests.EntryDefaultsGeneral`, `SituationClientTests.LogEntryFiltersBecomeQueryParameters` | Parity |
+| - (the UI has no search or date filter) | `GET /api/sa-log?contains=&from=&to=` | `/` on the entries list: text and date range, sent as query parameters | `SituationScreensTests.EntriesCrudSearchDateFilter`, `SituationApiTests.GetLogEntries_ContainsAndDateRangeFilters` | CLI adds |
+| Summarized state on entries and summaries ("Legacy (v1)" for rows a v1 summary covered) | `GET /api/sa-log`, `GET /api/summaries` (`legacySummarized`) | The rows show Yes, Legacy (v1) or blank | `SituationScreensTests.EntryShowsLegacyState`, `SituationScreensTests.SummaryShowsLegacyState` | Parity |
+| Summaries list (140-character preview) | `GET /api/summaries` | Manage Summaries: navigable list with type, coverage and rolled-up state | `SituationScreensTests.SummaryShowsLegacyState`, `SituationApiTests.GetSummaries_ContainsAndRangeFilter` | Parity |
+| - (the UI shows only a preview and cannot edit) | `GET /api/summaries`, `PUT /api/summaries/{id}` | View shows the full contents and coverage; Edit Contents saves the contents and keeps the stored type | `SituationScreensTests.SummaryViewShowsFullContents`, `SituationScreensTests.SummaryEditPutsContentsAndKeepsType`, `SituationClientTests.SummaryPutSendsContentsAndStoredType` | CLI adds |
+| Summary Sources drill-down | `GET /api/sa-log?summaryId=`, `GET /api/summaries?summaryId=` | Sources on a summary lists the entries or summaries it rolled up | `SituationScreensTests.SummarySourcesDrillDown`, `SituationApiTests.GetLogEntries_SummaryIdFilter_ListsSources` | Parity |
+| Summarize per level, then follow the run | `POST /api/situation/summarize`, `GET /api/runs/{id}` | Manage Summaries > `n`: pick a level of the configured scale, then poll the run until it reports; "nothing to summarize" and "already running" are normal answers | `SummarizeFollowTests.PollsUntilReported`, `SummarizeFollowTests.NothingToSummarize`, `SummarizeFollowTests.AlreadyRunningIsNormalAnswer`, `SummarizeFollowTests.LevelsComeFromTheConfiguredScale`, `SituationClientTests.SummarizeReadsAcceptedAndNothing` | Parity |
+| - | `GET /api/runs` | The summaries list shows the level's latest summarize run status | `SituationScreensTests.SummaryLatestRunStatusForLevel`, `SituationScreensTests.SummaryLatestRunStatusSaysNoRecentRun` | CLI adds |
+| AI Assist (Situation, Person, Log entry, Summary) | `POST /api/assist/launch` | AI Assist on each screen and row | `SituationAssistTests.AssistOnSituationPersonEntrySummarySendsTargetAndNames` | Parity |
+| - | `GET /api/people`, `GET /api/sa-log`, `GET /api/summaries` | Situational Conversation: an interactive agent whose prompt is built from API data (only when situational awareness is enabled; no file or MongoDB instructions) | `SituationConversationTests.ConversationPromptComesFromApiData`, `SituationConversationTests.ConversationHiddenWhenDisabled`, `SituationalGuidanceTests.NoFileOrMongoTextInAnyPrompt` | CLI adds |
 
 ## Settings
 
@@ -163,11 +189,11 @@ Status values:
 | Reload button | `GET /api/settings` | Each group form loads fresh settings when opened | `SettingsSaveTests.OnlyEditedPathChanges` | Parity |
 | Service: Install, Start, Stop, Uninstall, Refresh (state) | service manager (UI through the service) | DevCraft Settings > Service Control, through `ServiceManagerFactory` as `devcraft service` does; Uninstall asks first | `ServiceControlScreenTests.InstallStartStopUninstallStatusDelegate`, `ServiceControlScreenTests.UninstallDeclinedDoesNothing` | Parity |
 | Health indicator details | `GET /api/health` | Service Control > Show status and health: status, version, URL, data folder, settings file | `ServiceControlScreenTests.HealthShown`, `ServiceControlScreenTests.HealthUnreachableIsReportedNotRecovered` | Parity |
-| Service log dialog: date, level, text, sort, direction, paging, detail | `GET /api/service-log/dates`, `GET /api/service-log` | DevCraft Settings > Service Log: date picker, filter form (level exact), `t` reverses order, paging (page size capped at 500), Enter opens the detail | `ServiceLogBrowserTests.DateLevelTextSortPaging`, `ServiceLogBrowserTests.PageSizeCappedAt500`, `ServiceLogBrowserTests.DetailView`, `ApiReferenceHasNoCategoryParam` (Core) | Parity |
+| Service log dialog: date, level, text, sort, direction, paging, detail | `GET /api/service-log/dates`, `GET /api/service-log` | DevCraft Settings > Service Log: date picker, filter form (level exact), `t` reverses order, paging (page size capped at 500), Enter opens the detail | `ServiceLogBrowserTests.DateLevelTextSortPaging`, `ServiceLogBrowserTests.PageSizeCappedAt500`, `ServiceLogBrowserTests.DetailView`, `ServiceLogBrowserTests.ApiReferenceHasNoCategoryParam` (Core) | Parity |
 | Rescan agents | `POST /api/agent-systems/scan` | DevCraft Settings > Rescan Agents: `Found: a, b · Missing: c`, as the UI shows it | `SettingsAdminTests.RescansCallEndpoints` | Parity |
 | Rescan terminals | `GET /api/terminals` (discovers on every call) | DevCraft Settings > Rescan Terminals: installed terminals, platform default and selection | `SettingsAdminTests.RescansCallEndpoints` | Parity |
 | Library > Import library from DevCraft 1.x; Import from URL | Library import endpoints (Phase 6) | DevCraft Settings > Import Existing Library and Import Library from URL, through the `CliScreens.ImportLibraryFolder` and `ImportLibraryUrl` hooks wired by Phase 6 | `SettingsAdminTests.ImportsReachableFromSettings` | Parity |
-| Situational awareness > Import from DevCraft 1.x | Situational import endpoint (Phase 7) | DevCraft Settings > Import Situational Awareness Logs, through the `CliScreens.ImportSituationLogs` hook wired by Phase 7 | `SettingsAdminTests.ImportsReachableFromSettings` | Parity |
+| Situational awareness > Import from DevCraft 1.x (confirm, then the counters including the legacy ones) | `POST /api/situation/import-v1` | DevCraft Settings > Import Situational Awareness Logs (`SituationImportScreen` through `CliScreens.ImportSituationLogs`): the full report, including legacy-marked and backfilled counts | `SettingsAdminTests.ImportsReachableFromSettings`, `SituationImportCliTests.ShowsFullReportUnderSettings`, `V1SituationImportApiTests.ReportHasAllCounters` | Parity |
 | Trello watchers: Connect (API key, authorize page, wait) | `POST /api/trello/connect`, `GET /api/trello/connection` | DevCraft Settings > Trello > Connect: optional 32-character key in an `EditFields` form, prints `authorizeUrl` and opens the default browser (`IBrowserLauncher`), polls every 2 s for up to 10 minutes, Esc cancels | `TrelloScreenTests.ConnectOpensBrowserAndPolls`, `TrelloScreenTests.PollTimesOutAfterTenMinutes`, `TrelloScreenTests.CancelStops`, `TrelloScreenTests.ReconnectWaitsForTheNewAccount` | Parity |
 | Trello watchers: table, Remove | `GET /api/watchers/trello`, `DELETE /api/watchers/trello/{id}` | Trello > Watchers: navigable list with run status and the failed-card label note; open a row to remove it after the UI's confirmation | `TrelloScreenTests.RemoveConfirms`, `TrelloScreenTests.RemoveDeclinedKeepsWatcher` | Parity |
 | Trello watchers: Add a watcher wizard | `GET /api/trello/boards`, `GET /api/trello/boards/{id}/lists`, `POST /api/watchers/trello` | Trello > Add watcher: board, intake list, imported list (never the intake list), interval and Auto Ready form; Auto Ready shows the UI's warning verbatim and asks first | `TrelloScreenTests.AddWatcherShowsAutoReadyWarning`, `TrelloScreenTests.AutoReadyDeclinedAddsNothing`, `TrelloScreenTests.IntervalOutOfRangeReopensForm` | Parity |

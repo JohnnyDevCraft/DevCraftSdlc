@@ -27,6 +27,8 @@
     <ProjectReference Include="..\..\src\DevCraft.Cli\DevCraft.Cli.csproj" />
     <!-- The real service in memory for CLI integration tests (ServiceFactory and its fakes, Beta 12 TASK-018). -->
     <ProjectReference Include="..\DevCraft.Service.Tests\DevCraft.Service.Tests.csproj" />
+    <!-- Build order only: ParityInventoryTests reads test names from this assembly's metadata (Beta 12 TEST-067). -->
+    <ProjectReference Include="..\DevCraft.Core.Tests\DevCraft.Core.Tests.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>
