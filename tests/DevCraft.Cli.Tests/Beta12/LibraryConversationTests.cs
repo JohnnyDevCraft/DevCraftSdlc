@@ -71,6 +71,36 @@ public sealed class CreateLibraryItemTests(ServiceFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public void OutputFolderIsPrivateAndDeleted()
+    {
+        using var harness = new CliIntegrationHarness(factory);
+        LibraryIntegration.SeedAgentSystem(factory);
+        var runner = new FakeInteractiveProcessRunner();
+        string? output = null;
+        UnixFileMode? mode = null;
+        runner.OnRun = _ =>
+        {
+            output = LibraryIntegration.OutputFile(runner.Runs[^1].PromptText!);
+            if (!OperatingSystem.IsWindows())
+            {
+                mode = File.GetUnixFileMode(Path.GetDirectoryName(output)!);
+            }
+        };
+        var console = new FakeConsoleInteraction([], ["Create Skill", .. LibraryIntegration.AgentAnswers, "Back"]);
+        console.EnqueueFieldEdit(new Dictionary<string, string> { ["name"] = "Private " + Guid.NewGuid().ToString("N")[..6] });
+
+        new LibraryMenu(runner, new FakeShellRunner((_, _) => new ShellResult(0, "", ""))).Run(harness.Session(console));
+
+        Assert.NotNull(output);
+        Assert.StartsWith("devcraft-", Path.GetFileName(Path.GetDirectoryName(output)), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(output)));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, mode);
+        }
+    }
+
+    [Fact]
     public void NoDocumentSavesNothing()
     {
         using var harness = new CliIntegrationHarness(factory);

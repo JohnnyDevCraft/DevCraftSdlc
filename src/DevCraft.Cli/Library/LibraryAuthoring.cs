@@ -18,8 +18,6 @@ public sealed class LibraryAuthoring(CliSession session, LibraryConversation con
         ("Create Project Type", LibraryKind.Templates, "Create Project Type"),
     ];
 
-    public static string WorkFolder => Path.Combine(Path.GetTempPath(), "devcraft-cli-authoring");
-
     public void Run(LibraryKind kind, string skillName)
     {
         string singular = LibraryKindText.Singular(kind);
@@ -31,7 +29,8 @@ public sealed class LibraryAuthoring(CliSession session, LibraryConversation con
             return;
         }
 
-        string folder = Directory.CreateDirectory(Path.Combine(WorkFolder, Guid.NewGuid().ToString("N"))).FullName;
+        // A private per-run folder (mode 0700 on Unix): nobody else can swap result.md before it is saved.
+        string folder = Directory.CreateTempSubdirectory("devcraft-").FullName;
         string output = Path.Combine(folder, "result.md");
         try
         {
