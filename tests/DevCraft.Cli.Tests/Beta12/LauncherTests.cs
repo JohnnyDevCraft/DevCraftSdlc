@@ -39,17 +39,71 @@ public sealed class InteractiveAgentLauncherTests
     }
 
     [Fact]
-    public void PromptFileDeletedAfterRun()
+    public void PromptFileAndFolderDeletedAfterRun()
     {
-        string? promptFile = null;
         var runner = new FakeInteractiveProcessRunner();
-        runner.OnRun = _ => promptFile = Directory.GetFiles(InteractiveAgentLauncher.PromptFolder).Single(f => File.ReadAllText(f) == "delete me");
 
         new InteractiveAgentLauncher(runner, new FakeShellRunner((_, _) => new ShellResult(0, "", "")), new FakeConsoleInteraction([]))
             .Launch(new AgentChoice(TestData.System("Claude Code"), null, null), "delete me", Path.GetTempPath());
 
-        Assert.NotNull(promptFile);
+        var promptFile = Assert.Single(runner.PromptFiles);
+        Assert.Equal("delete me", Assert.Single(runner.Runs).PromptText);
         Assert.False(File.Exists(promptFile));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(promptFile)));
+    }
+
+    [Fact]
+    public void EachRunUsesItsOwnPrivateFolder()
+    {
+        var runner = new FakeInteractiveProcessRunner();
+        UnixFileMode? mode = null;
+        runner.OnRun = _ =>
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                mode = File.GetUnixFileMode(Path.GetDirectoryName(runner.PromptFiles[^1])!);
+            }
+        };
+        var launcher = new InteractiveAgentLauncher(runner, new FakeShellRunner((_, _) => new ShellResult(0, "", "")), new FakeConsoleInteraction([]));
+
+        launcher.Launch(new AgentChoice(TestData.System("Claude Code"), null, null), "one", Path.GetTempPath());
+        launcher.Launch(new AgentChoice(TestData.System("Claude Code"), null, null), "two", Path.GetTempPath());
+
+        Assert.NotEqual(Path.GetDirectoryName(runner.PromptFiles[0]), Path.GetDirectoryName(runner.PromptFiles[1]));
+        Assert.StartsWith("devcraft-", Path.GetFileName(Path.GetDirectoryName(runner.PromptFiles[0])), StringComparison.Ordinal);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, mode);
+        }
+    }
+
+    [Fact]
+    public void MissingInteractiveArgumentsReportedWithoutLaunch()
+    {
+        var runner = new FakeInteractiveProcessRunner();
+        var console = new FakeConsoleInteraction([]);
+        var system = TestData.System("Claude Code");
+        system.InteractiveArguments = "";
+
+        int exitCode = new InteractiveAgentLauncher(runner, new FakeShellRunner((_, _) => new ShellResult(0, "", "")), console)
+            .Launch(new AgentChoice(system, null, null), "p", Path.GetTempPath());
+
+        Assert.Equal(InteractiveAgentLauncher.NotStarted, exitCode);
+        Assert.Empty(runner.Runs);
+        Assert.Contains(console.StatusMessages, m => m.Contains("has no interactive arguments", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void MissingShellReportedWithoutThrowing()
+    {
+        var runner = new FakeInteractiveProcessRunner { Throws = new System.ComponentModel.Win32Exception(2, "No such file or directory") };
+        var console = new FakeConsoleInteraction([]);
+
+        int exitCode = new InteractiveAgentLauncher(runner, new FakeShellRunner((_, _) => new ShellResult(0, "", "")), console)
+            .Launch(new AgentChoice(TestData.System("Claude Code"), null, null), "p", Path.GetTempPath());
+
+        Assert.Equal(InteractiveAgentLauncher.NotStarted, exitCode);
+        Assert.Contains(console.StatusMessages, m => m.Contains("Could not start", StringComparison.Ordinal) && m.Contains("No such file or directory", StringComparison.Ordinal));
     }
 }
 

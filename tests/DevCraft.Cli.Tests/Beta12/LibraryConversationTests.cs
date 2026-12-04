@@ -24,8 +24,6 @@ public sealed class RunSkillTests(ServiceFactory factory) : IClassFixture<Servic
         // Edited through the API, as the UI would, after the CLI could have cached the list.
         (await api.PutAsJsonAsync($"/api/library/skills/{id}", new { name, content = "# Edited in the UI" })).EnsureSuccessStatusCode();
         var runner = new FakeInteractiveProcessRunner();
-        string? promptFile = null;
-        runner.OnRun = _ => promptFile = Directory.GetFiles(InteractiveAgentLauncher.PromptFolder).Single(f => File.ReadAllText(f).Contains(name, StringComparison.Ordinal));
         var console = new FakeConsoleInteraction([], LibraryIntegration.AgentAnswers);
         var session = harness.Session(console);
 
@@ -35,8 +33,7 @@ public sealed class RunSkillTests(ServiceFactory factory) : IClassFixture<Servic
         Assert.Contains("# Edited in the UI", run.PromptText);
         Assert.DoesNotContain("# First text", run.PromptText);
         Assert.Equal(harness.LaunchDirectory, run.WorkingDirectory);
-        Assert.NotNull(promptFile);
-        Assert.False(File.Exists(promptFile));
+        Assert.False(File.Exists(Assert.Single(runner.PromptFiles)));
     }
 }
 
