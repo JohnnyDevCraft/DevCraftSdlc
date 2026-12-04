@@ -4,9 +4,11 @@
 
 Import reusable DevCraft documentation from a local documentation repository into the profile-level DevCraft folder, then update the profile catalog in `configure.json`.
 
+In DevCraft 2.x the live library is in the DevCraft service database. Library > Import Existing Library imports a profile-shaped folder (with `configure.json`) and Library > Import from URL imports a GitHub library repository, both through the service. Use this skill only to prepare a profile-shaped folder by hand; then import it under Library > Import Existing Library.
+
 ## Triggers
 
-- The operator chooses Configure DevCraft > Import Settings.
+- The operator wants a local documentation folder shaped like a DevCraft profile library before importing it into the Library.
 - The operator provides a local folder containing reusable DevCraft documentation.
 - DevCraft needs to merge standards, architectures, project types, or skills from another repository into the local profile.
 
@@ -63,5 +65,5 @@ If the imported item is genuinely new and its generated slug conflicts with an u
 - Every imported item has a stable slug, readable name, description, and profile-relative path.
 - Existing profile files at matching target paths are replaced by the imported versions.
 - Existing catalog entries for matching paths or slugs are refreshed rather than duplicated.
-- If a documentation repository provides a DevCraft catalog JSON file, `devcraft merge <file>` can be used to merge `Skills`, `Standards`, `Architectures`, and `ProjectTypes` into the profile catalog by slug.
+- The operator is told to import the folder under Library > Import Existing Library (2.x `devcraft merge` only prints that location).
 - The operator receives a concise import summary with imported, replaced, skipped, and collision-handled files.

@@ -50,13 +50,14 @@ public static class SoulEditCommand
             return;
         }
 
-        string defaultAgent = SelectDefaultAgent(context, console, current.DefaultTerminalAgent);
+        // The default agent is a service setting now (DevCraft Settings > Edit Settings, Beta 12 TASK-095); the line in
+        // soul.md is kept as it is and never edited here.
         SoulSetupAnswers updated = new(
             operatorName.Value.Trim(),
             workContext.Text.Trim(),
             assistantName.Value.Trim(),
             responseStyle.Text.Trim(),
-            defaultAgent);
+            current.DefaultTerminalAgent);
 
         if (updated == current)
         {
@@ -66,22 +67,5 @@ public static class SoulEditCommand
 
         SoulAnswersStore.Save(context.SoulFilePath, updated);
         console.WriteStatus("Soul updated.");
-    }
-
-    private static string SelectDefaultAgent(StartupContext context, IConsoleInteraction console, string currentAgent)
-    {
-        string keepChoice = $"Keep current: {(string.IsNullOrWhiteSpace(currentAgent) ? "(none)" : currentAgent)}";
-        IReadOnlyDictionary<string, SupportedTerminalClient> clients = ProfileConfigurationReader
-            .Read(context.ProfileDirectory)
-            .SupportedClients
-            .ToDictionary(client => $"{client.Name} ({client.Slug})", StringComparer.Ordinal);
-
-        string selected = console.Select(
-            "Which terminal AI agent should I use by default?",
-            [keepChoice, .. clients.Keys]);
-
-        return clients.TryGetValue(selected, out SupportedTerminalClient? client)
-            ? client.Slug
-            : currentAgent;
     }
 }

@@ -2,83 +2,64 @@ namespace DevCraft.Cli;
 
 public static class DevCraftCli
 {
-    public static void Run(string[] args)
+    public static void Run(string[] args) => Environment.ExitCode = Run(args, new ProcessCliHost());
+
+    /// <summary>
+    /// Routes the command line. <c>mcp</c> and <c>service</c> are decided first, before anything can write to stdout or
+    /// probe the service (R1.10).
+    /// </summary>
+    public static int Run(IReadOnlyList<string> args, ICliHost host)
     {
-        // `devcraft mcp`: the DevCraft MCP server for desktop AI apps. Nothing else may write to stdout in this mode.
-        if (args.Length > 0 && args[0].Equals("mcp", StringComparison.OrdinalIgnoreCase))
+        string? command = args.Count > 0 ? args[0] : null;
+        bool Is(string name) => string.Equals(command, name, StringComparison.OrdinalIgnoreCase);
+        IReadOnlyList<string> rest = args.Skip(1).ToList();
+
+        if (Is("mcp"))
         {
-            Environment.ExitCode = DevCraft.Core.Mcp.DevCraftMcpServer.RunStdioAsync(args.Skip(1).ToList()).GetAwaiter().GetResult();
-            return;
+            return host.RunMcp(rest);
         }
 
-        if (args.Length > 0 && args[0].Equals("service", StringComparison.OrdinalIgnoreCase))
+        if (Is("service"))
         {
-            Environment.ExitCode = V2Commands.Service(args.Skip(1).ToList(), Console.Out);
-            return;
+            return host.RunService(rest);
         }
 
-        CliHeaderContextCache.Initialize(Environment.CurrentDirectory);
-
-        StartupContext context = StartupContextResolver.Resolve();
-
-        if (args.Length > 0 && args[0].Equals("list", StringComparison.OrdinalIgnoreCase))
+        if (Is("list"))
         {
-            ListCommand.Run(context, args.Length > 1 ? args[1] : null);
-            return;
+            return host.RunList(rest.Count > 0 ? rest[0] : null);
         }
 
-        if (args.Length > 0 && args[0].Equals("feature", StringComparison.OrdinalIgnoreCase))
+        if (Is("feature"))
         {
-            FeatureCommand.Run(
-                context,
-                args.Skip(1).ToList(),
-                new SpectreConsoleInteraction(),
-                new FeatureAiSessionLauncher());
-            return;
+            return host.RunFeature(rest);
         }
 
-        if (args.Length > 0 && args[0].Equals("migrate", StringComparison.OrdinalIgnoreCase))
+        if (Is("migrate"))
         {
-            Environment.ExitCode = V2Commands.Migrate(context.ProfileDirectory, Console.Out);
-            return;
+            return host.RunMigrate();
         }
 
-        if (args.Length > 0 && args[0].Equals("merge", StringComparison.OrdinalIgnoreCase))
+        if (Is("merge"))
         {
-            CatalogMergeCommand.Run(context, args.Skip(1).ToList());
-            return;
+            return host.RunMerge(rest);
         }
 
-        IConsoleInteraction console = new SpectreConsoleInteraction();
-        FeatureAiSessionLauncher sessionLauncher = new();
-        bool forceInstall = args.Length > 0 && args[0].Equals("-force", StringComparison.OrdinalIgnoreCase);
-
-        if (forceInstall && args.Length > 1)
+        if (Is("select-agent"))
         {
-            console.WriteStatus("Unsupported argument combination. Use `devcraft -force` by itself.");
-            return;
+            return host.RunSelectAgent();
         }
 
-        if (args.Length > 0 && args[0].Equals("select-agent", StringComparison.OrdinalIgnoreCase))
+        if (Is("-force"))
         {
-            AgentSelectionCommand.Run(context, console, CommandLocator.Exists);
+            if (rest.Count > 0)
+            {
+                host.WriteError("Unsupported argument combination. Use `devcraft -force` by itself.");
+                return 2;
+            }
+
+            return host.RunRepositoryRepair();
         }
 
-        if (ServiceHint.ForCurrentUser() is { } hint)
-        {
-            console.WriteStatus(hint);
-        }
-
-        StartupFlow startupFlow = new(
-            console,
-            new TerminalAiProjectScanner(),
-            () => TerminalAgentCatalog.Create(CommandLocator.Exists));
-
-        if (!startupFlow.Run(context, forceInstall))
-        {
-            return;
-        }
-
-        DevCraftMenuCommand.Run(context, console, sessionLauncher, sessionLauncher);
+        return host.RunMenu();
     }
 }

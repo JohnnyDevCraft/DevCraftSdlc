@@ -21,6 +21,16 @@ Before meaningful project work:
 - Discovery Stage: `Brainstorming`
 - Control Folder: `.devcraft/`
 
+## Current Architecture (2.x)
+
+DevCraft 2.x is service-centred. The DevCraft service (`src/DevCraft.Service`) owns the database, the Local DevCraft API
+and the automation loop; shared logic and the API client live in `src/DevCraft.Core`. The desktop app
+(`src/DevCraft.UI`) and the `devcraft` CLI (`src/DevCraft.Cli`) are clients of the API.
+The CLI requires the DevCraft service: its main menu (Board, Work Items, Projects, Repository Groups, Agents, Library, Situational Awareness, DevCraft
+Settings) reads and writes only through the API, resolves its scope from the launch folder, and creates no `.devcraft`
+folder or profile data files. `devcraft migrate` is the only command that writes the database directly; stop the service
+before running it. `docs/parity-inventory.md` maps every UI control and API call to its CLI equivalent and test.
+
 ## Hard Gates
 
 - Do not write application code unless an active DevCraft feature is in `Implementation`.

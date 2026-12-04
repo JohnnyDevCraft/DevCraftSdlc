@@ -422,6 +422,8 @@ export interface SALogEntry {
   contents: string;
   contextType: LogContext;
   summaryId: string | null;
+  /** Summarized in DevCraft Version 1 (source unknown); never summarized again. */
+  legacySummarized: boolean;
 }
 
 export interface LogSummary {
@@ -430,6 +432,8 @@ export interface LogSummary {
   contents: string;
   summaryType: SummaryType;
   summaryId: string | null;
+  /** Rolled up in DevCraft Version 1 (source unknown); never summarized again. */
+  legacySummarized: boolean;
   coveredFrom?: string | null;
   coveredTo?: string | null;
 }
@@ -593,10 +597,20 @@ export interface ProjectImportResult {
 
 export interface SituationImportResult {
   profileFolder: string;
+  scale: string;
   peopleAdded: number;
   logEntriesAdded: number;
   summariesAdded: number;
   skipped: number;
+  /** records marked legacySummarized (summarized in Version 1, source unknown) */
+  markedLegacy: number;
+  alreadyRolledUp: number;
+  alreadyRolledUpRecords: string[];
+  derivedIds: number;
+  /** summaries no level of the scale rolls up */
+  orphanSummaries: number;
+  /** top-level (terminal) summaries */
+  topLevelSummaries: number;
   errors: string[];
 }
 

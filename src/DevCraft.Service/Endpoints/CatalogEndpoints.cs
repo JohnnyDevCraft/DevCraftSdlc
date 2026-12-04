@@ -1,3 +1,4 @@
+using DevCraft.Core.Api.Contracts;
 using DevCraft.Core;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Configuration;
@@ -14,25 +15,6 @@ namespace DevCraft.Service.Endpoints;
 /// </summary>
 public static class CatalogEndpoints
 {
-    public sealed record ProjectLinks(List<Guid>? StandardIds, List<Guid>? ArchitectureIds, List<Guid>? GovernanceIds);
-
-    public sealed record AgentRequest(
-        string? Name,
-        Guid SystemId,
-        Guid ModelId,
-        Guid? ThinkingLevelId,
-        string? PersonaPrompt,
-        Guid? ProjectId,
-        FeatureStatus? Status,
-        bool Gated,
-        bool? Active,
-        List<Guid>? SkillIds,
-        List<Guid>? GovernanceIds);
-
-    public sealed record ValueRequest(string? Name, string? Value);
-
-    /// <summary>Reset Repository. <paramref name="ExpectedFeatureIds"/> are the holders the operator saw in the preview.</summary>
-    public sealed record ResetRequest(bool Confirmed, Guid[]? ExpectedFeatureIds = null);
 
     public static void Map(WebApplication app)
     {
@@ -84,22 +66,37 @@ public static class CatalogEndpoints
             return Results.Ok(result);
         });
 
-        // Version 1 situational awareness from file storage (DB-17).
-        app.MapPost("/api/situation/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
+        // Version 1 situational awareness from file storage (DB-17); orphan counts use the configured scale (TASK-073).
+        app.MapPost("/api/situation/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events, ServiceEnvironment environment) =>
         {
             await using var db = await factory.CreateDbContextAsync();
-            var result = new DevCraft.Core.Migration.V1SituationImporter(db).Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder());
+            var result = new DevCraft.Core.Migration.V1SituationImporter(db)
+                .Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder(), environment.Config.Situation.Scale);
             events.Publish("situation");
             return Results.Ok(result);
         });
 
-        app.MapPost("/api/library/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
+        // No body imports the default profile as before; a {folder} body imports a chosen .devcraft folder under its
+        // own source (R6.4, TASK-066). File contents are never logged (AN-28).
+        app.MapPost("/api/library/import-v1", async (LibraryFolderImportRequest? body, IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
         {
+            string? folder = null;
+            if (body is not null)
+            {
+                folder = DevCraft.Core.Library.V1LibraryImporter.ResolveChosenFolder(body.Folder, out var invalid);
+                if (folder is null)
+                {
+                    return ApiResults.Bad(invalid!);
+                }
+            }
+
             await using var db = await factory.CreateDbContextAsync();
-            var result = new DevCraft.Core.Library.V1LibraryImporter(db).Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder());
+            var importer = new DevCraft.Core.Library.V1LibraryImporter(db);
+            var result = folder is null ? importer.Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder()) : importer.ImportChosen(folder);
             events.Publish("library");
             return Results.Ok(new
             {
+                source = result.Source,
                 profileFolder = result.ProfileFolder,
                 added = result.Added,
                 skipped = result.Skipped,
@@ -113,6 +110,7 @@ public static class CatalogEndpoints
                     locallyModified = k.LocallyModified, failed = k.Failed,
                 }),
                 errors = result.Errors,
+                items = result.Items,
             });
         });
         app.MapPost("/api/library/import-repo", async (LibraryRepoImportRequest body, IDbContextFactory<DevCraftDbContext> factory,
@@ -125,8 +123,20 @@ public static class CatalogEndpoints
 
             using var scope = log.Begin("Library", "import-repo", $"Importing the library from {body.Url}");
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
-            var fetched = await fetcher.WithRepoAsync(body.Url!, folder =>
-                new DevCraft.Core.Library.LibraryCatalogImporter(db).Import(folder, DevCraft.Core.Library.GitHubLibraryFetcher.Validate(body.Url, out _)!), cancellationToken);
+            DevCraft.Core.Library.LibraryFetchResult<DevCraft.Core.Library.LibraryImportReport> fetched;
+            try
+            {
+                fetched = await fetcher.WithRepoAsync(body.Url!, folder =>
+                    new DevCraft.Core.Library.LibraryCatalogImporter(db).Import(folder, DevCraft.Core.Library.GitHubLibraryFetcher.Validate(body.Url, out _)!), cancellationToken);
+            }
+            catch (System.Text.Json.JsonException exception)
+            {
+                // A malformed catalog is the repository's fault, not the service's: 400 with the reason (TASK-067).
+                var reason = $"The repository's catalog.json could not be read: {exception.Message}";
+                scope.Complete($"Library import from {body.Url} failed: {reason}", LogLevel.Error);
+                return ApiResults.Bad(reason);
+            }
+
             if (!fetched.Ok)
             {
                 scope.Complete($"Library import from {body.Url} failed: {fetched.Error}", LogLevel.Error);
@@ -198,7 +208,7 @@ public static class CatalogEndpoints
             var preview = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { }).Preview(id);
             return preview is null ? ApiResults.NotFound(nameof(Repo)) : Results.Ok(preview);
         });
-        app.MapPost("/api/repos/{id:guid}/reset", async (Guid id, ResetRequest? body, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        app.MapPost("/api/repos/{id:guid}/reset", async (Guid id, RepoResetRequest? body, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
         {
             var outcome = await coordinator.WithEngineAsync((engine, db) =>
             {
@@ -226,6 +236,22 @@ public static class CatalogEndpoints
                 var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { });
                 var result = reset.Retry(id);
                 engine.LogCleanupChanges(reset.Report);
+                return new RepoCommandOutcome(result, reset.Changed);
+            }, CancellationToken.None);
+            return RepoChanged(id, outcome, coordinator, events);
+        });
+        // Update from remote (Beta 12 R4.6): fast-forward only, inside the gate so the allocator never sees it mid-pull.
+        app.MapPost("/api/repos/{id:guid}/update", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        {
+            var outcome = await coordinator.WithEngineAsync((_, db) =>
+            {
+                if (!db.Repos.Any(r => r.Id == id))
+                {
+                    return null;
+                }
+
+                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { });
+                var result = reset.UpdateFromRemote(id);
                 return new RepoCommandOutcome(result, reset.Changed);
             }, CancellationToken.None);
             return RepoChanged(id, outcome, coordinator, events);
@@ -365,7 +391,6 @@ public static class CatalogEndpoints
                 : Results.Conflict(new { ok = false, error = completion.Error, skipped = completion.Skipped });
         });
     }
-
 
     private static async Task<DevCraft.Core.Git.RepoScanReport> ScanRepoGroupAsync(DevCraftDbContext db, Guid groupId, IServiceProvider services)
     {
@@ -523,7 +548,7 @@ public static class CatalogEndpoints
             return Results.Ok(new { ok = true });
         });
 
-        systems.MapPost("/{id:guid}/models", async (Guid id, ValueRequest body, IDbContextFactory<DevCraftDbContext> factory) =>
+        systems.MapPost("/{id:guid}/models", async (Guid id, AgentSystemValueRequest body, IDbContextFactory<DevCraftDbContext> factory) =>
         {
             if (string.IsNullOrWhiteSpace(body.Value))
             {
@@ -537,7 +562,7 @@ public static class CatalogEndpoints
             return Results.Ok(new { model.Id });
         });
 
-        systems.MapPost("/{id:guid}/levels", async (Guid id, ValueRequest body, IDbContextFactory<DevCraftDbContext> factory) =>
+        systems.MapPost("/{id:guid}/levels", async (Guid id, AgentSystemValueRequest body, IDbContextFactory<DevCraftDbContext> factory) =>
         {
             if (string.IsNullOrWhiteSpace(body.Value))
             {
@@ -719,12 +744,6 @@ public static class BuiltInDefaults
             string.IsNullOrWhiteSpace(config.BuiltInAgents.ThinkingLevel) ? null : config.BuiltInAgents.ThinkingLevel);
     }
 }
-
-public sealed record LibraryRepoImportRequest(string? Url);
-
-public sealed record SummarizeRequest(string? Level);
-
-public sealed record SummaryCallbackRequest(string? Contents);
 
 /// <summary>The <c>contains</c>, <c>from</c> and <c>to</c> filters of the Situation lists (R5.9, CL-018).</summary>
 internal static class SituationFilters

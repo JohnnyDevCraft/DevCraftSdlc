@@ -42,5 +42,5 @@ Help the operator design a reusable DevCraft standard through a focused back-and
 - A standard Markdown file exists under `standards`.
 - The file was created from `templates/standard-template.md`.
 - The file has a clear standard name, purpose, baseline, principles, guidance sections, testing expectations, avoid list, and notes.
-- `configure.json` is updated so the new standard appears with a stable slug, description, and path.
+- When DevCraft runs this skill from Library > Create Standard, the finished document is written only to the file DevCraft names, and DevCraft saves it to the library database. No profile file or catalog is changed in that case.
 

@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace DevCraft.Core.Automation;
 
 /// <summary>Reads working copy state with <c>git</c> (RG-14) and clones missing copies (OQ-34).</summary>
-public sealed class GitInspector : IGitInspector
+public sealed partial class GitInspector : IGitInspector
 {
     public bool Exists(string path) => Directory.Exists(Path.Combine(path, ".git")) || File.Exists(Path.Combine(path, ".git"));
 
@@ -101,7 +101,7 @@ public sealed class GitInspector : IGitInspector
 
         var (pullExit, pullOutput) = Run(path, PullTimeout, NetworkEnvironment(Environment.GetEnvironmentVariable),
             "-c", "pull.rebase=false", "pull", "--ff-only");
-        var (ahead, behind) = AheadBehind(path);
+        var (ahead, behind) = AheadBehind(path) ?? (0, 0);
         if (pullExit != 0)
         {
             if (ahead > 0 && behind > 0)
@@ -121,6 +121,84 @@ public sealed class GitInspector : IGitInspector
         }
 
         return Confirm(path, baseBranch, pullOutput);
+    }
+
+    /// <summary>
+    /// Fast-forwards the current branch from its upstream. Every check that needs no network runs first, so a dirty,
+    /// detached or untracked copy is refused before anything is fetched. Outcomes come from exit codes and plumbing,
+    /// never from git's message text. Only <c>fetch</c> and <c>merge --ff-only</c> run: no checkout, reset, clean,
+    /// stash or force.
+    /// </summary>
+    public GitFastForwardResult FastForward(string path)
+    {
+        if (!Exists(path))
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Missing, null, $"{path} is not a git working copy.");
+        }
+
+        var (statusExit, statusOutput) = Run(path, "status", "--porcelain");
+        if (statusExit != 0)
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Failed, null, statusOutput.Trim());
+        }
+
+        var branch = CurrentBranch(path);
+        if (!string.IsNullOrWhiteSpace(statusOutput))
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Dirty, branch, statusOutput.Trim());
+        }
+
+        if (branch is null)
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Detached, null, $"{path} is on a detached HEAD.");
+        }
+
+        if (Run(path, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").ExitCode != 0)
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.NoUpstream, branch, $"{branch} has no upstream branch.");
+        }
+
+        var remote = Run(path, "config", "--get", $"branch.{branch}.remote").Output.Trim();
+        var merge = Run(path, "config", "--get", $"branch.{branch}.merge").Output.Trim();
+        if (remote.Length > 0 && remote != "." && merge.Length > 0)
+        {
+            // Fetches only the upstream branch; this may move its remote-tracking ref, never a local branch (AN-17).
+            var (fetchExit, fetchOutput) = Run(path, PullTimeout, NetworkEnvironment(Environment.GetEnvironmentVariable), FetchArguments(remote, merge));
+            if (fetchExit != 0)
+            {
+                return new GitFastForwardResult(GitFastForwardOutcome.FetchFailed, branch, StripCredentials(fetchOutput.Trim()));
+            }
+        }
+
+        if (AheadBehind(path) is not var (ahead, behind))
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Failed, branch, $"Could not compare {branch} with its upstream.");
+        }
+
+        if (ahead > 0 && behind > 0)
+        {
+            return new GitFastForwardResult(GitFastForwardOutcome.Diverged, branch,
+                $"{branch} is {ahead} commit(s) ahead of and {behind} behind its upstream.");
+        }
+
+        if (behind == 0)
+        {
+            var note = ahead > 0 ? $" It has {ahead} commit(s) its upstream does not have yet." : "";
+            return new GitFastForwardResult(GitFastForwardOutcome.UpToDate, branch, $"Already up to date.{note}");
+        }
+
+        // The upstream was fetched above (or is a local branch), so the fast-forward is local: no second fetch can
+        // outlast the client or bring in commits the divergence check never saw (S2).
+        var (pullExit, pullOutput) = Run(path, "merge", "--ff-only", "@{u}");
+        pullOutput = StripCredentials(pullOutput.Trim());
+        if (pullExit != 0)
+        {
+            return AheadBehind(path) is var (aheadAfter, behindAfter) && aheadAfter > 0 && behindAfter > 0
+                ? new GitFastForwardResult(GitFastForwardOutcome.Diverged, branch, pullOutput)
+                : new GitFastForwardResult(GitFastForwardOutcome.PullFailed, branch, pullOutput);
+        }
+
+        return new GitFastForwardResult(GitFastForwardOutcome.Updated, branch, pullOutput);
     }
 
     /// <summary>Branch, upstream, ahead/behind and dirty count from one <c>git status --porcelain=v2 --branch</c>, without taking locks.</summary>
@@ -199,13 +277,26 @@ public sealed class GitInspector : IGitInspector
 
     private static readonly Dictionary<string, string> ReadOnlyEnvironment = new(StringComparer.Ordinal) { ["GIT_OPTIONAL_LOCKS"] = "0" };
 
-    private (int Ahead, int Behind) AheadBehind(string path)
+    /// <summary>
+    /// The arguments that fetch only the upstream branch. <c>--end-of-options</c> keeps a remote name read from
+    /// <c>.git/config</c> from being taken as an option (security review finding 2).
+    /// </summary>
+    public static string[] FetchArguments(string remote, string merge) => ["fetch", "--end-of-options", remote, merge];
+
+    /// <summary>Removes <c>user:password@</c> from URLs in git output before it is returned or logged.</summary>
+    public static string StripCredentials(string output) => UrlCredentials().Replace(output, "://***@");
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"://[^/\s@]+@")]
+    private static partial System.Text.RegularExpressions.Regex UrlCredentials();
+
+    /// <summary>Commits ahead of and behind the upstream; null when git cannot compare them.</summary>
+    private (int Ahead, int Behind)? AheadBehind(string path)
     {
         var (exitCode, output) = Run(path, "rev-list", "--left-right", "--count", "HEAD...@{u}");
         var parts = output.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         return exitCode == 0 && parts.Length == 2 && int.TryParse(parts[0], out var ahead) && int.TryParse(parts[1], out var behind)
             ? (ahead, behind)
-            : (0, 0);
+            : null;
     }
 
     private GitSyncResult Confirm(string path, string baseBranch, string output)

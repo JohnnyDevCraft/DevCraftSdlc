@@ -11,80 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DevCraft.Service.Tests;
 
-public class ServiceFactory : WebApplicationFactory<Program>
-{
-    public ServiceFactory()
-    {
-        Root = Path.Combine(Path.GetTempPath(), "devcraft-service-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Root);
-        File.WriteAllText(Path.Combine(Root, "AppConfig.json"), "{ \"DataFolder\": \"" + Path.Combine(Root, "data").Replace("\\", "\\\\") + "\" }");
-        Environment.SetEnvironmentVariable("DEVCRAFT_APPCONFIG", Path.Combine(Root, "AppConfig.json"));
-        Environment.SetEnvironmentVariable("DEVCRAFT_DISABLE_LOOP", "1");
-        Directory.CreateDirectory(Path.Combine(Root, "profile", ".DevCraft", "skills"));
-        File.WriteAllText(Path.Combine(Root, "profile", ".DevCraft", "skills", "Review.md"), "# Review skill");
-        File.WriteAllText(Path.Combine(Root, "profile", ".DevCraft", "configure.json"),
-            "{ \"Skills\": [ { \"Slug\": \"review\", \"Name\": \"Review\", \"Path\": \"skills/Review.md\" } ] }");
-        Environment.SetEnvironmentVariable("DEVCRAFT_PROFILE_HOME", Path.Combine(Root, "profile"));
-    }
-
-    public string Root { get; }
-
-    public TestSecretStore Secrets { get; } = new();
-
-    public TestTrelloApi Trello { get; } = new();
-
-    /// <summary>AI Assistance launches are recorded, never opened in a real terminal.</summary>
-    public RecordingAssistLauncher Assist { get; } = new();
-
-    /// <summary>Never the real keychain or Trello in tests.</summary>
-    protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
-    {
-        builder.ConfigureServices(services =>
-        {
-            services.AddSingleton<DevCraft.Core.Secrets.ISecretStore>(Secrets);
-            services.AddSingleton<DevCraft.Core.Watchers.ITrelloApiFactory>(new TestTrelloApiFactory(Trello));
-            services.AddSingleton<DevCraft.Core.Automation.IAssistLauncher>(Assist);
-            ConfigureTestServices(services);
-        });
-    }
-
-    /// <summary>Lets a derived factory replace one more service, for example the git inspector.</summary>
-    protected virtual void ConfigureTestServices(IServiceCollection services)
-    {
-    }
-
-    public string DataFolder => Path.Combine(Root, "data");
-
-    public string Token => File.ReadAllText(Path.Combine(DataFolder, "api-token")).Trim();
-
-    public HttpClient Authorized()
-    {
-        var client = CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
-        return client;
-    }
-
-    public T WithDb<T>(Func<DevCraftDbContext, T> action)
-    {
-        using var scope = Services.CreateScope();
-        var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<DevCraftDbContext>>();
-        using var db = factory.CreateDbContext();
-        return action(db);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        base.Dispose(disposing);
-        try
-        {
-            Directory.Delete(Root, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
-    }
-}
-
 [Collection("Service")]
 public class ApiTests : IClassFixture<ServiceFactory>
 {
@@ -218,7 +144,7 @@ public class ApiTests : IClassFixture<ServiceFactory>
     {
         var health = await _factory.CreateClient().GetFromJsonAsync<JsonObject>("/api/health");
 
-        Assert.Equal("2.0.0-beta.11", health!["version"]!.GetValue<string>());
+        Assert.Equal("2.0.0-beta.12", health!["version"]!.GetValue<string>());
     }
 
     [Fact]

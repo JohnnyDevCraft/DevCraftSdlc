@@ -1,4 +1,5 @@
 using DevCraft.Cli;
+using DevCraft.Cli.Navigation;
 
 namespace DevCraft.Cli.Tests;
 
@@ -10,6 +11,7 @@ public sealed class FakeConsoleInteraction : IConsoleInteraction
     private readonly Queue<FieldEditResult> fieldEdits = [];
     private readonly Queue<ValueEditResult> valueEdits = [];
     private readonly Queue<IReadOnlyList<string>> multiSelections = [];
+    private readonly Queue<NavigationResult> navigations = [];
 
     public FakeConsoleInteraction(IEnumerable<string> answers, IEnumerable<string>? selections = null)
     {
@@ -48,6 +50,25 @@ public sealed class FakeConsoleInteraction : IConsoleInteraction
     public List<string> Events { get; } = [];
 
     public int MenuShellCount { get; private set; }
+
+    public List<NavigationListOptions> NavigationOptions { get; } = [];
+
+    /// <summary>Called after each Select with its title and the answer, so a test can change state between prompts.</summary>
+    public Action<string, string>? OnSelect { get; set; }
+
+    /// <summary>Scripts the next navigable list answer; when none is queued the list answers Back.</summary>
+    public void EnqueueNavigation(NavigationIntent intent, string? itemId = null)
+    {
+        navigations.Enqueue(new NavigationResult(intent, itemId));
+    }
+
+    public NavigationResult NavigateList(NavigationListOptions options)
+    {
+        NavigationOptions.Add(options);
+        Events.Add($"list:{options.Title}");
+
+        return navigations.Count > 0 ? navigations.Dequeue() : new NavigationResult(NavigationIntent.Back, null);
+    }
 
     public void EnqueueFieldEdit(IReadOnlyDictionary<string, string> values, bool saved = true)
     {
@@ -144,12 +165,10 @@ public sealed class FakeConsoleInteraction : IConsoleInteraction
         Events.Add($"select:{title}");
         SelectChoices.Add(choices);
 
-        if (selections.Count > 0)
-        {
-            return selections.Dequeue();
-        }
+        string answer = selections.Count > 0 ? selections.Dequeue() : choices[0];
+        OnSelect?.Invoke(title, answer);
 
-        return choices[0];
+        return answer;
     }
 
     public IReadOnlyList<string> SelectMany(string title, IReadOnlyList<string> choices)

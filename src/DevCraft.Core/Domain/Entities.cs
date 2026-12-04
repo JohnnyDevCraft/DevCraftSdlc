@@ -245,6 +245,9 @@ public class SALogEntry
     public LogContext ContextType { get; set; } = LogContext.General;
     public Guid? SummaryId { get; set; }
     public LogSummary? Summary { get; set; }
+
+    /// <summary>Summarized in Version 1 with the source unknown (R7.11). Only the v1 import sets it; never summarized again.</summary>
+    public bool LegacySummarized { get; set; }
 }
 
 public class LogSummary
@@ -260,6 +263,9 @@ public class LogSummary
     public DateTime? CoveredFrom { get; set; }
 
     public DateTime? CoveredTo { get; set; }
+
+    /// <summary>Rolled up in Version 1 with the parent unknown (R7.11). Only the v1 import sets it; never rolled up again.</summary>
+    public bool LegacySummarized { get; set; }
 }
 
 public abstract class LibraryItem

@@ -42,5 +42,5 @@ Help the operator design a reusable DevCraft project type through a focused back
 - The file was created from `templates/project-type-template.md`.
 - The file has a clear project type name, description, default standards, default architectures, and setup guidance.
 - The setup guidance is specific enough for DevCraft to scaffold or guide that project type later.
-- `configure.json` is updated so the new project type appears with a stable slug, description, and path.
+- When DevCraft runs this skill from Library > Create Project Type, the finished document is written only to the file DevCraft names, and DevCraft saves it to the library database. No profile file or catalog is changed in that case.
 

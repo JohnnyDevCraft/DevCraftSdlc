@@ -216,6 +216,25 @@ public sealed class ProfileStructureInitializerTests
     }
 
     [Fact]
+    public void EnsureLeavesUnchangedConfigurationUntouched()
+    {
+        // Every menu launch runs Ensure; with nothing new in the profile it must not rewrite configure.json (Beta 12 VAL-005).
+        using TestDirectory root = new();
+        using TestDirectory sourceRoot = new();
+        string profile = Path.Combine(root.Path, ".DevCraft");
+        Directory.CreateDirectory(profile);
+        ProfileStructureInitializer.Ensure(profile, sourceRoot.Path);
+        string configurePath = Path.Combine(profile, "configure.json");
+        DateTime stamp = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(configurePath, stamp);
+
+        ProfileStructureResult result = ProfileStructureInitializer.Ensure(profile, sourceRoot.Path);
+
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(configurePath));
+        Assert.DoesNotContain(configurePath, result.UpdatedFiles);
+    }
+
+    [Fact]
     public void EnsureDoesNotCreateDesktopAgentInstructionsFile()
     {
         using TestDirectory root = new();

@@ -45,6 +45,14 @@ public interface IGitInspector
     /// </summary>
     GitSyncResult ResetToBase(string path, string baseBranch);
 
+    /// <summary>
+    /// Update from remote (Beta 12 R4.6): fetches the current branch's upstream and fast-forwards the current branch with
+    /// <c>pull --ff-only</c>, prompts disabled, under the pull timeout. Refuses before any fetch when the copy is missing,
+    /// dirty, detached or has no upstream, and after the fetch when it has diverged. Never checks out, resets, cleans,
+    /// stashes or forces, and never switches branches.
+    /// </summary>
+    GitFastForwardResult FastForward(string path);
+
     /// <summary>Live branch, upstream, ahead/behind and dirty count, read without taking locks.</summary>
     GitStatusSummary Status(string path);
 

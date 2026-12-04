@@ -153,6 +153,28 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
               </tbody>
             </table>
           </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr><th>Rollup</th><th class="right">Count</th></tr>
+              </thead>
+              <tbody>
+                <tr data-situation-count="markedLegacy"><td>Marked Legacy (v1), never summarized again</td><td class="right">{{ r.markedLegacy }}</td></tr>
+                <tr data-situation-count="alreadyRolledUp"><td>Already rolled up</td><td class="right">{{ r.alreadyRolledUp }}</td></tr>
+                <tr data-situation-count="derivedIds"><td>Derived ids</td><td class="right">{{ r.derivedIds }}</td></tr>
+                <tr data-situation-count="orphanSummaries"><td>Summaries no level of the {{ r.scale }} scale rolls up</td><td class="right">{{ r.orphanSummaries }}</td></tr>
+                <tr data-situation-count="topLevelSummaries"><td>Top-level (terminal) summaries</td><td class="right">{{ r.topLevelSummaries }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          @if (r.alreadyRolledUpRecords.length) {
+            <h3 class="label">Already rolled up</h3>
+            <ul class="plain small" data-situation-rolled-up>
+              @for (x of r.alreadyRolledUpRecords; track $index) {
+                <li>{{ x }}</li>
+              }
+            </ul>
+          }
           @if (r.errors.length) {
             <h3 class="label warn-text">Errors</h3>
             <ul class="plain error-text small">

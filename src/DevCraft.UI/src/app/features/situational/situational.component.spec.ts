@@ -107,6 +107,65 @@ describe('Situational', () => {
     expect(dialogs.info).toHaveBeenCalledWith(expect.stringContaining('Nothing to summarize'));
   });
 
+  it('shows Legacy (v1) for marked entries', async () => {
+    const { fixture, element, api } = await render();
+    api.list.mockImplementation((endpoint: string) =>
+      Promise.resolve(
+        endpoint === '/api/sa-log'
+          ? [
+              { id: 'a', logDate: '2026-01-01T00:00:00Z', contextType: 'General', contents: 'rolled', summaryId: 's1', legacySummarized: false },
+              { id: 'b', logDate: '2026-01-02T00:00:00Z', contextType: 'General', contents: 'legacy', summaryId: null, legacySummarized: true },
+              { id: 'c', logDate: '2026-01-03T00:00:00Z', contextType: 'General', contents: 'open', summaryId: null, legacySummarized: false },
+            ]
+          : [],
+      ),
+    );
+    await openTab(fixture, element, 'Log entries');
+    const rows = Array.from(element.querySelectorAll('tbody tr')).map((r) => r.textContent ?? '');
+    expect(rows.find((r) => r.includes('rolled'))).toContain('Yes');
+    expect(rows.find((r) => r.includes('legacy'))).toContain('Legacy (v1)');
+    const open = rows.find((r) => r.includes('open'))!;
+    expect(open).not.toContain('Yes');
+    expect(open).not.toContain('Legacy (v1)');
+  });
+
+  it('shows Rolled up column for summaries', async () => {
+    const { fixture, element, api } = await render();
+    api.list.mockImplementation((endpoint: string) =>
+      Promise.resolve(
+        endpoint === '/api/summaries'
+          ? [
+              { id: 'a', dateCreated: '2026-01-01T00:00:00Z', summaryType: 'Weekly', contents: 'rolled', summaryId: 's1', legacySummarized: false },
+              { id: 'b', dateCreated: '2026-01-02T00:00:00Z', summaryType: 'Weekly', contents: 'legacy', summaryId: null, legacySummarized: true },
+              { id: 'c', dateCreated: '2026-01-03T00:00:00Z', summaryType: 'Weekly', contents: 'open', summaryId: null, legacySummarized: false },
+            ]
+          : [],
+      ),
+    );
+    await openTab(fixture, element, 'Summaries');
+    const headers = Array.from(element.querySelectorAll('thead th')).map((h) => h.textContent?.trim());
+    expect(headers).toContain('Rolled up');
+    const rows = Array.from(element.querySelectorAll('tbody tr')).map((r) => r.textContent ?? '');
+    expect(rows.find((r) => r.includes('rolled'))).toContain('Yes');
+    expect(rows.find((r) => r.includes('legacy'))).toContain('Legacy (v1)');
+    const open = rows.find((r) => r.includes('open'))!;
+    expect(open).not.toContain('Yes');
+    expect(open).not.toContain('Legacy (v1)');
+  });
+
+  it('nothing-to-summarize text reworded', async () => {
+    const { fixture, element, api, dialogs } = await render();
+    api.summarize.mockResolvedValue({ nothing: true, level: 'Month' });
+    await openTab(fixture, element, 'Summaries');
+    (element.querySelector('[data-summarize="Month"]') as HTMLButtonElement).click();
+    await settle(fixture);
+    const text = dialogs.info.mock.calls[0][0] as string;
+    expect(text).toContain('Nothing to summarize');
+    expect(text).toContain('no unsummarized Weekly summaries');
+    expect(text).toContain('Legacy (v1)');
+    expect(text).toContain('never summarized again');
+  });
+
   it('shows the whole-area AI Assistance button in the header', async () => {
     const { element } = await render();
     expect(element.querySelector('.page-head [data-ai-assist]')).toBeTruthy();

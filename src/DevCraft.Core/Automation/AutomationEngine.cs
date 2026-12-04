@@ -832,12 +832,12 @@ public sealed class AutomationEngine(
         var links = new List<(Guid Id, DateTime Date, string Path)>();
         if (source is null)
         {
-            links.AddRange(db.SALogEntries.Where(e => e.SummaryId == null).OrderBy(e => e.LogDate).AsEnumerable()
+            links.AddRange(db.SALogEntries.Where(e => e.SummaryId == null && !e.LegacySummarized).OrderBy(e => e.LogDate).AsEnumerable()
                 .Select(e => (e.Id, e.LogDate, $"/api/sa-log/{e.Id}")));
         }
         else
         {
-            links.AddRange(db.LogSummaries.Where(s => s.SummaryType == source && s.SummaryId == null).OrderBy(s => s.DateCreated).AsEnumerable()
+            links.AddRange(db.LogSummaries.Where(s => s.SummaryType == source && s.SummaryId == null && !s.LegacySummarized).OrderBy(s => s.DateCreated).AsEnumerable()
                 .Select(s => (s.Id, s.CoveredFrom ?? s.DateCreated, $"/api/summaries/{s.Id}")));
         }
 

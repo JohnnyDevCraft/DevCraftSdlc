@@ -1,3 +1,4 @@
+using DevCraft.Core.Api.Contracts;
 using System.Security.Cryptography;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
@@ -10,11 +11,6 @@ namespace DevCraft.Service.Endpoints;
 /// <summary>The Trello connection and watchers (WI-13, WI-16 to WI-18, CL-037).</summary>
 public static class TrelloEndpoints
 {
-    public sealed record ConnectRequest(string? ApiKey);
-
-    public sealed record CallbackRequest(string? Token);
-
-    public sealed record WatcherRequest(string? BoardId, string? IntakeListId, string? ImportedListId, int IntervalSeconds, bool AutoReady);
 
     public static void Map(WebApplication app)
     {
@@ -23,7 +19,7 @@ public static class TrelloEndpoints
         trello.MapGet("/connection", async (TrelloConnection connection, CancellationToken cancellationToken) =>
             Results.Ok(await connection.StatusAsync(cancellationToken)));
 
-        trello.MapPost("/connect", (ConnectRequest body, TrelloConnection connection, ServiceEnvironment environment) =>
+        trello.MapPost("/connect", (TrelloConnectRequest body, TrelloConnection connection, ServiceEnvironment environment) =>
         {
             var result = connection.Start(body.ApiKey, $"http://127.0.0.1:{environment.Config.Api.Port}");
             return result.Ok ? Results.Ok(new { authorizeUrl = result.AuthorizeUrl }) : ApiResults.Bad(result.Error!);
@@ -53,7 +49,7 @@ public static class TrelloEndpoints
             return Results.Content(CallbackPage(nonce), "text/html; charset=utf-8");
         });
 
-        app.MapPost("/trello/callback/{state}", async (string state, CallbackRequest body, TrelloConnection connection, EventHub events, CancellationToken cancellationToken) =>
+        app.MapPost("/trello/callback/{state}", async (string state, TrelloCallbackRequest body, TrelloConnection connection, EventHub events, CancellationToken cancellationToken) =>
         {
             var result = await connection.CompleteAsync(state, body.Token, cancellationToken);
             if (!result.Ok)
@@ -75,7 +71,7 @@ public static class TrelloEndpoints
             return Results.Ok(list.Select(w => View(w, monitor.StatusOf(w.Id), failed.GetValueOrDefault(w.Id))));
         });
 
-        watchers.MapPost("", async (WatcherRequest body, IDbContextFactory<DevCraftDbContext> factory, TrelloConnection connection, TrelloWatcherMonitor monitor, EventHub events, CancellationToken cancellationToken) =>
+        watchers.MapPost("", async (TrelloWatcherRequest body, IDbContextFactory<DevCraftDbContext> factory, TrelloConnection connection, TrelloWatcherMonitor monitor, EventHub events, CancellationToken cancellationToken) =>
         {
             if (body.IntervalSeconds < TrelloWatcher.MinimumIntervalSeconds || body.IntervalSeconds > 86_400)
             {

@@ -1,3 +1,4 @@
+using DevCraft.Core.Api.Contracts;
 using DevCraft.Core;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
@@ -9,38 +10,26 @@ namespace DevCraft.Service.Endpoints;
 /// <summary>Work Items (WI-1 to WI-11, CL-028, CL-032).</summary>
 public static class WorkItemEndpoints
 {
-    public sealed record WorkItemRequest(
-        string? Name,
-        string? Description,
-        string? RepoSteps,
-        string? AcceptanceCriteria,
-        WorkItemSystem? System,
-        string? ExternalId,
-        string? ExternalUrl,
-        AutomationLevel? AutomationLevel,
-        string? Dossier,
-        IReadOnlyList<ProjectLinkRequest>? Projects = null,
-        bool ConfirmProjects = false);
-
-    public sealed record ProjectLinkBody(Guid ProjectId, bool Writes, bool Confirm = false);
-
-    public sealed record ProjectWritesBody(bool Writes, bool Confirm = false);
-
-    public sealed record ImportRequest(string? Reference);
-
-    public sealed record ImportUrlRequest(WorkItemSystem? System, string? Url, Guid AgentSystemId, Guid ModelId, Guid? ThinkingLevelId);
 
     public static void Map(WebApplication app)
     {
         var items = app.MapGroup("/api/workitems");
 
-        items.MapGet("", async (IDbContextFactory<DevCraftDbContext> factory) =>
+        // Optional ?projectId= keeps the Work Items linked to that Project, including multi-project ones (Beta 12 R3.3).
+        items.MapGet("", async (Guid? projectId, IDbContextFactory<DevCraftDbContext> factory) =>
         {
             await using var db = await factory.CreateDbContextAsync();
-            var list = await db.WorkItems.AsNoTracking().OrderByDescending(w => w.Number).ToListAsync();
+            var query = db.WorkItems.AsNoTracking();
+            if (projectId is { } scoped)
+            {
+                query = query.Where(w => w.Projects.Any(p => p.ProjectId == scoped));
+            }
+
+            var list = await query.OrderByDescending(w => w.Number).ToListAsync();
             var counts = await db.Features.GroupBy(f => f.WorkItemId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count);
             var runs = (await OpenRuns(db, null)).ToLookup(r => r.WorkItemId);
-            return Results.Ok(list.Select(w => Summary(w, counts.GetValueOrDefault(w.Id), runs[w.Id].ToList())));
+            var links = await ProjectLinks(db, null);
+            return Results.Ok(list.Select(w => Summary(w, counts.GetValueOrDefault(w.Id), runs[w.Id].ToList(), links[w.Id].ToList())));
         });
 
         items.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator) =>
@@ -58,13 +47,12 @@ public static class WorkItemEndpoints
             var runs = await OpenRuns(db, id);
             var running = runs.Where(r => r.FeatureId != null).Select(r => r.FeatureId!.Value).ToHashSet();
             var waitReasons = item.InitPlan != null && coordinator.LastReport?.WaitReasons.TryGetValue(id, out var reasons) == true
-                ? reasons.Select(r => new { r.ProjectId, r.ProjectName, r.GroupName, r.Path, reason = r.Reason.ToString(), r.Message }).ToList<object>()
-                : new List<object>();
-            return Results.Ok(new
-            {
+                ? reasons.Select(r => new WorkItemWaitReason(r.ProjectId, r.ProjectName, r.GroupName, r.Path, r.Reason.ToString(), r.Message)).ToList()
+                : [];
+            return Results.Ok(new WorkItemDetail(
                 item.Id,
                 item.Number,
-                displayNumber = item.DisplayNumber,
+                item.DisplayNumber,
                 item.TitleId,
                 item.Name,
                 item.Description,
@@ -81,29 +69,26 @@ public static class WorkItemEndpoints
                 item.LastError,
                 item.LastErrorAt,
                 item.LastErrorDismissed,
-                waitingForRepoGroup = item.InitPlan != null,
-                initRunning = runs.Any(r => r.FeatureId == null && r.Kind == AgentRunKind.WorkInit),
-                initFailure = Core.Automation.WorkInitFailure.Last(db, item) is { } failure
-                    ? new { failure.RunId, failure.AuthRequired, failure.Interactive }
+                item.InitPlan != null,
+                runs.Any(r => r.FeatureId == null && r.Kind == AgentRunKind.WorkInit),
+                Core.Automation.WorkInitFailure.Last(db, item) is { } failure
+                    ? new WorkItemInitFailure(failure.RunId, failure.AuthRequired, failure.Interactive)
                     : null,
-                activeRunLabel = ActiveRunLabel(runs),
-                activeRuns = runs.Select(r => new { r.Id, kind = r.Kind.ToString(), r.StartedAt, r.FeatureId, r.FeatureName }),
+                ActiveRunLabel(runs),
+                runs.Select(r => new WorkItemActiveRun(r.Id, r.Kind.ToString(), r.StartedAt, r.FeatureId, r.FeatureName)).ToList(),
                 waitReasons,
-                projects = item.Projects.OrderBy(p => p.Project.Name)
-                    .Select(p => new { p.ProjectId, p.Project.Name, p.Writes, addedBy = p.AddedBy.ToString(), p.ChangedByAgent }),
-                features = features.Select(f => new
-                {
+                item.Projects.OrderBy(p => p.Project.Name)
+                    .Select(p => new WorkItemProjectLink(p.ProjectId, p.Project.Name, p.Writes, p.AddedBy.ToString(), p.ChangedByAgent)).ToList(),
+                features.Select(f => new WorkItemFeature(
                     f.Id,
                     f.Name,
                     f.Status,
                     f.Branch,
                     f.PullRequestUrl,
-                    project = f.Project.Name,
-                    repoGroup = f.Repo?.RepoGroup?.Name,
-                    workingCopy = f.Repo is null ? null : Core.Automation.WorkingCopyAllocator.PathOf(f.Repo),
-                    running = running.Contains(f.Id),
-                }),
-            });
+                    f.Project.Name,
+                    f.Repo?.RepoGroup?.Name,
+                    f.Repo is null ? null : Core.Automation.WorkingCopyAllocator.PathOf(f.Repo),
+                    running.Contains(f.Id))).ToList()));
         });
 
         // Hides the error shown on work item detail, only when it is still the current one (WI-4 R2.2, R2.3).
@@ -160,7 +145,7 @@ public static class WorkItemEndpoints
             }
 
             events.Publish("workitem", item.Id);
-            return Results.Created($"/api/workitems/{item.Id}", Summary(item, 0, Array.Empty<OpenRun>()));
+            return Results.Created($"/api/workitems/{item.Id}", await SavedSummary(db, item));
         });
 
         items.MapPut("/{id:guid}", async (Guid id, WorkItemRequest body, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
@@ -187,7 +172,7 @@ public static class WorkItemEndpoints
             Apply(item, body);
             await db.SaveChangesAsync();
             events.Publish("workitem", id);
-            return Results.Ok(Summary(item, 0, Array.Empty<OpenRun>()));
+            return Results.Ok(await SavedSummary(db, item));
         });
 
         items.MapPost("/{id:guid}/projects", async (Guid id, ProjectLinkBody body, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
@@ -270,7 +255,7 @@ public static class WorkItemEndpoints
             return Results.Ok(new { workItemId = result.WorkItemId, runId = result.RunId });
         });
 
-        items.MapPost("/{id:guid}/import", async (Guid id, ImportRequest body, TickCoordinator coordinator, EventHub events) =>
+        items.MapPost("/{id:guid}/import", async (Guid id, WorkItemImportRequest body, TickCoordinator coordinator, EventHub events) =>
         {
             if (string.IsNullOrWhiteSpace(body.Reference))
             {
@@ -368,11 +353,30 @@ public static class WorkItemEndpoints
         return parts.Count == 0 ? null : string.Join(", ", parts);
     }
 
-    private static object Summary(WorkItem w, int featureCount, IReadOnlyCollection<OpenRun> runs) => new
+    /// <summary>The Projects linked to one Work Item or all of them, read in one query and grouped by Work Item.</summary>
+    private static async Task<ILookup<Guid, WorkItemSummaryProject>> ProjectLinks(DevCraftDbContext db, Guid? workItemId)
     {
+        var rows = await db.WorkItemProjects.AsNoTracking()
+            .Where(p => workItemId == null || p.WorkItemId == workItemId)
+            .Select(p => new { p.WorkItemId, p.ProjectId, p.Project.Name, p.Writes })
+            .ToListAsync();
+        return rows.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .ToLookup(r => r.WorkItemId, r => new WorkItemSummaryProject(r.ProjectId, r.Name, r.Writes));
+    }
+
+    /// <summary>The summary POST and PUT return, with the Work Item's real counts, runs and Projects after the save.</summary>
+    private static async Task<WorkItemSummary> SavedSummary(DevCraftDbContext db, WorkItem item)
+    {
+        var featureCount = await db.Features.CountAsync(f => f.WorkItemId == item.Id);
+        var runs = await OpenRuns(db, item.Id);
+        var links = await ProjectLinks(db, item.Id);
+        return Summary(item, featureCount, runs, links[item.Id].ToList());
+    }
+
+    private static WorkItemSummary Summary(WorkItem w, int featureCount, IReadOnlyCollection<OpenRun> runs, IReadOnlyList<WorkItemSummaryProject> projects) => new(
         w.Id,
         w.Number,
-        displayNumber = w.DisplayNumber,
+        w.DisplayNumber,
         w.TitleId,
         w.Name,
         w.System,
@@ -384,7 +388,7 @@ public static class WorkItemEndpoints
         w.DateCompleted,
         w.LastError,
         featureCount,
-        activeRunCount = runs.Count,
-        activeRunLabel = ActiveRunLabel(runs),
-    };
+        runs.Count,
+        ActiveRunLabel(runs),
+        projects);
 }

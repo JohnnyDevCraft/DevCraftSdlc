@@ -19,7 +19,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Real git repositories for the release, make-safe and repo reset integration tests (Beta 12 TEST-019, TEST-032). -->
+    <Compile Include="..\DevCraft.Core.Tests\GitSandbox.cs" Link="Integration\GitSandbox.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\DevCraft.Cli\DevCraft.Cli.csproj" />
+    <!-- The real service in memory for CLI integration tests (ServiceFactory and its fakes, Beta 12 TASK-018). -->
+    <ProjectReference Include="..\DevCraft.Service.Tests\DevCraft.Service.Tests.csproj" />
+    <!-- Build order only: ParityInventoryTests reads test names from this assembly's metadata (Beta 12 TEST-067). -->
+    <ProjectReference Include="..\DevCraft.Core.Tests\DevCraft.Core.Tests.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

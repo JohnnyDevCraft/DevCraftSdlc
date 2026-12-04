@@ -75,4 +75,27 @@ public class V1LibraryImporterTests
         Assert.Equal(0, result.Added);
         Assert.Contains(result.Errors, e => e.Contains("configure.json"));
     }
+
+    [Fact]
+    public void ImportChosen_OtherCaseOfSameFolderOnCaseInsensitiveVolume_IsTheSameSource()
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            return; // Linux volumes are case-sensitive: the two spellings are two folders.
+        }
+
+        using var directory = new TestDirectory();
+        WriteProfile(directory);
+        using var db = directory.CreateContext();
+        var otherCase = Path.Combine(Path.GetDirectoryName(directory.Path)!, Path.GetFileName(directory.Path).ToUpperInvariant());
+        var real = V1LibraryImporter.ResolveChosenFolder(directory.Path, out _)!;
+        var shouted = V1LibraryImporter.ResolveChosenFolder(otherCase, out _)!;
+
+        new V1LibraryImporter(db).ImportChosen(real);
+        var second = new V1LibraryImporter(db).ImportChosen(shouted);
+
+        Assert.Equal(V1LibraryImporter.SourceFor(real), second.Source);
+        Assert.Equal(0, second.LocallyModified);
+        Assert.Equal(0, second.Added);
+    }
 }

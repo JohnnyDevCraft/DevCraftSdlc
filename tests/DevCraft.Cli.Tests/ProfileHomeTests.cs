@@ -128,37 +128,7 @@ public sealed class ProfileHomeTests
 
         DevCraftMenuCommand.Run(home.Context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
 
-        Assert.Equal(["Logging", "Situational Conversation", "Skills", "Configure DevCraft", "Exit"], console.SelectChoices[0]);
-    }
-
-    [Fact]
-    public void ConfigureDevCraft_InHome_HasNoFeatureStorageItem()
-    {
-        using Home home = new();
-        FakeConsoleInteraction console = new([], ["Configure DevCraft", "Back", "Exit"]);
-
-        DevCraftMenuCommand.Run(home.Context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
-
-        IReadOnlyList<string> configure = console.SelectChoices[console.SelectTitles.IndexOf("Configure DevCraft")];
-        Assert.DoesNotContain("Change Repository-Level Feature Storage", configure);
-        Assert.Contains("Edit Soul", configure);
-    }
-
-    [Theory]
-    [InlineData("list")]
-    [InlineData("new")]
-    public void FeatureCommand_InHome_Refuses(string command)
-    {
-        using Home home = new();
-        string before = home.Fingerprint();
-        FakeConsoleInteraction console = new([]);
-        FakeFeatureAiSessionLauncher launcher = new();
-
-        FeatureCommand.Run(home.Context, [command, "Oops"], console, launcher, gitRunner: new FakeGitRunner());
-
-        Assert.Contains(console.StatusMessages, message => message.StartsWith(Message, StringComparison.Ordinal));
-        Assert.Empty(launcher.Launches);
-        Assert.Equal(before, home.Fingerprint());
+        Assert.Equal(["Skills", "Exit"], console.SelectChoices[0]);
     }
 
     private static IAiProjectScanner ThrowingScanner()

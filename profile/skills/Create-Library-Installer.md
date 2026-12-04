@@ -2,14 +2,16 @@
 
 ## Intent
 
-Create DevCraft documentation-library installer scripts and a repository-local `catalog.json` so a library repository can install its Markdown resources into a user's profile-level DevCraft folder and merge the library catalog with `devcraft merge`.
+Create DevCraft documentation-library installer scripts and a repository-local `catalog.json` so a library repository can install its Markdown resources into a user's profile-level DevCraft folder.
+
+In DevCraft 2.x the live library is in the DevCraft service database, and `devcraft merge` only prints where library import lives now. A public GitHub library repository with a `catalog.json` can be imported directly under Library > Import from URL. After an installer copies files into the profile folder, the operator imports them under Library > Import Existing Library.
 
 ## Triggers
 
 - The operator asks to create installers for a DevCraft library repository.
 - A repository contains reusable DevCraft skills, standards, architectures, project types, or templates.
 - A library repository needs one-line install commands for macOS, Linux, and Windows.
-- A repository needs a `catalog.json` that can be merged into profile `configure.json`.
+- A repository needs a `catalog.json` that Library > Import from URL can read.
 
 ## Inputs
 
@@ -17,7 +19,7 @@ Create DevCraft documentation-library installer scripts and a repository-local `
 - The public repository owner, repository name, and default branch for one-line install commands.
 - The profile library folders to support: `skills`, `standards`, `architectures`, `project-types`, and optionally `templates`.
 - The existing DevCraft library installer pattern, such as the one used by `DevCraft.OpenSource`.
-- The installed DevCraft CLI command, which must support `devcraft merge <file>`.
+- The installed DevCraft CLI and a running DevCraft service, for the Library import.
 
 ## Installer Requirements
 
@@ -38,8 +40,8 @@ Each installer must:
 3. Copy Markdown files from supported library folders into the same relative folders under the profile-level DevCraft folder.
 4. Back up an existing profile file before replacing it when the incoming file differs.
 5. Leave unchanged files alone.
-6. Run `devcraft merge <source>/catalog.json` after files are copied.
-7. Fail clearly if `catalog.json` is missing or `devcraft merge` fails.
+6. After files are copied, tell the operator to import them under Library > Import Existing Library (or to import the repository under Library > Import from URL).
+7. Fail clearly if `catalog.json` is missing.
 8. Avoid overwriting `soul.md`.
 
 The scripts should support these environment overrides:
@@ -73,7 +75,7 @@ Do not catalog:
 - Non-Markdown files.
 - `.devcraft` workflow files.
 
-Templates may be copied by installers when a `templates` folder exists, but do not include templates in the merge catalog unless DevCraft merge supports template entries.
+Templates may be copied by installers when a `templates` folder exists, but do not include templates in the catalog unless the Library import supports template entries.
 
 ## Workflow
 
@@ -93,7 +95,7 @@ Templates may be copied by installers when a `templates` folder exists, but do n
 - `install.ps1` exists and installs the library on Windows PowerShell.
 - `catalog.json` exists and contains entries for every supported installable Markdown file.
 - Every catalog entry points to a file that exists in the repository.
-- The install scripts copy library Markdown files before calling `devcraft merge`.
+- The install scripts copy library Markdown files and then point the operator to the Library import.
 - The install scripts replace changed profile files with backups and leave unchanged files alone.
 - `README.md` documents the one-line install commands.
 - The operator receives a concise summary of created or updated files and any validation that was run.

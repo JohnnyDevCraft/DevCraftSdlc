@@ -1,3 +1,4 @@
+using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Workflow;
 
 namespace DevCraft.Service.Endpoints;
@@ -17,6 +18,3 @@ internal static class ApiResults
     public static IResult Bad(string error) => Results.BadRequest(new { error });
 }
 
-public sealed record CommentRequest(string? Comment);
-
-public sealed record ContentsRequest(string? Contents);

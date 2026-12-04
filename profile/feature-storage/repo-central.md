@@ -1,8 +1,12 @@
 # Repo Central Feature Storage
 
+## DevCraft 2.x
+
+The 2.x CLI and desktop app keep Features in the DevCraft service database (Board and Work Items); they neither create nor list file-based features. This file describes the Version 1 file layout that agents in DevCraft mode still maintain by hand, that `devcraft migrate` copies into the database, and that `devcraft -force` repairs in an existing repository.
+
 ## Purpose
 
-Store DevCraft feature artifacts inside the repository DevCraft folder. This is the current local-repository behavior.
+Store DevCraft feature artifacts inside the repository DevCraft folder.
 
 ## Storage Location
 
@@ -38,5 +42,5 @@ When DevCraft edits a feature artifact in Repo Central mode, it must:
 - This mode is best when the team wants feature documentation versioned with the code.
 - The repository DevCraft folder remains the source of truth for repo-central feature artifacts.
 - The repository `Features` list holds only repo-central features; features of any other storage type are indexed only in profile `.DevCraft/features/projects.json`.
-- Features can be moved between Repo Central and System Central from Configure DevCraft > Change Repository-Level Feature Storage.
+- The 2.x CLI does not move features between Repo Central and System Central. `devcraft -force` still moves unindexed legacy feature folders into the effective storage.
 

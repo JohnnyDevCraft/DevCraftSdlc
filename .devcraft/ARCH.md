@@ -56,7 +56,7 @@ Track the chosen architecture and important design decisions for DevCraft.
 - AI client adapters: `SupportedTerminalClientCatalog` (Codex, Claude Code, GitHub Copilot via `gh copilot`), `TerminalAgentCatalog`, `CommandLocator`, `TerminalClientOutputExtractor`, `JsonPayloadExtractor`
 - Agent handoff: `AgentHandoff`, `AgentHandoffPrompter`, `AgentHandoffPromptBuilder`, `FeatureAiSessionLauncher`
 - Situational awareness: `ISituationStore` with `FileSituationStore` and `MongoSituationStore`, `SituationStoreFactory`, `SituationCompressionService`, `SituationMigrationService`, `SituationPromptContextBuilder`, `TerminalSituationSummaryGenerator`
-- Repository documents: `RepositoryDocumentCommand`, `RepositoryDocumentPromptBuilder`, `TerminalRepositoryDocumentAgent`, `RepositoryDocumentSync`, `SpecKitConstitutionRecord`
+- Project flows (Beta 12): `Cli/Projects` (`ProjectAgentFlows`, `InteractiveProjectSession`, `ProjectHandback`, `ProjectDocumentMapping`, `CreateProjectFlow`); `TerminalRepositoryDocumentAgent` remains for commit messages and the repository upgrade; `SpecKitConstitutionRecord` locates the constitution and computes its MD5
 - Desktop agents: `DesktopAgentInstructionsBuilder` builds instructions for desktop AI agents
 - Presentation: `CliLogoRenderer`, `ConsoleLogoWriter`, `CliHeaderContextProvider`, `TerminalGuiHeader`, `TerminalGuiFieldEditor`, `TerminalGuiTextEditor`, `SpectreConsoleInteraction`
 

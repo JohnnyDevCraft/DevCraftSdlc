@@ -96,7 +96,7 @@ public class V2CommandsTests
 
         Assert.Equal(1, code);
         var line = Assert.Single(output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
-        Assert.StartsWith("Database upgrade from schema version 4 to 8 failed at columns for version 5:", line);
+        Assert.StartsWith("Database upgrade from schema version 4 to 9 failed at columns for version 5:", line);
         Assert.False(Directory.Exists(Path.Combine(profile, "backups")));
     }
 }

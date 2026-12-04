@@ -42,5 +42,5 @@ Help the operator design a reusable DevCraft architecture through a focused back
 - An architecture Markdown file exists under `architectures`.
 - The file was created from `templates/architecture-template.md`.
 - The file has a clear architecture name, purpose, usage guidance, principles, structure, boundaries, data and integration notes, testing guidance, and avoid list.
-- `configure.json` is updated so the new architecture appears with a stable slug, description, and path.
+- When DevCraft runs this skill from Library > Create Architecture, the finished document is written only to the file DevCraft names, and DevCraft saves it to the library database. No profile file or catalog is changed in that case.
 

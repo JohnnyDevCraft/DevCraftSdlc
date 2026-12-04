@@ -16,21 +16,25 @@ public static class ProfileStructureInitializer
         "situation",
     ];
 
-    public static ProfileStructureResult Ensure(string profileDirectory)
+    // Version 1 operational stores. The service owns features and situational data now (Beta 12 R1.8), so the
+    // central menu path does not create them.
+    private static readonly string[] LegacyStoreDirectories = ["features", "situation"];
+
+    public static ProfileStructureResult Ensure(string profileDirectory, bool legacyStores = true)
     {
         string sharedGuidanceRoot = Environment.GetEnvironmentVariable("DEVCRAFT_SHARED_GUIDANCE_HOME")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "codex-setup");
 
-        return Ensure(profileDirectory, sharedGuidanceRoot);
+        return Ensure(profileDirectory, sharedGuidanceRoot, legacyStores);
     }
 
-    public static ProfileStructureResult Ensure(string profileDirectory, string sharedGuidanceRoot)
+    public static ProfileStructureResult Ensure(string profileDirectory, string sharedGuidanceRoot, bool legacyStores = true)
     {
         List<string> createdDirectories = [];
         List<string> createdFiles = [];
         List<string> updatedFiles = [];
 
-        foreach (string directory in RequiredDirectories)
+        foreach (string directory in RequiredDirectories.Where(d => legacyStores || !LegacyStoreDirectories.Contains(d)))
         {
             string path = Path.Combine(profileDirectory, directory);
 
@@ -59,7 +63,11 @@ public static class ProfileStructureInitializer
         CopyDevCraftRules(sharedGuidanceRoot, profileDirectory, createdFiles);
         EnsureInitializedFile(profileDirectory, createdFiles);
         RemoveLegacyDesktopAgentInstructions(profileDirectory);
-        EnsureSystemCentralProjectIndex(profileDirectory, createdDirectories, createdFiles);
+        if (legacyStores)
+        {
+            EnsureSystemCentralProjectIndex(profileDirectory, createdDirectories, createdFiles);
+        }
+
         WriteConfiguration(profileDirectory, createdFiles, updatedFiles);
 
         return new ProfileStructureResult(createdDirectories, createdFiles, updatedFiles);
@@ -741,16 +749,13 @@ public static class ProfileStructureInitializer
             GitTooling = existing.GitTooling,
         };
 
-        if (File.Exists(configurePath))
+        bool existed = File.Exists(configurePath);
+        if (!DevCraftProfileConfigurationWriter.WriteIfChanged(profileDirectory, configuration))
         {
-            updatedFiles.Add(configurePath);
-        }
-        else
-        {
-            createdFiles.Add(configurePath);
+            return;
         }
 
-        DevCraftProfileConfigurationWriter.Write(profileDirectory, configuration);
+        (existed ? updatedFiles : createdFiles).Add(configurePath);
     }
 
     private static void RemoveLegacyDesktopAgentInstructions(string profileDirectory)

@@ -1,3 +1,4 @@
+using DevCraft.Cli.Navigation;
 using Spectre.Console;
 
 namespace DevCraft.Cli;
@@ -100,5 +101,12 @@ public sealed class SpectreConsoleInteraction : IConsoleInteraction
             .Spinner(Spinner.Known.Dots)
             .SpinnerStyle(Style.Parse("green"))
             .Start(Markup.Escape(message), _ => action());
+    }
+
+    public NavigationResult NavigateList(NavigationListOptions options)
+    {
+        DrawShell();
+
+        return TerminalGuiNavigableList.Show(options);
     }
 }

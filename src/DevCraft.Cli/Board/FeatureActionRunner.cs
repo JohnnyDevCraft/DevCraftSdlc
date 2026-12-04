@@ -1,0 +1,133 @@
+using DevCraft.Cli.Menus;
+using DevCraft.Core.Api;
+using DevCraft.Core.Api.Contracts;
+using DevCraft.Core.Domain;
+
+namespace DevCraft.Cli.Board;
+
+/// <summary>
+/// The dialog flow behind each card action, with the texts copied from the UI's <c>FeatureActionsService</c>
+/// (Beta 12 TASK-025, R2.6, R2.8). Confirmable calls go through <see cref="IDevCraftApiClient.SendConfirmedAsync"/>;
+/// Complete is always sent unconfirmed first. Returns true when the action went through.
+/// </summary>
+public sealed class FeatureActionRunner(CliSession session)
+{
+    public bool Perform(FeatureAction action, FeatureCard card) => action switch
+    {
+        FeatureAction.Run => Run(card),
+        FeatureAction.Unblock => Unblock(card),
+        FeatureAction.Return => Return(card),
+        FeatureAction.Complete => Complete(card),
+        FeatureAction.MoveToApproval => Move(card, FeatureStatus.Approval),
+        FeatureAction.MoveToComplete => Move(card, FeatureStatus.Complete),
+        FeatureAction.Cancel => Cancel(card),
+        FeatureAction.Release => Release(ReleasableFeature.From(card)),
+        _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
+    };
+
+    public static string ReleaseText(ReleasableFeature card) =>
+        $"Release the working copy {card.WorkingCopy ?? ""} from \"{card.Name}\"? No git command runs; the Feature gets a copy again when work resumes.";
+
+    public static string MakeSafeText(string error, ReleasableFeature card) =>
+        $"{error}\n\nMake safe and release runs in the copy:\n" +
+        $"git add -A\ngit commit -m \"<Work Item> {card.Name}: work in progress, released by DevCraft\"\n" +
+        $"git push -u origin {card.Branch}\ngit switch <base branch>\n\nThen the copy is released.";
+
+    private bool Run(FeatureCard card)
+    {
+        ApiResult result = session.Call(ct => session.Client.RunFeatureAsync(card.Id, ct));
+        session.Report(result, $"Run requested for {card.Name}.");
+        return result.IsSuccess;
+    }
+
+    private bool Unblock(FeatureCard card)
+    {
+        TextEditResult comment = session.Console.EditText(
+            new TextEditOptions($"Unblock \"{card.Name}\". Add an optional comment for the agent.", ""));
+        if (!comment.Saved)
+        {
+            return false;
+        }
+
+        string? text = comment.Text.Trim().Length == 0 ? null : comment.Text.Trim();
+        ApiResult result = session.Call(ct => session.Client.UnblockFeatureAsync(card.Id, text, ct));
+        session.Report(result, $"{card.Name} unblocked.");
+        return result.IsSuccess;
+    }
+
+    private bool Return(FeatureCard card)
+    {
+        TextEditResult comment = session.Console.EditText(
+            new TextEditOptions($"Return \"{card.Name}\" to Implementation. Tell the agent what to change.", ""));
+        if (!comment.Saved)
+        {
+            return false;
+        }
+
+        if (comment.Text.Trim().Length == 0)
+        {
+            session.Console.WriteStatus("A comment is required to return a Feature; nothing was sent.");
+            return false;
+        }
+
+        ApiResult result = session.Call(ct => session.Client.ReturnFeatureAsync(card.Id, comment.Text.Trim(), ct));
+        session.Report(result, $"{card.Name} returned to Implementation.");
+        return result.IsSuccess;
+    }
+
+    private bool Complete(FeatureCard card)
+    {
+        ApiResult result = session.Call(ct => session.Client.CompleteFeatureAsync(
+            card.Id, warning => session.Confirm($"{warning}\n\nComplete \"{card.Name}\" anyway?"), ct));
+        session.Report(result, $"{card.Name} completed.");
+        return result.IsSuccess;
+    }
+
+    private bool Move(FeatureCard card, FeatureStatus target)
+    {
+        ApiResult result = session.Call(ct => session.Client.MoveFeatureAsync(card.Id, target, warning => session.Confirm(warning), ct));
+        session.Report(result, $"{card.Name} moved to {target}.");
+        return result.IsSuccess;
+    }
+
+    private bool Cancel(FeatureCard card)
+    {
+        if (!session.Confirm($"Cancel \"{card.Name}\"? Any running agent is stopped."))
+        {
+            return false;
+        }
+
+        ApiResult result = session.Call(ct => session.Client.CancelFeatureAsync(card.Id, ct));
+        session.Report(result, $"{card.Name} canceled.");
+        return result.IsSuccess;
+    }
+
+    /// <summary>
+    /// The UI's Release working copy: confirm, release, and only after a 409 refusal for a Feature with a non-blank
+    /// branch offer Make safe and release. Shared by the Board and the Work Item detail screen (review S13).
+    /// </summary>
+    public bool Release(ReleasableFeature card)
+    {
+        if (!session.Confirm(ReleaseText(card)))
+        {
+            return false;
+        }
+
+        ApiResult released = session.Call(ct => session.Client.ReleaseCopyAsync(card.Id, ct));
+        if (released.IsSuccess || !FeatureActionEligibility.OffersMakeSafe(released, card.Branch))
+        {
+            session.Report(released, $"Working copy released from {card.Name}.");
+            return released.IsSuccess;
+        }
+
+        if (!session.Confirm(MakeSafeText(released.Message!, card)))
+        {
+            return false;
+        }
+
+        // The work was pushed and released, but the copy could not return to its base branch: the warning says so.
+        ApiResult safe = session.Call(ct => session.Client.MakeSafeReleaseAsync(card.Id, ct));
+        session.Report(safe, $"Working copy made safe and released from {card.Name}.");
+        return safe.IsSuccess;
+    }
+}

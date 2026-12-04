@@ -1,0 +1,76 @@
+{
+  "columns": [
+    {
+      "status": "Discovery",
+      "cards": []
+    },
+    {
+      "status": "Clarification",
+      "cards": []
+    },
+    {
+      "status": "Research",
+      "cards": []
+    },
+    {
+      "status": "Planning",
+      "cards": []
+    },
+    {
+      "status": "Analysis",
+      "cards": []
+    },
+    {
+      "status": "Implementation",
+      "cards": [
+        {
+          "id": "<id1>",
+          "name": "Snapshot Feature",
+          "status": "Implementation",
+          "branch": "feature/snap",
+          "isActive": false,
+          "runRequested": false,
+          "pullRequestUrl": null,
+          "statusChangedAt": "<time>",
+          "startDate": "<time>",
+          "completeDate": null,
+          "project": {
+            "id": "<id2>",
+            "name": "Snapshot Project"
+          },
+          "workItem": {
+            "id": "<id3>",
+            "number": 900,
+            "name": "Snapshot Item",
+            "automationLevel": "Gated",
+            "titleId": "SNAP1",
+            "externalUrl": "https://trello.test/c/SNAP1"
+          },
+          "workingCopy": null,
+          "repoGroup": null,
+          "waitingForOperator": false,
+          "waitingForCopy": true,
+          "noAgent": false,
+          "waitingForSlot": false
+        }
+      ]
+    },
+    {
+      "status": "Approval",
+      "cards": []
+    },
+    {
+      "status": "Blocked",
+      "cards": []
+    },
+    {
+      "status": "Complete",
+      "cards": []
+    },
+    {
+      "status": "Canceled",
+      "cards": []
+    }
+  ],
+  "report": null
+}

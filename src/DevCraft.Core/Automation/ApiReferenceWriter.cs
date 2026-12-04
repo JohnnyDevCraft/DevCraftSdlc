@@ -15,8 +15,9 @@ public static class ApiReferenceWriter
     private static readonly Dictionary<string, string> QueryParameters = new(StringComparer.OrdinalIgnoreCase)
     {
         ["GET /api/sa-log"] = "`contains=` (case-insensitive text), `from=`, `to=` (ISO dates; a date-only `to` covers that day), `summaryId=`",
+        ["GET /api/workitems"] = "`projectId=` (only Work Items linked to that Project, including multi-project ones)",
         ["GET /api/summaries"] = "`contains=`, `from=`, `to=` (overlap with the covered range), `summaryId=`",
-        ["GET /api/service-log"] = "`date=` (YYYY-MM-DD, from `/api/service-log/dates`), `contains=`, `level=`, `category=`, `from=`, `to=`, `page=`, `pageSize=`",
+        ["GET /api/service-log"] = "`date=` (YYYY-MM-DD, from `/api/service-log/dates`), `contains=`, `level=` (exact: Trace, Debug, Information, Warning, Error or Critical), `from=`, `to=`, `sort=` (start, end or level), `desc=`, `page=`, `pageSize=` (up to 500)",
     };
 
     private static readonly string[] ApprovalPrefixes =
@@ -49,10 +50,12 @@ public static class ApiReferenceWriter
               Add one: `curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"logDate":"2026-01-15T14:00:00Z","contextType":"Meeting","contents":"..."}' {{baseUrl}}/api/sa-log`
             - Summaries: `GET /api/summaries` (same `contains`/`from`/`to`; `summaryId=` lists what a summary rolled up). `POST /api/situation/summarize` with `{"level":"Weekly"}` asks the Summary agent for one.
             - People: `GET|POST /api/people`, `PUT|DELETE /api/people/{id}`.
-            - Work Items: `GET /api/workitems`, `GET /api/workitems/{id}`.
+            - Work Items: `GET /api/workitems` (each row lists its `projects`; `?projectId=` keeps one Project's items), `GET /api/workitems/{id}`. Change Project links one at a time with `POST /api/workitems/{id}/projects` and `PUT|DELETE /api/workitems/{id}/projects/{projectId}`; a `PUT /api/workitems/{id}` with `projects` replaces the whole list.
             - Projects and repos: `GET /api/projects`, `GET /api/projects/{id}`, `GET /api/repos`, `GET /api/repo-groups`.
+            - Update a working copy from its remote: `POST /api/repos/{id}/update` (no body) fast-forwards the copy's current branch only. It refuses, changing nothing, when the copy is missing, quarantined, dirty, detached, without an upstream, diverged, or held by a running agent or review; "Already up to date" comes back as a `warning`. Ask the operator first.
             - Features: `GET /api/features/{id}`, `GET /api/features/{id}/context` (documents, log, work item, linked library), `GET /api/board`.
             - Library: `GET /api/library/{kind}` for skills, standards, architectures, templates and governance.
+            - Library imports (ask first): `POST /api/library/import-v1` with an optional `{"folder":"/absolute/path/.devcraft"}` (`~` allowed; the folder must exist and hold `configure.json`; a folder other than the default profile imports under its own source; no body imports the default profile). `POST /api/library/import-repo` with `{"url":"https://github.com/owner/repo"}` (GitHub only). Both answer with counters and a per-item list.
             - Service log (read-only): `GET /api/service-log/dates`, then `GET /api/service-log?date=2026-01-15&contains=error`.
             """.ReplaceLineEndings("\n"));
 
