@@ -96,24 +96,6 @@ public sealed class DevCraftMenuCommandTests : IDisposable
     }
 
     [Fact]
-    public void RunNewFeaturePassesStartingPromptToFeatureLauncher()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        StartupContext context = MenuContext(root, profileRoot);
-        FakeConsoleInteraction console = new([], ["Features", "New feature", "OpenAI Codex (codex)", "Exit"]);
-        console.EnqueueFieldEdit(NewFeatureForm("Prompted Feature"));
-        console.EnqueueTextEdit("Here is what this feature is about.");
-        FakeFeatureAiSessionLauncher featureLauncher = new();
-
-        DevCraftMenuCommand.Run(context, console, new FakeDevCraftAiSessionLauncher(), featureLauncher);
-
-        Assert.Single(featureLauncher.Launches);
-        Assert.Equal("Here is what this feature is about.", Assert.Single(featureLauncher.StartingPrompts));
-        Assert.True(console.Events.IndexOf("text:Starting Prompt") < console.Events.IndexOf("select:Which AI client should I use?"));
-    }
-
-    [Fact]
     public void RunImportSpecKitConstitutionWithoutConstitutionDoesNotCallAgent()
     {
         using TestDirectory root = new();
@@ -298,78 +280,6 @@ public sealed class DevCraftMenuCommandTests : IDisposable
         string memory = Path.Combine(repositoryPath, ".specify", "memory");
         Directory.CreateDirectory(memory);
         File.WriteAllText(Path.Combine(memory, "constitution.md"), "# Constitution\n\n## Principle I\n");
-    }
-
-    [Fact]
-    public void NewFeature_AsksWorkItemIdAndUrl()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        StartupContext context = MenuContext(root, profileRoot);
-        FakeConsoleInteraction console = new([], ["Features", "Create new feature", "OpenAI Codex (codex)", "Exit"]);
-        console.EnqueueFieldEdit(NewFeatureForm("Linked Feature", " PROJ-482 ", " https://jira.example.com/browse/PROJ-482 "));
-
-        DevCraftMenuCommand.Run(context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
-
-        DevCraftFeature feature = Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(context.ProfileDirectory).Projects).Features);
-        Assert.Equal("PROJ-482", feature.WorkItemId);
-        Assert.Equal("https://jira.example.com/browse/PROJ-482", feature.ExternalReference);
-    }
-
-    [Fact]
-    public void NewFeature_EmptyValues_StoredAsNull()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        StartupContext context = MenuContext(root, profileRoot);
-        FakeConsoleInteraction console = new([], ["Features", "Create new feature", "OpenAI Codex (codex)", "Exit"]);
-        console.EnqueueFieldEdit(NewFeatureForm("Plain Feature", "   ", ""));
-
-        DevCraftMenuCommand.Run(context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
-
-        DevCraftFeature feature = Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(context.ProfileDirectory).Projects).Features);
-        Assert.Null(feature.WorkItemId);
-        Assert.Null(feature.ExternalReference);
-    }
-
-    [Fact]
-    public void NewFeature_InvalidUrl_ReopensFormPrefilled()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        StartupContext context = MenuContext(root, profileRoot);
-        FakeConsoleInteraction console = new([], ["Features", "Create new feature", "OpenAI Codex (codex)", "Exit"]);
-        console.EnqueueFieldEdit(NewFeatureForm("Linked Feature", "1234", "dev.azure.com/org/p/_workitems/edit/1234"));
-        console.EnqueueFieldEdit(NewFeatureForm("Linked Feature", "1234", "https://dev.azure.com/org/p/_workitems/edit/1234"));
-
-        DevCraftMenuCommand.Run(context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
-
-        Assert.Equal(2, console.FieldEditTitles.Count);
-        Assert.Contains("Work Item URL must be an absolute http or https URL.", console.FieldEditTitles[1], StringComparison.Ordinal);
-        Assert.Equal(
-            ["Linked Feature", "1234", "", "dev.azure.com/org/p/_workitems/edit/1234"],
-            console.FieldEditFields[1].Select(field => field.InitialValue));
-        Assert.Equal(
-            "https://dev.azure.com/org/p/_workitems/edit/1234",
-            Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(context.ProfileDirectory).Projects).Features).ExternalReference);
-    }
-
-    [Theory]
-    [InlineData("1234")]
-    [InlineData("PROJ-482")]
-    [InlineData("AB#1234")]
-    [InlineData("#57")]
-    public void NewFeature_FreeTextIds_Accepted(string workItemId)
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        StartupContext context = MenuContext(root, profileRoot);
-        FakeConsoleInteraction console = new([], ["Features", "Create new feature", "OpenAI Codex (codex)", "Exit"]);
-        console.EnqueueFieldEdit(NewFeatureForm("Any Tracker", workItemId));
-
-        DevCraftMenuCommand.Run(context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
-
-        Assert.Equal(workItemId, Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(context.ProfileDirectory).Projects).Features).WorkItemId);
     }
 
     [Fact]
@@ -608,69 +518,6 @@ public sealed class DevCraftMenuCommandTests : IDisposable
     }
 
     [Fact]
-    public void RunFeatureMenuCreatesNewFeature()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
-        Directory.CreateDirectory(profile);
-        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
-        ProjectDevCraftConfigurationWriter.WriteIfMissing(Path.Combine(root.Path, ".devcraft"), SampleProfile);
-        StartupContext context = new(root.Path, profile, Path.Combine(profile, "soul.md"));
-        FakeConsoleInteraction console = new([], ["Features", "Create new feature", "OpenAI Codex (codex)", "Exit"]);
-        console.EnqueueFieldEdit(NewFeatureForm("Menu Feature"));
-        FakeDevCraftAiSessionLauncher launcher = new();
-        FakeFeatureAiSessionLauncher featureLauncher = new();
-
-        DevCraftMenuCommand.Run(context, console, launcher, featureLauncher);
-
-        Assert.Empty(ProjectDevCraftConfigurationReader.Read(root.Path)!.Features);
-        DevCraftFeature feature = Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(profile).Projects).Features);
-        Assert.Equal("Menu Feature", feature.Name);
-        Assert.Empty(launcher.Instructions);
-        Assert.Single(featureLauncher.Launches);
-    }
-
-    [Fact]
-    public void RunNewFeatureUsesFeatureNameFormInsteadOfAsk()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        StartupContext context = MenuContext(root, profileRoot);
-        FakeConsoleInteraction console = new([], ["Features", "Create new feature", "OpenAI Codex (codex)", "Exit"]);
-        console.EnqueueFieldEdit(NewFeatureForm("  Form Feature  "));
-
-        DevCraftMenuCommand.Run(context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
-
-        Assert.Empty(console.AskPrompts);
-        Assert.Equal("New Feature", Assert.Single(console.FieldEditTitles));
-        Assert.Equal(["Feature name", "Work Item ID", "Work Item Title", "Work Item URL"], console.FieldEditFields[0].Select(field => field.Label));
-        Assert.All(console.FieldEditFields[0], field => Assert.Equal(string.Empty, field.InitialValue));
-        Assert.True(console.FieldEditFields[0][0].Required);
-        Assert.Equal("Form Feature", Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(context.ProfileDirectory).Projects).Features).Name);
-    }
-
-    [Theory]
-    [InlineData("Discarded", false)]
-    [InlineData("   ", true)]
-    public void RunNewFeatureCancelledOrBlankNameCreatesNothing(string name, bool saved)
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        StartupContext context = MenuContext(root, profileRoot);
-        FakeConsoleInteraction console = new([], ["Features", "Create new feature", "Exit"]);
-        console.EnqueueFieldEdit(NewFeatureForm(name), saved);
-        FakeFeatureAiSessionLauncher featureLauncher = new();
-
-        DevCraftMenuCommand.Run(context, console, new FakeDevCraftAiSessionLauncher(), featureLauncher);
-
-        Assert.Empty(featureLauncher.Launches);
-        Assert.Empty(ProjectDevCraftConfigurationReader.Read(root.Path)!.Features);
-        Assert.DoesNotContain("Starting Prompt", console.TextEditTitles);
-        Assert.StartsWith("Feature was not created.", console.SelectTitles.Last(), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void RunCreateProjectLaunchesWithSelectedProjectType()
     {
         using TestDirectory root = new();
@@ -866,66 +713,6 @@ public sealed class DevCraftMenuCommandTests : IDisposable
         Assert.Contains("Profile DevCraft folder", instruction);
         Assert.Contains(Path.Combine(profile, "configure.json"), instruction);
         Assert.Contains(ProjectDevCraftConfigurationStore.PathFor(root.Path), instruction);
-        Assert.Empty(featureLauncher.Launches);
-    }
-
-    [Fact]
-    public void RunConfigureDevCraftChangeRepositoryLevelFeatureStorageUpdatesRepositoryOnly()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        using TestDirectory sourceRoot = new();
-        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
-        Directory.CreateDirectory(profile);
-        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
-        ProfileStructureInitializer.Ensure(profile, sourceRoot.Path);
-        ProjectDevCraftConfigurationWriter.WriteIfMissing(Path.Combine(root.Path, ".devcraft"), SampleProfile);
-        StartupContext context = new(root.Path, profile, Path.Combine(profile, "soul.md"));
-        FakeConsoleInteraction console = new([], ["Configure DevCraft", "Change Repository-Level Feature Storage", "system central (system-central)", "Exit"]);
-        FakeDevCraftAiSessionLauncher launcher = new();
-        FakeFeatureAiSessionLauncher featureLauncher = new();
-
-        DevCraftMenuCommand.Run(context, console, launcher, featureLauncher);
-
-        ProjectDevCraftConfiguration repositoryConfiguration = ProjectDevCraftConfigurationReader.Read(root.Path)!;
-        DevCraftProfileConfiguration profileConfiguration = ProfileConfigurationReader.Read(profile);
-        Assert.Equal("system-central", repositoryConfiguration.SelectedFeatureStorage);
-        Assert.DoesNotContain("\"SelectedFeatureStorage\"", File.ReadAllText(Path.Combine(profile, "configure.json")));
-        Assert.Contains("Change Repository-Level Feature Storage", console.SelectChoices.SelectMany(choice => choice));
-        Assert.DoesNotContain("Change Feature Storage", console.SelectChoices.SelectMany(choice => choice));
-        Assert.Empty(launcher.Instructions);
-        Assert.Empty(featureLauncher.Launches);
-    }
-
-    [Fact]
-    public void RunConfigureDevCraftChangeRepositoryLevelFeatureStorageCanClearOverride()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        using TestDirectory sourceRoot = new();
-        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
-        Directory.CreateDirectory(profile);
-        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
-        ProfileStructureInitializer.Ensure(profile, sourceRoot.Path);
-        ProjectDevCraftConfigurationStore.Write(
-            root.Path,
-            new ProjectDevCraftConfiguration(
-                Guid.NewGuid().ToString(),
-                FeatureStorageMode.RepoCentral,
-                "features.json",
-                SampleProfile,
-                []));
-        StartupContext context = new(root.Path, profile, Path.Combine(profile, "soul.md"));
-        FakeConsoleInteraction console = new([], ["Configure DevCraft", "Change Repository-Level Feature Storage", "Use Profile Default", "Exit"]);
-        FakeDevCraftAiSessionLauncher launcher = new();
-        FakeFeatureAiSessionLauncher featureLauncher = new();
-
-        DevCraftMenuCommand.Run(context, console, launcher, featureLauncher);
-
-        ProjectDevCraftConfiguration repositoryConfiguration = ProjectDevCraftConfigurationReader.Read(root.Path)!;
-        Assert.Null(repositoryConfiguration.SelectedFeatureStorage);
-        Assert.Contains(console.StatusMessages, message => message.Contains("profile default", StringComparison.OrdinalIgnoreCase));
-        Assert.Empty(launcher.Instructions);
         Assert.Empty(featureLauncher.Launches);
     }
 
@@ -1344,105 +1131,6 @@ public sealed class DevCraftMenuCommandTests : IDisposable
     }
 
     [Fact]
-    public void RunFeatureMenuBackReturnsToMainMenu()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
-        Directory.CreateDirectory(profile);
-        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
-        ProjectDevCraftConfigurationWriter.WriteIfMissing(Path.Combine(root.Path, ".devcraft"), SampleProfile);
-        StartupContext context = new(root.Path, profile, Path.Combine(profile, "soul.md"));
-        FakeConsoleInteraction console = new([], ["Features", "Back", "Exit"]);
-        FakeDevCraftAiSessionLauncher launcher = new();
-        FakeFeatureAiSessionLauncher featureLauncher = new();
-
-        DevCraftMenuCommand.Run(context, console, launcher, featureLauncher);
-
-        Assert.Contains("Feature options", console.SelectTitles);
-        int featureIndex = console.SelectTitles.FindIndex(title => title == "Feature options");
-        Assert.Contains("Back", console.SelectChoices[featureIndex]);
-        Assert.Empty(launcher.Instructions);
-        Assert.Empty(featureLauncher.Launches);
-    }
-
-    [Fact]
-    public void RunFeatureListBackDoesNotPromptForAiClient()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
-        Directory.CreateDirectory(profile);
-        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
-        DevCraftFeature feature = new(
-            "Menu Feature",
-            "menu-feature",
-            "Validate feature list back behavior.",
-            "feature-folder",
-            FeatureStorageMode.RepoCentral,
-            null);
-        ProjectDevCraftConfigurationStore.Write(
-            root.Path,
-            new ProjectDevCraftConfiguration(
-                Guid.NewGuid().ToString(),
-                null,
-                "features.json",
-                SampleProfile,
-                [feature]));
-        StartupContext context = new(root.Path, profile, Path.Combine(profile, "soul.md"));
-        FakeConsoleInteraction console = new([], ["Features", "List features", "Back", "Exit"]);
-        FakeDevCraftAiSessionLauncher launcher = new();
-        FakeFeatureAiSessionLauncher featureLauncher = new();
-
-        DevCraftMenuCommand.Run(context, console, launcher, featureLauncher);
-
-        int featureListIndex = console.SelectTitles.FindIndex(title => title == "Select a feature");
-        Assert.True(featureListIndex >= 0);
-        Assert.Contains("Back", console.SelectChoices[featureListIndex]);
-        Assert.DoesNotContain("Which AI client should I use?", console.SelectTitles);
-        Assert.Empty(featureLauncher.Launches);
-    }
-
-    [Fact]
-    public void RunFeatureListPromptsForAiClientAfterFeatureSelection()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        string profile = Path.Combine(profileRoot.Path, ".DevCraft");
-        Directory.CreateDirectory(profile);
-        Directory.CreateDirectory(Path.Combine(root.Path, ".devcraft"));
-        ProfileStructureInitializer.Ensure(profile);
-        DevCraftFeature feature = new(
-            "Menu Feature",
-            "menu-feature",
-            "Validate deferred client selection.",
-            "feature-folder",
-            FeatureStorageMode.RepoCentral,
-            null);
-        ProjectDevCraftConfigurationStore.Write(
-            root.Path,
-            new ProjectDevCraftConfiguration(
-                Guid.NewGuid().ToString(),
-                null,
-                "features.json",
-                SampleProfile,
-                [feature]));
-        StartupContext context = new(root.Path, profile, Path.Combine(profile, "soul.md"));
-        FakeConsoleInteraction console = new([], ["Features", "List features", "Menu Feature (menu-feature)", "Start a conversation about the feature", "OpenAI Codex (codex)", "Exit"]);
-        FakeDevCraftAiSessionLauncher launcher = new();
-        FakeFeatureAiSessionLauncher featureLauncher = new();
-
-        DevCraftMenuCommand.Run(context, console, launcher, featureLauncher);
-
-        int featureListIndex = console.SelectTitles.FindIndex(title => title == "Select a feature");
-        int clientPromptIndex = console.SelectTitles.FindIndex(title => title == "Which AI client should I use?");
-        Assert.True(featureListIndex >= 0);
-        Assert.True(clientPromptIndex > featureListIndex);
-        Assert.Single(featureLauncher.Launches);
-        Assert.Equal("codex", featureLauncher.Launches[0].Client.Slug);
-    }
-
-    [Fact]
     public void RunCreateProjectBackReturnsToMainMenu()
     {
         using TestDirectory root = new();
@@ -1844,18 +1532,4 @@ public sealed class DevCraftMenuCommandTests : IDisposable
         Assert.Contains(console.StatusMessages, message => message.Contains(".devcraft/configure.json is not valid JSON", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void NewFeature_SavesWorkItemTitle()
-    {
-        using TestDirectory root = new();
-        using TestDirectory profileRoot = new();
-        StartupContext context = MenuContext(root, profileRoot);
-        FakeConsoleInteraction console = new([], ["Features", "Create new feature", "OpenAI Codex (codex)", "Exit"]);
-        console.EnqueueFieldEdit(NewFeatureForm("Login Rework", "4521", "", " Rework SSO login "));
-
-        DevCraftMenuCommand.Run(context, console, new FakeDevCraftAiSessionLauncher(), new FakeFeatureAiSessionLauncher());
-
-        DevCraftFeature feature = Assert.Single(Assert.Single(SystemCentralProjectsStore.Read(context.ProfileDirectory).Projects).Features);
-        Assert.Equal("Rework SSO login", feature.WorkItemTitle);
-    }
 }

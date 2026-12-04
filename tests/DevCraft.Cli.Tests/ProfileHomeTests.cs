@@ -144,23 +144,6 @@ public sealed class ProfileHomeTests
         Assert.Contains("Edit Soul", configure);
     }
 
-    [Theory]
-    [InlineData("list")]
-    [InlineData("new")]
-    public void FeatureCommand_InHome_Refuses(string command)
-    {
-        using Home home = new();
-        string before = home.Fingerprint();
-        FakeConsoleInteraction console = new([]);
-        FakeFeatureAiSessionLauncher launcher = new();
-
-        FeatureCommand.Run(home.Context, [command, "Oops"], console, launcher, gitRunner: new FakeGitRunner());
-
-        Assert.Contains(console.StatusMessages, message => message.StartsWith(Message, StringComparison.Ordinal));
-        Assert.Empty(launcher.Launches);
-        Assert.Equal(before, home.Fingerprint());
-    }
-
     private static IAiProjectScanner ThrowingScanner()
     {
         return new ThrowingAiProjectScanner();

@@ -310,6 +310,40 @@ public sealed class WorkingCopyGitActionsTests
         Assert.Equal("Pull of main failed: fatal: Need to specify how to reconcile divergent branches. Returned to feature/x; nothing was merged.", notice);
     }
 
+    [Fact]
+    public void WorksAgainstRealRepositoryWithOrigin()
+    {
+        using TestDirectory root = new();
+        string origin = Path.Combine(root.Path, "origin.git");
+        string work = Path.Combine(root.Path, "work");
+        ProcessGitRunner git = new();
+        Assert.Equal(0, git.Run(root.Path, ["-c", "init.defaultBranch=main", "init", "--bare", "--quiet", origin]).ExitCode);
+        Assert.Equal(0, git.Run(root.Path, ["-c", "init.defaultBranch=main", "init", "--quiet", work]).ExitCode);
+        git.Run(work, ["config", "user.email", "test@example.com"]);
+        git.Run(work, ["config", "user.name", "Test"]);
+        git.Run(work, ["config", "commit.gpgsign", "false"]);
+        git.Run(work, ["remote", "add", "origin", origin]);
+        File.WriteAllText(Path.Combine(work, "a.txt"), "one\n");
+        FakeConsoleInteraction console = new([], [WorkingCopyGitActions.CustomName, "main", "topic/b"]);
+        console.EnqueueValueEdit("topic/b");
+        WorkingCopyGitActions actions = new(console, git, work, new GitSettings(), [], _ => new CommitMessageResponse(true, "", "Add a"));
+
+        string committed = actions.CommitCode();
+        string? created = actions.CreateBranch(Feature);
+        File.WriteAllText(Path.Combine(work, "b.txt"), "two\n");
+        string committedOnTopic = actions.CommitCode();
+        string? switched = actions.SwitchAndPull();
+        string? merged = actions.MergeFrom();
+
+        Assert.Equal("Committed to main: Add a. Pushed main to origin and set it as the upstream.", committed);
+        Assert.Equal("Created branch topic/b from main and switched to it.", created);
+        Assert.Equal("Committed to topic/b: Add a. Pushed topic/b to origin and set it as the upstream.", committedOnTopic);
+        Assert.Equal("Switched to main and pulled the latest commits from origin.", switched);
+        Assert.Equal("Merged topic/b into main.", merged);
+        Assert.True(File.Exists(Path.Combine(work, "b.txt")));
+        Assert.Equal("main", git.Run(work, ["rev-parse", "--abbrev-ref", "HEAD"]).StandardOutput.Trim());
+    }
+
     private WorkingCopyGitActions Actions(FakeConsoleInteraction console, FakeGitRunner git, GitSettings? settings = null, CommitMessageResponse? message = null) =>
         new(console, git, Directory, settings ?? new GitSettings(), ["enabler", "bug", "story"], prompt =>
         {
