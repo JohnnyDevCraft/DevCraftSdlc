@@ -4,16 +4,13 @@ namespace DevCraft.Cli.Tests;
 
 public sealed class DesktopAgentInstructionsBuilderTests
 {
-    private const string ConnectionString = "mongodb://user:secret@localhost:27017/DevCraft";
-
     [Fact]
     public void Cli_UsesSharedPreamble()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "disabled");
         var context = new DevCraft.Core.Automation.PreambleContext(root.Path, "http://127.0.0.1:6000", "/data/api-token");
 
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path, context);
+        string text = DesktopAgentInstructionsBuilder.Build(context, situationEnabled: false);
 
         Assert.Equal(DevCraft.Core.Automation.DevCraftAgentPreamble.DesktopInstructions(context), text);
         Assert.Contains("http://127.0.0.1:6000", text);
@@ -24,9 +21,7 @@ public sealed class DesktopAgentInstructionsBuilderTests
     public void BuildNamesSoulFileBeforeAnyOtherFile()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "file");
-
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
+        string text = Build(root.Path, "enabled");
 
         string soulPath = Path.Combine(root.Path, "soul.md");
         Assert.Equal(text.IndexOf(root.Path, StringComparison.Ordinal), text.IndexOf(soulPath, StringComparison.Ordinal));
@@ -37,12 +32,10 @@ public sealed class DesktopAgentInstructionsBuilderTests
     public void BuildOrdersIdentityThenSituationalAwarenessThenDevCraft()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "file");
-
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
+        string text = Build(root.Path, "enabled");
 
         int identity = text.IndexOf(Path.Combine(root.Path, "soul.md"), StringComparison.Ordinal);
-        int situation = text.IndexOf("Situational Awareness:", StringComparison.Ordinal);
+        int situation = text.IndexOf(DevCraft.Core.Automation.DevCraftAgentPreamble.SituationalHeading, StringComparison.Ordinal);
         int devCraft = text.IndexOf(Path.Combine(root.Path, "DevCraft.md"), StringComparison.Ordinal);
         Assert.True(identity >= 0);
         Assert.True(identity < situation);
@@ -53,9 +46,7 @@ public sealed class DesktopAgentInstructionsBuilderTests
     public void BuildHoldsDevCraftDormantUntilActivatePhrase()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "file");
-
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
+        string text = Build(root.Path, "enabled");
 
         Assert.Contains("Activate DevCraft", text);
         Assert.Contains(Path.Combine(root.Path, "DevCraft.md"), text);
@@ -70,9 +61,7 @@ public sealed class DesktopAgentInstructionsBuilderTests
     public void BuildDoesNotActivateOnDevCraftFolderOrDefineDeactivation()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "file");
-
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
+        string text = Build(root.Path, "enabled");
 
         Assert.Contains("A repository that contains a .devcraft folder does not activate DevCraft", text);
         Assert.DoesNotContain("operate in DevCraft mode", text, StringComparison.OrdinalIgnoreCase);
@@ -88,59 +77,29 @@ public sealed class DesktopAgentInstructionsBuilderTests
     public void BuildOmitsSituationalAwarenessWhenDisabled()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "disabled");
+        string text = Build(root.Path, "disabled");
 
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
-
-        Assert.DoesNotContain("Situational Awareness:", text);
+        Assert.DoesNotContain(DevCraft.Core.Automation.DevCraftAgentPreamble.SituationalHeading, text);
         Assert.DoesNotContain("\n\n\n", text);
     }
 
     [Fact]
-    public void BuildIncludesTerminalHandoffGuidanceForFileStorage()
+    public void BuildIncludesApiOnlySituationalGuidanceWhenEnabled()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "file");
+        string text = Build(root.Path, "enabled");
 
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
-
-        Assert.Contains(TerminalHandoffGuidance(root.Path), text);
-        Assert.Contains(Path.Combine(root.Path, "situation", "people.json"), text);
-    }
-
-    [Fact]
-    public void BuildIncludesTerminalHandoffGuidanceForDatabaseStorage()
-    {
-        using TestDirectory root = new();
-        WriteConfiguration(root.Path, "database");
-
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
-
-        Assert.Contains(TerminalHandoffGuidance(root.Path), text);
-        Assert.Contains("Collection LogEntries", text);
-        Assert.Contains("Do not paste these records back", text);
-    }
-
-    [Fact]
-    public void BuildDoesNotExposeConnectionStringOrWriteGuidance()
-    {
-        using TestDirectory root = new();
-        WriteConfiguration(root.Path, "database");
-
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
-
-        Assert.DoesNotContain(ConnectionString, text);
-        Assert.DoesNotContain("secret", text);
-        Assert.Contains("Do not run mutating commands", text);
+        Assert.Contains(DevCraft.Core.Automation.DevCraftAgentPreamble.SituationalAwareness(), text);
+        Assert.Contains("/api/sa-log", text);
+        Assert.DoesNotContain(Path.Combine(root.Path, "situation"), text);
+        Assert.DoesNotContain("mongo", text, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
     public void BuildExplainsFeatureLookupAndProfileCatalog()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "file");
-
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
+        string text = Build(root.Path, "enabled");
 
         Assert.Contains(".devcraft/configure.json", text);
         Assert.Contains("ProjectKey", text);
@@ -155,9 +114,7 @@ public sealed class DesktopAgentInstructionsBuilderTests
     public void SystemCentral_ReadsProjectsJson_NotConfigFeatures()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "file");
-
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
+        string text = Build(root.Path, "enabled");
 
         Assert.Contains("That file indexes every feature of the project, whatever its storage type", text);
         Assert.Contains("Features list holds only repo-central features", text);
@@ -168,17 +125,16 @@ public sealed class DesktopAgentInstructionsBuilderTests
 
     [Theory]
     [InlineData("disabled")]
-    [InlineData("file")]
-    [InlineData("database")]
+    [InlineData("enabled")]
     public void BuildLeavesNoTemplateMarkersInAnyConfiguration(string mode)
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, mode);
+        string text = Build(root.Path, mode);
 
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
-
-        Assert.DoesNotContain("{", text);
-        Assert.DoesNotContain("}", text);
+        // {id} in the situational section is an API route placeholder for the agent, not a template marker.
+        string unrouted = text.Replace("{id}", "", StringComparison.Ordinal);
+        Assert.DoesNotContain("{", unrouted);
+        Assert.DoesNotContain("}", unrouted);
         Assert.DoesNotContain("<situational", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("\n\n\n", text);
         Assert.DoesNotContain("\r", text);
@@ -189,9 +145,7 @@ public sealed class DesktopAgentInstructionsBuilderTests
     public void BuildUsesAbsoluteProfilePaths()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "file");
-
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
+        string text = Build(root.Path, "enabled");
 
         Assert.DoesNotContain("~/.DevCraft", text);
         AssertAlwaysRooted(text, "soul.md", Path.Combine(root.Path, "soul.md"));
@@ -202,17 +156,14 @@ public sealed class DesktopAgentInstructionsBuilderTests
 
     [Theory]
     [InlineData("disabled")]
-    [InlineData("file")]
-    [InlineData("database")]
+    [InlineData("enabled")]
     public void BuildStaysUnderFiveThousandCharacters(string mode)
     {
         using TestDirectory root = new();
         string padding = new('p', Math.Max(1, 120 - root.Path.Length - 1));
         string profile = Path.Combine(root.Path, padding);
         Directory.CreateDirectory(profile);
-        WriteConfiguration(profile, mode);
-
-        string text = DesktopAgentInstructionsBuilder.Build(profile);
+        string text = Build(profile, mode);
 
         Assert.True(profile.Length >= 120);
         Assert.True(text.Length < 5000, $"Instructions are {text.Length} characters in {mode} mode.");
@@ -222,9 +173,7 @@ public sealed class DesktopAgentInstructionsBuilderTests
     public void BuildTellsAgentToReportUnreadableFiles()
     {
         using TestDirectory root = new();
-        WriteConfiguration(root.Path, "file");
-
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
+        string text = Build(root.Path, "enabled");
 
         Assert.Contains("If you cannot read a file named in these instructions, say so plainly", text);
     }
@@ -234,29 +183,18 @@ public sealed class DesktopAgentInstructionsBuilderTests
     {
         using TestDirectory root = new();
 
-        string text = DesktopAgentInstructionsBuilder.Build(root.Path);
+        string text = Build(root.Path, "disabled");
 
         Assert.Contains(Path.Combine(root.Path, "soul.md"), text);
         Assert.Contains("Activate DevCraft", text);
-        Assert.DoesNotContain("Situational Awareness:", text);
+        Assert.DoesNotContain(DevCraft.Core.Automation.DevCraftAgentPreamble.SituationalHeading, text);
     }
 
-    private static void WriteConfiguration(string profileDirectory, string mode)
-    {
-        DevCraftProfileConfiguration configuration = mode switch
-        {
-            "file" => new DevCraftProfileConfiguration([], [], [], [], [], [], [], true),
-            "database" => new DevCraftProfileConfiguration([], [], [], [], [], [], [], true, SituationScale.Sprint, SituationStorage.Database, ConnectionString),
-            _ => new DevCraftProfileConfiguration([], [], [], [], [], [], []),
-        };
-
-        DevCraftProfileConfigurationWriter.Write(profileDirectory, configuration);
-    }
-
-    private static string TerminalHandoffGuidance(string profileDirectory)
-    {
-        return SituationPromptContextBuilder.Build(profileDirectory).ReplaceLineEndings("\n").Trim();
-    }
+    /// <summary>The instructions for a profile, with the situational section on unless <paramref name="mode"/> is "disabled".</summary>
+    private static string Build(string profileDirectory, string mode) =>
+        DesktopAgentInstructionsBuilder.Build(
+            new DevCraft.Core.Automation.PreambleContext(profileDirectory, "http://127.0.0.1:5517", "/data/api-token"),
+            mode != "disabled");
 
     private static void AssertAlwaysRooted(string text, string fileName, string fullPath)
     {

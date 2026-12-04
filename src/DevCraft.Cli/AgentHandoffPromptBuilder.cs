@@ -7,7 +7,8 @@ public static class AgentHandoffPromptBuilder
         ProjectDevCraftConfiguration projectConfiguration,
         DevCraftFeature? feature,
         string instruction,
-        string startingPrompt)
+        string startingPrompt,
+        bool? situationEnabled = null)
     {
         string profileDirectory = context.ProfileDirectory;
         string repoConfigurationPath = string.IsNullOrWhiteSpace(projectConfiguration.ProjectKey)
@@ -27,7 +28,10 @@ public static class AgentHandoffPromptBuilder
                 - Work item URL: {feature.ExternalReference ?? "None"}
                 - Branch: {feature.Branch ?? "None"}
                 """;
-        string situationContext = SituationPromptContextBuilder.Build(profileDirectory);
+        // Situational awareness comes only through the DevCraft API (TASK-084); the handoff writes no situation files.
+        string situationContext = situationEnabled is { } enabled
+            ? SituationPromptContextBuilder.Build(enabled)
+            : SituationPromptContextBuilder.Build();
 
         string prompt = $"""
             You are running DevCraft for this repository.
