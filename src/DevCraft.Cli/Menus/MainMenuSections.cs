@@ -1,3 +1,5 @@
+using DevCraft.Cli.WorkItems;
+
 namespace DevCraft.Cli.Menus;
 
 /// <summary>Which screen each main menu entry opens, and the cross-package screens. Each package adds its own lines.</summary>
@@ -5,9 +7,11 @@ public static class MainMenuSections
 {
     public static IReadOnlyDictionary<string, ICliSection> Create() => new Dictionary<string, ICliSection>
     {
+        [MainMenu.WorkItems] = new WorkItemsMenu(),
     };
 
     public static void Wire(CliScreens screens)
     {
+        screens.OpenWorkItem = (session, id) => new WorkItemDetailScreen(session).Show(id);
     }
 }
