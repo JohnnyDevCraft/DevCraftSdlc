@@ -21,7 +21,7 @@ public sealed class V1SituationReport
     /// <summary>Existing rows the source says were compressed but that have since been rolled up; their link is kept.</summary>
     public int AlreadyRolledUp { get; set; }
 
-    public List<string> AlreadyRolledUpRecords { get; } = [];
+    public List<string> AlreadyRolledUpRecords { get; set; } = [];
 
     /// <summary>Rows with no Version 1 RowId that got an id derived from their content (AN-13).</summary>
     public int DerivedIds { get; set; }
@@ -32,5 +32,5 @@ public sealed class V1SituationReport
     /// <summary>Uncompressed summaries of the scale's top level, which is terminal by design (informational).</summary>
     public int TopLevelSummaries { get; set; }
 
-    public List<string> Errors { get; } = [];
+    public List<string> Errors { get; set; } = [];
 }

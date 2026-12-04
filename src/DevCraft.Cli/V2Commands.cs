@@ -61,7 +61,8 @@ public static class V2Commands
     public static int Migrate(string profileDirectory, TextWriter output) =>
         Migrate(profileDirectory, output, DataFolders.AppConfigPath());
 
-    public static int Migrate(string profileDirectory, TextWriter output, string appConfigPath)
+    public static int Migrate(string profileDirectory, TextWriter output, string appConfigPath,
+        Func<string, DevCraftProfileConfiguration, ISituationStore>? openSituationStore = null)
     {
         AppConfigStore.Merge(appConfigPath);
         var config = AppConfigStore.Load(appConfigPath);
@@ -76,10 +77,19 @@ public static class V2Commands
             return ready;
         }
 
-        var report = new V1Migrator(profileDirectory, appConfigPath, db).Migrate();
+        var report = new V1Migrator(profileDirectory, appConfigPath, db, openSituationStore).Migrate();
         output.WriteLine($"Version 1 files backed up to {report.BackupFolder} (they were not changed).");
         output.WriteLine($"Projects: {report.ProjectsMigrated}  Repos: {report.ReposMigrated}  Features: {report.FeaturesMigrated}  Documents: {report.DocumentsMigrated}");
         output.WriteLine($"Library items: {report.LibraryItemsMigrated}  People: {report.PeopleMigrated}  Log entries: {report.LogEntriesMigrated}  Summaries: {report.SummariesMigrated}");
+        if (report.Situation is not null)
+        {
+            output.WriteLine("Situational awareness:");
+            foreach (var line in Situation.SituationImportReportFormatter.Lines(report.Situation, includeErrors: false))
+            {
+                output.WriteLine($"  {line}");
+            }
+        }
+
         if (report.Unmapped.Count > 0)
         {
             output.WriteLine("Not migrated:");
