@@ -216,7 +216,7 @@ Confirmed in Clarification C2. Anything not listed defaults to "kept, adapted to
 |---|---|---|
 | `devcraft mcp` | Kept | Unchanged; stdout carries only protocol frames |
 | `devcraft service ...` | Kept | Unchanged |
-| `devcraft migrate` | Kept | Unchanged; the only path that writes the database directly |
+| `devcraft migrate` | Kept | Unchanged; the only path that writes the database directly. Stop the service before running it |
 | `devcraft` (no argument) | Adapted | Probes the service, resolves scope, opens the new main menu; no `.devcraft` setup |
 | `devcraft -force` | Kept | Repository `.devcraft` repair only |
 | Startup service hint (`ServiceHint`) | Superseded | The service recovery menu (status, install or start, retry, settings, exit) |
@@ -234,6 +234,9 @@ Confirmed in Clarification C2. Anything not listed defaults to "kept, adapted to
 | `devcraft merge` | Superseded | Prints "Import library content under Library > Import Existing Library" and exits 0 |
 | `devcraft select-agent` | Superseded | Prints "Configure agents under Agents > Agent Systems" and exits 0 |
 | Supported terminal clients (`SupportedClients`, incl. GitHub Copilot) | Superseded | Agents > Agent Systems. Copilot users lose the legacy client: the agent system scanner knows Claude Code and Codex only, and there is no route to create a system |
+| Logging menu (add, view and compress entries in the profile situation files) | Adapted | Situational Awareness > Manage Log Entries through `/api/sa-log`; compression is replaced by Summarize under Manage Summaries. The profile `situation/*.json` files are only read by `devcraft migrate` and the v1 import |
+| Situational Conversation menu | Kept, adapted | Situational Awareness > Situational Conversation; the prompt is built from API data and the entry is shown only while situational awareness is enabled |
+| Skills menu (run a profile skill) | Adapted | Library > Skills > Run skill, with the current database text. The legacy `DevCraftMenuCommand` that still holds this menu is not reachable from `devcraft` |
 | Configure DevCraft menu | Removed | DevCraft Settings (Package 8); the profile `configure.json` stays on disk untouched |
 | Add DevCraft To Desktop Agent | Adapted | DevCraft Settings > Desktop Agent Instructions, built by the service |
 | Configure DevCraft > Import Settings (agent launch) | Superseded | DevCraft Settings > Import Existing Library |
