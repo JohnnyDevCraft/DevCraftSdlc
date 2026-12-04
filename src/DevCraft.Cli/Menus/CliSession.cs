@@ -28,7 +28,7 @@ public sealed class CliSession(
     public CliScreens Screens { get; } = new();
 
     /// <summary>
-    /// Runs an API call; while the service is unreachable, shows recovery and retries. A change that was sent but got no
+    /// Runs an API call; while the service is unreachable or refuses the token, shows recovery and retries. A change that was sent but got no
     /// answer is returned without a retry, because the service may have applied it. Exit throws <see cref="CliExitException"/>.
     /// </summary>
     public T Call<T>(Func<CancellationToken, Task<T>> call)
@@ -37,6 +37,18 @@ public sealed class CliSession(
         while (true)
         {
             T result = call(CancellationToken.None).GetAwaiter().GetResult();
+            if (result.Kind == ApiResultKind.Unauthorized)
+            {
+                // S10: a refused token (the service moved to another data folder) is a recovery case; 401 means
+                // nothing was applied, so Retry is safe.
+                if (!Recovery.Recover(result.Message ?? "The DevCraft service refused the API token."))
+                {
+                    throw new CliExitException();
+                }
+
+                continue;
+            }
+
             if (result.Kind != ApiResultKind.Unreachable)
             {
                 return result;
