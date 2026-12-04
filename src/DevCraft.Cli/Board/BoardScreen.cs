@@ -24,8 +24,7 @@ public sealed class BoardScreen(FeatureTools tools) : ICliSection
     public void Run(CliSession session)
     {
         bool includeClosed = false;
-        Guid? projectFilter = null;
-        Guid? workItemFilter = null;
+        BoardFilter filter = BoardFilter.None;
         while (true)
         {
             ApiResult<BoardResponse> board = session.Call(ct => session.Client.GetBoardAsync(includeClosed, ct));
@@ -36,15 +35,12 @@ public sealed class BoardScreen(FeatureTools tools) : ICliSection
             }
 
             List<FeatureCard> inScope = InScope(board.Value, session);
-            List<FeatureCard> shown = inScope
-                .Where(c => projectFilter is null || c.Project.Id == projectFilter)
-                .Where(c => workItemFilter is null || c.WorkItem.Id == workItemFilter)
-                .ToList();
+            List<FeatureCard> shown = inScope.Where(filter.Matches).ToList();
 
             NavigationResult result = session.Console.NavigateList(new NavigationListOptions(
                 Title,
                 shown.Select(c => new NavigationItem(c.Id.ToString(), Label(c))).ToList(),
-                Notes(board.Value, includeClosed, inScope, projectFilter, workItemFilter),
+                Notes(board.Value, includeClosed, filter),
                 Hints));
 
             switch (result.Intent)
@@ -55,7 +51,7 @@ public sealed class BoardScreen(FeatureTools tools) : ICliSection
                     includeClosed = !includeClosed;
                     break;
                 case NavigationIntent.Filter:
-                    (projectFilter, workItemFilter) = ChooseFilter(session, inScope, projectFilter, workItemFilter);
+                    filter = ChooseFilter(session, inScope, filter);
                     break;
                 case NavigationIntent.New:
                     session.Console.WriteStatus(NewHint);
@@ -118,27 +114,16 @@ public sealed class BoardScreen(FeatureTools tools) : ICliSection
             .Where(c => session.Scope.IsGlobal || c.Project.Id == session.Scope.ProjectId)
             .ToList();
 
-    private static List<string> Notes(BoardResponse board, bool includeClosed, List<FeatureCard> inScope, Guid? projectFilter, Guid? workItemFilter)
+    private static List<string> Notes(BoardResponse board, bool includeClosed, BoardFilter filter)
     {
         List<string> notes =
         [
             includeClosed ? "Complete and Canceled shown (t hides them)" : "Complete and Canceled hidden (t shows them)",
         ];
 
-        List<string> filters = [];
-        if (inScope.FirstOrDefault(c => c.Project.Id == projectFilter) is { } project)
+        if (filter.Note() is { } note)
         {
-            filters.Add($"project {project.Project.Name}");
-        }
-
-        if (inScope.FirstOrDefault(c => c.WorkItem.Id == workItemFilter) is { } item)
-        {
-            filters.Add($"work item {WorkItemLabel(item.WorkItem)}");
-        }
-
-        if (filters.Count > 0)
-        {
-            notes.Add($"Filter: {string.Join(", ", filters)} (/ changes it)");
+            notes.Add(note);
         }
 
         IReadOnlyList<string> errors = board.Report?.Errors ?? [];
@@ -151,27 +136,31 @@ public sealed class BoardScreen(FeatureTools tools) : ICliSection
         return notes;
     }
 
-    private static (Guid? Project, Guid? WorkItem) ChooseFilter(CliSession session, List<FeatureCard> inScope, Guid? project, Guid? workItem)
+    private static BoardFilter ChooseFilter(CliSession session, List<FeatureCard> inScope, BoardFilter filter)
     {
         string kind = session.Console.Select("Filter the board", [FilterByProject, FilterByWorkItem, ClearFilters, Back]);
         if (kind == ClearFilters)
         {
-            return (null, null);
+            return BoardFilter.None;
         }
 
         if (kind == FilterByProject)
         {
             List<(Guid Id, string Label)> projects = Distinct(inScope.Select(c => (c.Project.Id, c.Project.Name)));
-            return (Pick(session, "Show which project?", projects) ?? project, workItem);
+            return Pick(session, "Show which project?", projects) is { } project
+                ? filter with { ProjectId = project.Id, ProjectLabel = project.Label }
+                : filter;
         }
 
         if (kind == FilterByWorkItem)
         {
             List<(Guid Id, string Label)> items = Distinct(inScope.Select(c => (c.WorkItem.Id, WorkItemLabel(c.WorkItem))));
-            return (project, Pick(session, "Show which work item?", items) ?? workItem);
+            return Pick(session, "Show which work item?", items) is { } item
+                ? filter with { WorkItemId = item.Id, WorkItemLabel = item.Label }
+                : filter;
         }
 
-        return (project, workItem);
+        return filter;
     }
 
     private static string WorkItemLabel(CardWorkItem item) => $"{item.TitleId} {item.Name}";
@@ -186,9 +175,9 @@ public sealed class BoardScreen(FeatureTools tools) : ICliSection
             .ToList();
     }
 
-    private static Guid? Pick(CliSession session, string title, List<(Guid Id, string Label)> rows)
+    private static (Guid Id, string Label)? Pick(CliSession session, string title, List<(Guid Id, string Label)> rows)
     {
         string choice = session.Console.Select(title, [.. rows.Select(r => r.Label), Back]);
-        return choice == Back ? null : rows.First(r => r.Label == choice).Id;
+        return choice == Back ? null : rows.First(r => r.Label == choice);
     }
 }

@@ -74,6 +74,26 @@ public sealed class BoardScreenTests
     }
 
     [Fact]
+    public void FilterNoteStaysWhenNothingMatches()
+    {
+        var alpha = BoardTestData.Card("Alpha card", project: BoardTestData.Alpha);
+        var betaDone = BoardTestData.Card("Beta done", FeatureStatus.Complete, project: BoardTestData.Beta);
+        var api = new FakeApi()
+            .On("GET", "/api/board", BoardTestData.Board([alpha]))
+            .On("GET", "/api/board?includeClosed=true", BoardTestData.Board([alpha, betaDone]));
+        var console = new FakeConsoleInteraction([], [BoardScreen.FilterByProject, "Beta"]);
+        console.EnqueueNavigation(NavigationIntent.Toggle);
+        console.EnqueueNavigation(NavigationIntent.Filter);
+        console.EnqueueNavigation(NavigationIntent.Toggle);
+
+        Screen().Run(CliSessions.Create(api, console));
+
+        var hidden = console.NavigationOptions[3];
+        Assert.Empty(hidden.Items);
+        Assert.Contains("Filter: project Beta (/ changes it)", hidden.Notes!);
+    }
+
+    [Fact]
     public void WorkItemFilter()
     {
         var one = BoardTestData.WorkItem(1, "One");
