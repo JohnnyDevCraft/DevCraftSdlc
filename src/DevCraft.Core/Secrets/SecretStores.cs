@@ -79,19 +79,29 @@ internal static partial class SecretRules
         }
     }
 
-    /// <summary>Trello keys and tokens are letters and digits; anything else is refused before reaching a tool.</summary>
+    /// <summary>
+    /// The longest value a store accepts. Windows Credential Manager holds 2,560 bytes and values are written as UTF-16,
+    /// so 1,280 characters is the limit common to every store (Research T4, D2).
+    /// </summary>
+    public const int MaxValueLength = 1280;
+
+    /// <summary>
+    /// Trello keys and tokens and Manager refresh tokens use the URL-safe set <c>A-Za-z0-9._~-</c>, none of which needs
+    /// quoting on a <c>security -i</c> line; anything else is refused before reaching a tool.
+    /// </summary>
     public static void CheckValue(string value)
     {
-        if (!Value().IsMatch(value))
+        if (value.Length > MaxValueLength || !Value().IsMatch(value))
         {
-            throw new SecretStoreException("A secret may contain only letters and digits.");
+            throw new SecretStoreException(
+                $"A secret must be 1 to {MaxValueLength} characters of letters, digits, '.', '_', '~' or '-'.");
         }
     }
 
-    [GeneratedRegex("^[a-z0-9][a-z0-9.-]{0,63}$")]
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9.-]{0,63}\z")]
     private static partial Regex Name();
 
-    [GeneratedRegex("^[A-Za-z0-9]{1,512}$")]
+    [GeneratedRegex(@"^[A-Za-z0-9._~-]+\z")]
     private static partial Regex Value();
 }
 
