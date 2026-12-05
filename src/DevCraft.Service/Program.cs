@@ -52,6 +52,7 @@ builder.Services.AddSingleton<TickCoordinator>();
 builder.Services.AddSingleton<RunEndpoints.Reporter>();
 builder.Services.AddSingleton<FeatureEndpoints.Actions>();
 builder.Services.AddHttpClient("trello", client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddManagerSyncApi();
 builder.Services.AddSingleton(_ => DevCraft.Core.Secrets.SecretStores.ForCurrentPlatform());
 builder.Services.AddSingleton<DevCraft.Core.Watchers.ITrelloApiFactory>(sp =>
     new DevCraft.Core.Watchers.TrelloHttpApiFactory(() => sp.GetRequiredService<IHttpClientFactory>().CreateClient("trello")));
