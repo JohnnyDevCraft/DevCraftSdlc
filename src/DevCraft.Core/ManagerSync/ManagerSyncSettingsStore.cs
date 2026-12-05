@@ -1,15 +1,17 @@
 using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain.ManagerSync;
+using DevCraft.Core.Secrets;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Core.ManagerSync;
 
 /// <summary>
 /// Reads and updates the single Manager settings row (D1, R2, R5, R8). The first read creates it with an installation
-/// key (a new GUID) and the host name. All validation lives here, not in the endpoint.
+/// key (a new GUID) and the host name. All validation lives here, not in the endpoint. A change of the effective origin
+/// is saved in one transaction with <see cref="ManagerOriginChange"/> (R3).
 /// </summary>
-public sealed class ManagerSyncSettingsStore(IDbContextFactory<DevCraftDbContext> factory, IClock clock)
+public sealed class ManagerSyncSettingsStore(IDbContextFactory<DevCraftDbContext> factory, ManagerOriginChange originChange, IClock clock)
 {
     public const int InstallationNameMaxLength = 255;
     public const int ClientIdMaxLength = 255;
@@ -43,16 +45,41 @@ public sealed class ManagerSyncSettingsStore(IDbContextFactory<DevCraftDbContext
         {
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
             var settings = await LoadOrCreateAsync(db, cancellationToken);
+            var oldOrigin = EffectiveOrigin(settings);
             var errors = Apply(request, settings);
             if (errors.Count > 0)
             {
                 return ManagerSettingsUpdateResult.Invalid(errors);
             }
 
+            var newOrigin = EffectiveOrigin(settings);
+            var originChanged = !string.Equals(oldOrigin, newOrigin, StringComparison.Ordinal);
+            if (originChanged && request.ClientIdOverride is null)
+            {
+                // A client ID override belongs to one server (A13); it does not follow the operator to another one.
+                settings.ClientIdOverride = null;
+            }
+
             settings.UpdatedAt = clock.UtcNow;
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
+            if (originChanged)
+            {
+                try
+                {
+                    await originChange.ApplyAsync(db, settings.InstallationKey!.Value, newOrigin, cancellationToken);
+                }
+                catch (SecretStoreException exception)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return ManagerSettingsUpdateResult.Refused(
+                        $"The Manager URL was not changed: the stored sign-in for the old Manager could not be removed ({exception.Message}).");
+                }
+            }
+
+            await transaction.CommitAsync(cancellationToken);
             db.Entry(settings).State = EntityState.Detached;
-            return new ManagerSettingsUpdateResult(settings, errors, false);
+            return new ManagerSettingsUpdateResult(settings, errors, originChanged);
         }
         finally
         {

@@ -24,6 +24,11 @@ public static class ManagerEndpoints
         manager.MapPut("/settings", async (ManagerSettingsRequest body, ManagerSyncSettingsStore store, EventHub events, IServiceActivityLog log, CancellationToken cancellationToken) =>
         {
             var result = await store.UpdateAsync(body, cancellationToken);
+            if (result.Refusal is not null)
+            {
+                return Results.Conflict(new { ok = false, error = result.Refusal });
+            }
+
             if (!result.Ok)
             {
                 return Results.BadRequest(new { error = string.Join(" ", result.Errors.Values), errors = result.Errors });

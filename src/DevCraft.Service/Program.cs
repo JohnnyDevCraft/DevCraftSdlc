@@ -65,6 +65,7 @@ builder.Services.AddSingleton<TrelloWatcherMonitor>();
 builder.Services.AddSingleton<DevCraft.Core.IClock>(DevCraft.Core.SystemClock.Instance);
 builder.Services.AddSingleton(_ => new DevCraft.Core.ManagerSync.ManagerErrorRedactor(
     Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), environment.DataFolder));
+builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerOriginChange>();
 builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerSyncSettingsStore>();
 builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerSyncStatusReader>();
 builder.Services.AddHostedService<LoopService>();
