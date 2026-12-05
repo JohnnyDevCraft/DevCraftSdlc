@@ -84,8 +84,8 @@ public sealed class ManagerSyncApiContractTests
         ["put-batch"] = new(
             async api => (await api.PutBatchAsync(Context, SessionId, 3, new ManagerSyncBatch("projects",
             [
-                new ManagerSyncRecord(RecordId, 7, Deleted: false, DeletedAt: null, Data: new JsonObject { ["name"] = "Alpha" }),
-                new ManagerSyncRecord(EventId, 8, Deleted: true, DeletedAt: LocalTime, Data: null),
+                new ManagerSyncWireRecord(RecordId, 7, Deleted: false, DeletedAt: null, Data: new JsonObject { ["name"] = "Alpha" }),
+                new ManagerSyncWireRecord(EventId, 8, Deleted: true, DeletedAt: LocalTime, Data: null),
             ]))).Succeeded,
             HttpStatusCode.OK, BatchResponse("Processed"), "PUT", "/api/v1/sync/sessions/0d6b1c9e-2f3a-4b5c-8d7e-9f0a1b2c3d4e/batches/3",
             Bearer: true, InstallationHeader: true, "application/json",
