@@ -9,8 +9,6 @@ namespace DevCraft.Core.Tests;
 /// <summary>Schema version 9 adds the legacy-summarized marker to log entries and summaries (R7.11, R9.7).</summary>
 public class SchemaUpgradeV9Tests
 {
-    private static readonly DateTime Monday = new(2026, 11, 23, 9, 0, 0, DateTimeKind.Utc);
-
     [Fact]
     public void UpgradeFromV8KeepsDataAndAddsMarker()
     {
@@ -18,13 +16,7 @@ public class SchemaUpgradeV9Tests
         Guid entryId, weeklyId;
         using (var context = directory.CreateContext())
         {
-            var entry = new SALogEntry { Contents = "Met the platform team", LogDate = Monday };
-            var weekly = new LogSummary { Contents = "Week one", SummaryType = SummaryType.Weekly, DateCreated = Monday };
-            context.SALogEntries.Add(entry);
-            context.LogSummaries.Add(weekly);
-            context.SaveChanges();
-            entryId = entry.Id;
-            weeklyId = weekly.Id;
+            (entryId, weeklyId) = SchemaUpgradeSeed.Representative(context);
             SchemaShapes.ShapeAsVersion(context, 8);
         }
 
@@ -40,8 +32,7 @@ public class SchemaUpgradeV9Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(9, DatabaseInitializer.CurrentSchemaVersion);
-            Assert.Equal(9, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             var entry = context.SALogEntries.Single();
             Assert.Equal(entryId, entry.Id);
             Assert.Equal("Met the platform team", entry.Contents);
@@ -58,7 +49,9 @@ public class SchemaUpgradeV9Tests
                 ApiToken = "secret-token-value",
                 BuiltInAgents = new BuiltInAgentChoice("Claude Code", "sonnet", "medium"),
             };
-            context.AgentSystems.Add(new AgentSystem { Name = "Claude Code", Executable = "claude", Arguments = "-p", ModelArg = "--model", Active = true });
+            var system = context.AgentSystems.Single();
+            system.ModelArg = "--model";
+            system.Active = true;
             context.SaveChanges();
             var engine = new AutomationEngine(context, options, new FakeClock(), new FakeAgentLauncher(), new FakeGitInspector(),
                 new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(options));

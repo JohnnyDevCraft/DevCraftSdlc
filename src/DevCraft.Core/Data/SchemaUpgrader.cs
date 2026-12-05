@@ -144,6 +144,8 @@ public static class SchemaUpgrader
             ("SALogEntries", "LegacySummarized", AddBoolColumn(provider, "SALogEntries", "LegacySummarized")),
             ("LogSummaries", "LegacySummarized", AddBoolColumn(provider, "LogSummaries", "LegacySummarized")),
         ],
+        // Version 10 (WI-128, 2.0.0-beta.13): remote input marker on the Feature log (D9, R33). No data step.
+        9 => [("FeatureLogs", "Origin", AddShortTextColumn(provider, "FeatureLogs", "Origin"))],
         _ => [],
     };
 
@@ -158,6 +160,8 @@ public static class SchemaUpgrader
         2 => ["TrelloWatchers"],
         // Version 5 (2.0.0-beta.5): Trello cards that failed to import (CL-008).
         4 => ["TrelloCardFailures"],
+        // Version 10 (WI-128, 2.0.0-beta.13): two-way DevCraft Manager integration (D1, D5, D10).
+        9 => ["ManagerSyncSettings", "ManagerSyncStates", "ManagerSyncRecords", "ManagerDirectiveJournal"],
         _ => [],
     };
 
@@ -230,6 +234,22 @@ public static class SchemaUpgrader
         }
 
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NOT NULL DEFAULT '{defaultValue}'";
+    }
+
+    /// <summary>A nullable text column of at most 32 characters, matching <c>HasMaxLength(32)</c> in the model.</summary>
+    private static string AddShortTextColumn(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] nvarchar(32) NULL";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` varchar(32) NULL";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";
     }
 
     private static string AddBoolColumn(string provider, string table, string column)

@@ -219,6 +219,9 @@ public class FeatureLog
     public Agent? Agent { get; set; }
     public Guid? ReviewAgentId { get; set; }
     public ReviewAgent? ReviewAgent { get; set; }
+
+    /// <summary>Where the entry came from when not typed locally, for example <c>Manager</c> for remote input (D9, R33).</summary>
+    public string? Origin { get; set; }
 }
 
 public class Person
