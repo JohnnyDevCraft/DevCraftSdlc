@@ -31,7 +31,7 @@ public static class ManagerSyncErrorClassifier
             _ => ManagerSyncErrorKind.Unexpected,
         };
 
-        if (kind is ManagerSyncErrorKind.PayloadTooLarge or ManagerSyncErrorKind.RateLimited || string.IsNullOrWhiteSpace(message))
+        if (!KeepsServerMessage(kind) || string.IsNullOrWhiteSpace(message))
         {
             return Fixed(kind, status);
         }
@@ -55,6 +55,16 @@ public static class ManagerSyncErrorClassifier
         };
         return Fixed(kind, status);
     }
+
+    /// <summary>
+    /// Manager's text is shown only where it adds detail the kind cannot (which conflict, which field) or where it is
+    /// one of the table's known sentences. Anything unrecognised gets a fixed sentence, so an unexpected body cannot leak.
+    /// </summary>
+    private static bool KeepsServerMessage(ManagerSyncErrorKind kind) => kind is ManagerSyncErrorKind.Conflict
+        or ManagerSyncErrorKind.EpochConflict or ManagerSyncErrorKind.Validation or ManagerSyncErrorKind.NotFound
+        or ManagerSyncErrorKind.ScopeMissing or ManagerSyncErrorKind.InstallationKeyMissing or ManagerSyncErrorKind.UnknownInstallation
+        or ManagerSyncErrorKind.NotAuthorizedForInstallation or ManagerSyncErrorKind.Disconnected or ManagerSyncErrorKind.Disabled
+        or ManagerSyncErrorKind.OwnedByOtherAccount or ManagerSyncErrorKind.DesktopClientNotConfigured;
 
     private static ManagerSyncError Fixed(ManagerSyncErrorKind kind, int status) => new(kind, status, ManagerSyncErrorMessages.Fixed(kind, status));
 

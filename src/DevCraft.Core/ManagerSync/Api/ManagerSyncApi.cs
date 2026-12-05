@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using DevCraft.Core.Logging;
+using Microsoft.Extensions.Logging;
 
 namespace DevCraft.Core.ManagerSync.Api;
 
@@ -9,7 +11,7 @@ namespace DevCraft.Core.ManagerSync.Api;
 /// time limit (<see cref="ManagerSyncTimeouts"/>); a timeout, network failure or unreadable success body is a
 /// <see cref="ManagerSyncErrorKind.ServerFailure"/> with a fixed message, never the exception text.
 /// </summary>
-public sealed class ManagerSyncApi(Func<HttpClient> client, ManagerSyncTimeouts? timeouts = null) : IManagerSyncApi
+public sealed class ManagerSyncApi(Func<HttpClient> client, ManagerSyncTimeouts? timeouts = null, IServiceActivityLog? log = null) : IManagerSyncApi
 {
     private readonly ManagerSyncTimeouts _timeouts = timeouts ?? ManagerSyncTimeouts.Default;
 
@@ -126,12 +128,28 @@ public sealed class ManagerSyncApi(Func<HttpClient> client, ManagerSyncTimeouts?
         ? envelope.Data
         : default;
 
+    /// <summary>
+    /// Sends one request and logs a failure as one Warning with the method, path, kind and status only: never headers,
+    /// bodies or exception text, so no token, code or verifier can reach the service log (R15).
+    /// </summary>
     private async Task<ManagerSyncResult<T>> SendAsync<T>(Func<HttpRequestMessage> build, Func<string, T?> read, bool token, CancellationToken cancellationToken)
+    {
+        using var request = build();
+        var result = await SendAsync(request, read, token, cancellationToken);
+        if (result.Error is { } error && log is not null)
+        {
+            log.Log(LogLevel.Warning, "Manager", token ? "token" : "api",
+                $"{request.Method} {request.RequestUri!.AbsolutePath} failed: {error.Kind}{(error.HttpStatus is { } status ? $" (HTTP {status})" : "")}");
+        }
+
+        return result;
+    }
+
+    private async Task<ManagerSyncResult<T>> SendAsync<T>(HttpRequestMessage request, Func<string, T?> read, bool token, CancellationToken cancellationToken)
     {
         var limit = token ? _timeouts.Token : _timeouts.Api;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(limit);
-        using var request = build();
 
         int status;
         string body;
@@ -144,7 +162,7 @@ public sealed class ManagerSyncApi(Func<HttpClient> client, ManagerSyncTimeouts?
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return ManagerSyncResult<T>.Failure(new(ManagerSyncErrorKind.ServerFailure, null,
-                $"Manager did not answer within {limit.TotalSeconds:0} seconds."));
+                $"Manager did not answer within {limit.TotalSeconds:0.##} seconds."));
         }
         catch (HttpRequestException)
         {

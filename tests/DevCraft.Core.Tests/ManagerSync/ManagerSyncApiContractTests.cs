@@ -281,6 +281,54 @@ public sealed class ManagerSyncApiContractTests
     }
 
     [Fact]
+    public async Task NeverLogsTokens()
+    {
+        string[] secrets = [AccessToken, RefreshToken, AuthorizationCode, CodeVerifier];
+        var echo = string.Join(" ", secrets);
+        var log = new ManagerSyncCapturingLog();
+        var errors = new List<ManagerSyncError>();
+        // A hostile Manager that echoes every secret back in each failure body, and a network layer that puts them in exception text.
+        Func<HttpRequestMessage, HttpResponseMessage>[] failures =
+        [
+            _ => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent($$"""{"message":"{{echo}}"}""") },
+            _ => new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent($$"""{"message":"Unauthenticated. {{echo}}"}""") },
+            _ => new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent($$"""{"error":"invalid_grant","error_description":"{{echo}}","message":"{{echo}}"}""") },
+            _ => throw new HttpRequestException($"Connection refused: {echo}"),
+        ];
+
+        foreach (var respond in failures)
+        {
+            var api = new ManagerSyncApi(() => new HttpClient(new ManagerSyncFakeHandler(respond)), log: log);
+            foreach (var call in Endpoints.Values)
+            {
+                errors.Add((await call(api))!);
+            }
+        }
+
+        var timedOut = new ManagerSyncApi(() => new HttpClient(new HangingHttpHandler()),
+            new ManagerSyncTimeouts(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(50)), log);
+        errors.Add((await timedOut.RefreshTokenAsync(new ManagerSyncTokenRefresh(TokenUrl, ClientId, RefreshToken))).Error!);
+
+        // Every failure is logged once, with the route and the kind, so the log is useful without the secrets.
+        Assert.Equal(errors.Count, log.Entries.Count);
+        Assert.All(log.Entries, e => Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, e.Level));
+        Assert.Contains(log.Entries, e => e.Message.Contains("/api/v1/installations/current") && e.Message.Contains(nameof(ManagerSyncErrorKind.ServerFailure)));
+        Assert.Contains(log.Entries, e => e.Message.Contains("/oauth/token") && e.Message.Contains(nameof(ManagerSyncErrorKind.InvalidGrant)));
+
+        var everything = string.Join("\n",
+            log.AllText(),
+            string.Join("\n", errors.Select(e => $"{e.Message} {e}")),
+            Context.ToString(),
+            new ManagerSyncCodeExchange(TokenUrl, ClientId, AuthorizationCode, CodeVerifier, RedirectUri).ToString(),
+            new ManagerSyncTokenRefresh(TokenUrl, ClientId, RefreshToken).ToString(),
+            new ManagerSyncTokenResponse("Bearer", 3600, AccessToken, RefreshToken).ToString());
+        foreach (var secret in secrets)
+        {
+            Assert.DoesNotContain(secret, everything);
+        }
+    }
+
+    [Fact]
     public void TokenCallsGetSixtySecondsOthersThirty()
     {
         Assert.Equal(TimeSpan.FromSeconds(30), ManagerSyncTimeouts.Default.Api);
