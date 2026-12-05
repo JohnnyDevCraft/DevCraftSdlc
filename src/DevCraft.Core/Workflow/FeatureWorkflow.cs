@@ -285,7 +285,8 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             AgentId = author.AgentId,
             ReviewAgentId = author.ReviewAgentId,
             AgentProcessId = author.ProcessId,
-            // WI-128 R33: author.Origin is written here, the one place a log entry is built, once schema 10 adds FeatureLog.Origin.
+            // WI-128 R33: the one place a log entry is built, so remote input is always marked.
+            Origin = author.Origin,
         };
         db.FeatureLogs.Add(log);
         return log;

@@ -58,6 +58,7 @@ public class WorkflowAuthorTests : IDisposable
         var log = LastLog(feature.Id);
         Assert.Equal("here is the input", log.Content);
         Assert.Equal("directive-42", log.AgentProcessId);
+        Assert.Equal("Manager", log.Origin);
     }
 
     [Fact]
@@ -90,6 +91,7 @@ public class WorkflowAuthorTests : IDisposable
         var log = LastLog(feature.Id);
         Assert.Equal("Moved from Implementation to Approval by Manager (remote).", log.Content);
         Assert.Equal("directive-42", log.AgentProcessId);
+        Assert.Equal("Manager", log.Origin);
     }
 
     [Fact]
@@ -99,6 +101,8 @@ public class WorkflowAuthorTests : IDisposable
 
         Workflow.ManualMove(feature.Id, FeatureStatus.Complete, false, false, confirmed: true, LogAuthor.Operator);
 
-        Assert.Equal("Moved from Implementation to Complete by the operator.", LastLog(feature.Id).Content);
+        var log = LastLog(feature.Id);
+        Assert.Equal("Moved from Implementation to Complete by the operator.", log.Content);
+        Assert.Null(log.Origin);
     }
 }
