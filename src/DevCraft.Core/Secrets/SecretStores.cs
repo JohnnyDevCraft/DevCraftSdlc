@@ -106,15 +106,33 @@ internal static partial class SecretRules
 }
 
 /// <summary>macOS Keychain through <c>/usr/bin/security</c>; writes go through <c>security -i</c> on standard input.</summary>
-public sealed class MacKeychainSecretStore(ISecretProcess process) : ISecretStore
+public sealed class MacKeychainSecretStore : ISecretStore
 {
     private const string Tool = "/usr/bin/security";
     private const int NotFound = 44;
 
+    /// <summary><c>security -i</c> reads lines into a 4,096-character buffer and runs anything past it as a new command.</summary>
+    internal const int MaxCommandLine = 4096;
+
+    private readonly ISecretProcess _process;
+    private readonly Action<string> _checkValue;
+
+    public MacKeychainSecretStore(ISecretProcess process)
+        : this(process, SecretRules.CheckValue)
+    {
+    }
+
+    /// <summary>Tests relax the value rule to reach the command-line limit, which the rule alone never lets a value reach.</summary>
+    internal MacKeychainSecretStore(ISecretProcess process, Action<string> checkValue)
+    {
+        _process = process;
+        _checkValue = checkValue;
+    }
+
     public string? Get(string name)
     {
         SecretRules.CheckName(name);
-        var result = process.Run(Tool, ["find-generic-password", "-s", SecretRules.Service, "-a", name, "-w"]);
+        var result = _process.Run(Tool, ["find-generic-password", "-s", SecretRules.Service, "-a", name, "-w"]);
         return result.ExitCode switch
         {
             0 => result.Output.Trim(),
@@ -126,8 +144,15 @@ public sealed class MacKeychainSecretStore(ISecretProcess process) : ISecretStor
     public void Set(string name, string value)
     {
         SecretRules.CheckName(name);
-        SecretRules.CheckValue(value);
-        var result = process.Run(Tool, ["-i"], $"add-generic-password -U -s {SecretRules.Service} -a {name} -w {value}\n");
+        _checkValue(value);
+        var line = $"add-generic-password -U -s {SecretRules.Service} -a {name} -w {value}\n";
+        if (line.Length >= MaxCommandLine)
+        {
+            throw new SecretStoreException(
+                $"The secret '{name}' is too long for the macOS Keychain tool: its command line would reach {MaxCommandLine} characters.");
+        }
+
+        var result = _process.Run(Tool, ["-i"], line);
         if (result.ExitCode != 0)
         {
             throw new SecretStoreException($"The macOS Keychain could not be written: {result.Output.Trim()}");
@@ -137,7 +162,7 @@ public sealed class MacKeychainSecretStore(ISecretProcess process) : ISecretStor
     public void Delete(string name)
     {
         SecretRules.CheckName(name);
-        var result = process.Run(Tool, ["delete-generic-password", "-s", SecretRules.Service, "-a", name]);
+        var result = _process.Run(Tool, ["delete-generic-password", "-s", SecretRules.Service, "-a", name]);
         if (result.ExitCode is not 0 and not NotFound)
         {
             throw new SecretStoreException($"The macOS Keychain item could not be removed: {result.Output.Trim()}");
