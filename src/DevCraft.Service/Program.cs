@@ -35,6 +35,7 @@ builder.Services.AddSingleton<IShellRunner>(sp => sp.GetRequiredService<Operator
 builder.Services.AddSingleton(_ => new ServiceLogWriter(
     Path.Combine(environment.DataFolder, "logs"), () => environment.Config.Logging, secrets: [environment.Token]));
 builder.Services.AddSingleton<IServiceActivityLog>(sp => sp.GetRequiredService<ServiceLogWriter>());
+builder.Services.AddSingleton<ILogSecretRegistry>(sp => sp.GetRequiredService<ServiceLogWriter>());
 builder.Services.AddSingleton<ILoggerProvider>(sp => new ServiceLogLoggerProvider(sp.GetRequiredService<IServiceActivityLog>()));
 builder.Services.AddSingleton(sp => new ShellAgentLauncher(
     sp.GetRequiredService<OperatorShell>(),
