@@ -165,6 +165,16 @@ public static class SchemaUpgrader
         _ => [],
     };
 
+    /// <summary>
+    /// The SQL the step from <paramref name="version"/> to the next one runs for the context's provider, without running
+    /// it or opening a connection: the column additions, then each new table with its indexes.
+    /// </summary>
+    internal static IReadOnlyList<string> PlannedSql(DevCraftDbContext context, int version) =>
+    [
+        .. StepsFrom(version, context.Database.ProviderName ?? "").Select(step => step.Sql),
+        .. TablesFrom(version).SelectMany(table => CreateTableSql(context, table)),
+    ];
+
     /// <summary>Creates one table, with its indexes, exactly as EnsureCreated would for this provider.</summary>
     private static void CreateTable(DevCraftDbContext context, string table)
     {
@@ -173,15 +183,20 @@ public static class SchemaUpgrader
             return;
         }
 
+        foreach (var command in CreateTableSql(context, table))
+        {
+            context.Database.ExecuteSqlRaw(command);
+        }
+    }
+
+    private static IEnumerable<string> CreateTableSql(DevCraftDbContext context, string table)
+    {
         var model = context.GetService<IDesignTimeModel>().Model.GetRelationalModel();
         var operations = context.GetService<IMigrationsModelDiffer>().GetDifferences(null, model)
             .Where(o => o is CreateTableOperation create && create.Name == table
                         || o is CreateIndexOperation index && index.Table == table)
             .ToList();
-        foreach (var command in context.GetService<IMigrationsSqlGenerator>().Generate(operations, context.Model))
-        {
-            context.Database.ExecuteSqlRaw(command.CommandText);
-        }
+        return context.GetService<IMigrationsSqlGenerator>().Generate(operations, context.Model).Select(c => c.CommandText);
     }
 
     private static bool TableExists(DevCraftDbContext context, string table) => Selects(context, table, "COUNT(*)");
