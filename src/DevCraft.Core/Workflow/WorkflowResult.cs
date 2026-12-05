@@ -4,13 +4,12 @@ public sealed record WorkflowResult(bool Ok, string? Error = null, string? Warni
 {
     public static readonly WorkflowResult Success = new(true);
 
+    /// <summary>Why <see cref="Warning"/> asks for confirmation; <see cref="Workflow.ConfirmationReasons.None"/> without a warning.</summary>
+    public ConfirmationReasons ConfirmationReasons { get; init; }
+
     public static WorkflowResult Fail(string error) => new(false, error);
 
-    public static WorkflowResult NeedsConfirmation(string warning) => new(false, null, warning);
-}
-
-/// <summary>Who wrote a Feature log entry (FE-6). Neither id set means the operator or DevCraft itself.</summary>
-public sealed record LogAuthor(Guid? AgentId = null, Guid? ReviewAgentId = null, string? ProcessId = null)
-{
-    public static readonly LogAuthor Operator = new();
+    /// <summary>A warning the caller must confirm. Without listed reasons it counts as <see cref="Workflow.ConfirmationReasons.Other"/>.</summary>
+    public static WorkflowResult NeedsConfirmation(string warning, ConfirmationReasons reasons = ConfirmationReasons.Other) =>
+        new(false, null, warning) { ConfirmationReasons = reasons };
 }

@@ -3,6 +3,7 @@ using DevCraft.Core;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Workflow;
+using DevCraft.Service.Operations;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Service.Endpoints;
@@ -92,31 +93,8 @@ public static class WorkItemEndpoints
         });
 
         // Hides the error shown on work item detail, only when it is still the current one (WI-4 R2.2, R2.3).
-        items.MapPost("/{id:guid}/dismiss-error", async (Guid id, DismissErrorRequest body, IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
-        {
-            await using var db = await factory.CreateDbContextAsync();
-            var item = await db.WorkItems.FirstOrDefaultAsync(w => w.Id == id);
-            if (item is null)
-            {
-                return ApiResults.NotFound("Work Item");
-            }
-
-            if (item.LastError is null)
-            {
-                return Results.Conflict(new { ok = false, error = "There is no error to dismiss." });
-            }
-
-            var errorAt = body.ErrorAt is { } at ? WorkItem.TruncateToMicroseconds(at) : (DateTime?)null;
-            if (errorAt?.Ticks != item.LastErrorAt?.Ticks)
-            {
-                return Results.Conflict(new { ok = false, error = "A newer error has been raised. Reload to see it." });
-            }
-
-            item.DismissError(SystemClock.Instance.UtcNow);
-            await db.SaveChangesAsync();
-            events.Publish("workitem", id);
-            return Results.Ok(new { ok = true });
-        });
+        items.MapPost("/{id:guid}/dismiss-error", async (Guid id, DismissErrorRequest body, WorkItemOperations operations) =>
+            ApiResults.From(await operations.DismissErrorAsync(id, body.ErrorAt, OperationContext.Operator)));
 
         items.MapPost("", async (WorkItemRequest body, IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
         {
@@ -193,31 +171,11 @@ public static class WorkItemEndpoints
             return Linked(id, new WorkItemProjectWorkflow(db, SystemClock.Instance).Remove(id, projectId, confirm == true), events, coordinator);
         });
 
-        items.MapPost("/{id:guid}/ready", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
-        {
-            await using var db = await factory.CreateDbContextAsync();
-            var result = new WorkItemWorkflow(db, SystemClock.Instance).MarkReady(id);
-            if (result.Ok)
-            {
-                events.Publish("workitem", id);
-                coordinator.Trigger();
-            }
+        items.MapPost("/{id:guid}/ready", async (Guid id, WorkItemOperations operations) =>
+            ApiResults.From(await operations.MarkReadyAsync(id, OperationContext.Operator)));
 
-            return ApiResults.From(result);
-        });
-
-        items.MapPost("/{id:guid}/rerun-init", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
-        {
-            await using var db = await factory.CreateDbContextAsync();
-            var result = new WorkItemWorkflow(db, SystemClock.Instance).RerunInit(id);
-            if (result.Ok)
-            {
-                events.Publish("workitem", id);
-                coordinator.Trigger();
-            }
-
-            return ApiResults.From(result);
-        });
+        items.MapPost("/{id:guid}/rerun-init", async (Guid id, WorkItemOperations operations) =>
+            ApiResults.From(await operations.RerunInitAsync(id, OperationContext.Operator)));
 
         items.MapPost("/{id:guid}/cancel", async (Guid id, TickCoordinator coordinator, EventHub events) =>
         {

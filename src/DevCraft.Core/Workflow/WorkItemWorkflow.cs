@@ -52,6 +52,34 @@ public sealed class WorkItemWorkflow(DevCraftDbContext db, IClock clock)
         return WorkflowResult.Success;
     }
 
+    /// <summary>
+    /// Hides the current error, only when <paramref name="errorAt"/> names it (WI-4 R2.2, R2.3); a newer error is never
+    /// hidden by a stale request.
+    /// </summary>
+    public WorkflowResult DismissError(Guid id, DateTime? errorAt)
+    {
+        var item = db.WorkItems.FirstOrDefault(w => w.Id == id);
+        if (item is null)
+        {
+            return WorkflowResult.Fail("Work Item not found.");
+        }
+
+        if (item.LastError is null)
+        {
+            return WorkflowResult.Fail("There is no error to dismiss.");
+        }
+
+        var named = errorAt is { } at ? WorkItem.TruncateToMicroseconds(at) : (DateTime?)null;
+        if (named?.Ticks != item.LastErrorAt?.Ticks)
+        {
+            return WorkflowResult.Fail("A newer error has been raised. Reload to see it.");
+        }
+
+        item.DismissError(clock.UtcNow);
+        db.SaveChanges();
+        return WorkflowResult.Success;
+    }
+
     public WorkflowResult Cancel(Guid id)
     {
         var item = db.WorkItems.FirstOrDefault(w => w.Id == id);

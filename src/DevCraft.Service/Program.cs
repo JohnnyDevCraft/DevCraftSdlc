@@ -5,6 +5,7 @@ using DevCraft.Core.Data;
 using DevCraft.Core.Logging;
 using DevCraft.Service;
 using DevCraft.Service.Endpoints;
+using DevCraft.Service.Operations;
 using Microsoft.Extensions.FileProviders;
 
 // `devcraft-service mcp`: the DevCraft MCP server on stdin/stdout. Nothing else may write to stdout in this mode.
@@ -51,7 +52,9 @@ builder.Services.AddSingleton<PullRequestService>();
 builder.Services.AddSingleton<EventHub>();
 builder.Services.AddSingleton<TickCoordinator>();
 builder.Services.AddSingleton<RunEndpoints.Reporter>();
-builder.Services.AddSingleton<FeatureEndpoints.Actions>();
+builder.Services.AddSingleton<OperationRunner>();
+builder.Services.AddSingleton<FeatureOperations>();
+builder.Services.AddSingleton<WorkItemOperations>();
 builder.Services.AddHttpClient("trello", client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton(_ => DevCraft.Core.Secrets.SecretStores.ForCurrentPlatform());
 builder.Services.AddSingleton<DevCraft.Core.Watchers.ITrelloApiFactory>(sp =>
