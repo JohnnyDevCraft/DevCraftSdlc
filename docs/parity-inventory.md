@@ -1,4 +1,4 @@
-# CLI and UI Parity Inventory (2.0.0-beta.12)
+# CLI and UI Parity Inventory (2.0.0-beta.13)
 
 Every UI route, control and API call, its CLI equivalent and the test that covers it (R9.1), and the disposition of
 every existing CLI command and menu action (R9.2). Seeded from Research Topic 2 and completed in Package 9.

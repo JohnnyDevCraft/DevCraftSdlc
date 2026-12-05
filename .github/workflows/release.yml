@@ -183,8 +183,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          # GitHub never marks a pre-release as Latest, so the repository page and /releases/latest kept pointing at
-          # an old Version 1 alpha. Every tagged release, beta included, is published as a full release and Latest.
-          prerelease: false
-          make_latest: "true"
+          # Tags containing '-' (beta builds) publish as prereleases and never take Latest, as GOV.md requires. The
+          # installer picks the highest SemVer from the release list, prereleases included, so betas stay installable.
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
           files: release-assets/*
