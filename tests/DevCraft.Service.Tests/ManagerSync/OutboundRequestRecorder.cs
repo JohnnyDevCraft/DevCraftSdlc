@@ -26,6 +26,15 @@ public sealed class OutboundRequestRecorder : HttpMessageHandler
         Requests.Where(uri => uri.AbsoluteUri.StartsWith(origin.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)
                               || uri.AbsoluteUri.TrimEnd('/').Equals(origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)).ToList();
 
+    /// <summary>The shared R1 check (TEST-058, TEST-162): no outbound request went to any of <paramref name="origins"/>.</summary>
+    public void AssertNothingSentTo(params string[] origins)
+    {
+        foreach (var origin in origins)
+        {
+            Assert.Empty(RequestsTo(origin));
+        }
+    }
+
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         lock (_requests)
