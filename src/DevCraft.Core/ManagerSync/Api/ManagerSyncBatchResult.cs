@@ -8,4 +8,9 @@ public sealed record ManagerSyncBatchResult(
     [property: JsonPropertyName("entity_type")] string EntityType,
     [property: JsonPropertyName("status")] ManagerSyncBatchStatus Status,
     [property: JsonPropertyName("record_count")] int RecordCount,
-    [property: JsonPropertyName("session")] ManagerSyncSession Session);
+    [property: JsonPropertyName("session")] ManagerSyncSession Session)
+{
+    /// <summary>True only for body status Processed: Failed and Received batches are not applied, whatever the HTTP status.</summary>
+    [JsonIgnore]
+    public bool IsProcessed => Status == ManagerSyncBatchStatus.Processed;
+}

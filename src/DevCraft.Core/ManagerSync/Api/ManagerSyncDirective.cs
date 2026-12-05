@@ -27,4 +27,10 @@ public sealed record ManagerSyncDirective(
     [property: JsonPropertyName("completed_at")] DateTimeOffset? CompletedAt,
     [property: JsonPropertyName("last_error")] string? LastError,
     [property: JsonPropertyName("result")] JsonElement? Result,
-    [property: JsonPropertyName("created_at")] DateTimeOffset? CreatedAt);
+    [property: JsonPropertyName("created_at")] DateTimeOffset? CreatedAt)
+{
+    /// <summary>Completed, Failed, Rejected, Canceled or Expired (Manager's <c>isTerminal</c>): nothing more may be done with it.</summary>
+    [JsonIgnore]
+    public bool IsTerminal => Status is ManagerSyncDirectiveStatus.Completed or ManagerSyncDirectiveStatus.Failed
+        or ManagerSyncDirectiveStatus.Rejected or ManagerSyncDirectiveStatus.Canceled or ManagerSyncDirectiveStatus.Expired;
+}

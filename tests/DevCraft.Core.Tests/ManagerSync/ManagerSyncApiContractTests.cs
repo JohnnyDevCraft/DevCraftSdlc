@@ -258,6 +258,28 @@ public sealed class ManagerSyncApiContractTests
         Assert.DoesNotContain(AccessToken, refused.Message);
     }
 
+    [Theory]
+    [InlineData("Failed", ManagerSyncBatchStatus.Failed)]
+    [InlineData("Received", ManagerSyncBatchStatus.Received)]
+    [InlineData("Processed", ManagerSyncBatchStatus.Processed)]
+    public async Task ReadsBodyStatusNotHttpStatus(string bodyStatus, ManagerSyncBatchStatus expected)
+    {
+        // A same-hash re-send returns the stored batch with HTTP 200 whatever its status (Research T1).
+        var batchApi = new ManagerSyncApi(() => new HttpClient(ManagerSyncFakeHandler.Json(HttpStatusCode.OK, BatchResponse(bodyStatus))));
+        var ackApi = new ManagerSyncApi(() => new HttpClient(ManagerSyncFakeHandler.Json(HttpStatusCode.OK, $$"""{"data":{{DirectiveResource("Expired")}}}""")));
+
+        var batch = await batchApi.PutBatchAsync(Context, SessionId, 3, new ManagerSyncBatch("projects", []));
+        var ack = await ackApi.AcknowledgeDirectiveAsync(Context, DirectiveId);
+
+        Assert.True(batch.Succeeded);
+        Assert.Equal(200, batch.HttpStatus);
+        Assert.Equal(expected, batch.Value!.Status);
+        Assert.Equal(expected == ManagerSyncBatchStatus.Processed, batch.Value.IsProcessed);
+        Assert.True(ack.Succeeded);
+        Assert.Equal(ManagerSyncDirectiveStatus.Expired, ack.Value!.Status);
+        Assert.True(ack.Value.IsTerminal);
+    }
+
     [Fact]
     public void TokenCallsGetSixtySecondsOthersThirty()
     {
