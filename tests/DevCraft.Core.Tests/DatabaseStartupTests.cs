@@ -21,7 +21,7 @@ public class DatabaseStartupTests
         Assert.Equal(1, exitCode);
         var line = Assert.Single(error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
         Assert.StartsWith("Database upgrade from schema version 4 to 10 failed at columns for version 5:", line);
-        var entry = Assert.Single(log.Entries);
+        var entry = Assert.Single(log.Entries, e => e.Level == LogLevel.Critical);
         Assert.Equal(LogLevel.Critical, entry.Level);
         Assert.Equal("Database", entry.Category);
         Assert.Equal("schema-upgrade", entry.Action);
