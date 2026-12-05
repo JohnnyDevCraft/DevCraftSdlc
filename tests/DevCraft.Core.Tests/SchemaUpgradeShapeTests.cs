@@ -1,6 +1,9 @@
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace DevCraft.Core.Tests;
 
@@ -93,6 +96,7 @@ public class SchemaUpgradeShapeTests
     [InlineData(6)]
     [InlineData(7)]
     [InlineData(8)]
+    [InlineData(9)]
     public void UpgradeFromRealVersion_ReachesCurrent(int version)
     {
         using var directory = new TestDirectory();
@@ -157,7 +161,7 @@ public class SchemaUpgradeShapeTests
             Assert.Equal(4, failure.FromVersion);
             Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, failure.TargetVersion);
             Assert.Equal("data for version 5", failure.Step);
-            Assert.StartsWith("Database upgrade from schema version 4 to 9 failed at data for version 5:", failure.Message);
+            Assert.StartsWith("Database upgrade from schema version 4 to 10 failed at data for version 5:", failure.Message);
         }
 
         using (var context = directory.CreateContext())
@@ -219,6 +223,45 @@ public class SchemaUpgradeShapeTests
             Assert.Equal(4, failure.FromVersion);
             Assert.Equal("columns for version 5", failure.Step);
         }
+    }
+
+    [Theory]
+    [InlineData("SqlServer")]
+    [InlineData("MySql")]
+    public void Version10_PlannedSql_MatchesModelPerProvider(string provider)
+    {
+        using var context = SchemaShapes.ProviderContext(provider);
+        var model = context.GetService<IDesignTimeModel>().Model.GetRelationalModel();
+        var sql = context.GetService<ISqlGenerationHelper>();
+
+        var planned = SchemaUpgrader.PlannedSql(context, 9);
+
+        foreach (var name in new[] { "ManagerSyncSettings", "ManagerSyncStates", "ManagerSyncRecords", "ManagerDirectiveJournal" })
+        {
+            var table = model.FindTable(name, null);
+            Assert.NotNull(table);
+            var create = Assert.Single(planned, c => c.Contains("CREATE TABLE " + sql.DelimitIdentifier(name), StringComparison.Ordinal));
+            foreach (var column in table.Columns)
+            {
+                var nullability = column.IsNullable ? " NULL" : " NOT NULL";
+                Assert.Contains(sql.DelimitIdentifier(column.Name) + " " + column.StoreType + nullability, create, StringComparison.Ordinal);
+            }
+
+            foreach (var index in table.Indexes.Where(i => i.IsUnique))
+            {
+                Assert.Single(planned, c => c.Contains("CREATE UNIQUE INDEX " + sql.DelimitIdentifier(index.Name), StringComparison.Ordinal));
+            }
+        }
+
+        Assert.Single(model.FindTable("ManagerSyncRecords", null)!.Indexes, i => i.IsUnique
+            && i.Columns.Select(c => c.Name).SequenceEqual(["EntityType", "SourceId"]));
+        Assert.Single(model.FindTable("ManagerDirectiveJournal", null)!.Indexes, i => i.IsUnique
+            && i.Columns.Select(c => c.Name).SequenceEqual(["Origin", "DirectiveId"]));
+
+        var origin = model.FindTable("FeatureLogs", null)!.FindColumn("Origin")!;
+        Assert.True(origin.IsNullable);
+        Assert.Contains(planned, c => c.Contains("ALTER TABLE " + sql.DelimitIdentifier("FeatureLogs"), StringComparison.Ordinal)
+            && c.EndsWith(sql.DelimitIdentifier("Origin") + " " + origin.StoreType + " NULL", StringComparison.Ordinal));
     }
 
     /// <summary>An open Feature nobody works on, still holding a working copy: version 5's data step releases it.</summary>

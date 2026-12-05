@@ -144,6 +144,8 @@ public static class SchemaUpgrader
             ("SALogEntries", "LegacySummarized", AddBoolColumn(provider, "SALogEntries", "LegacySummarized")),
             ("LogSummaries", "LegacySummarized", AddBoolColumn(provider, "LogSummaries", "LegacySummarized")),
         ],
+        // Version 10 (WI-128, 2.0.0-beta.13): remote input marker on the Feature log (D9, R33). No data step.
+        9 => [("FeatureLogs", "Origin", AddShortTextColumn(provider, "FeatureLogs", "Origin"))],
         _ => [],
     };
 
@@ -158,8 +160,20 @@ public static class SchemaUpgrader
         2 => ["TrelloWatchers"],
         // Version 5 (2.0.0-beta.5): Trello cards that failed to import (CL-008).
         4 => ["TrelloCardFailures"],
+        // Version 10 (WI-128, 2.0.0-beta.13): two-way DevCraft Manager integration (D1, D5, D10).
+        9 => ["ManagerSyncSettings", "ManagerSyncStates", "ManagerSyncRecords", "ManagerDirectiveJournal"],
         _ => [],
     };
+
+    /// <summary>
+    /// The SQL the step from <paramref name="version"/> to the next one runs for the context's provider, without running
+    /// it or opening a connection: the column additions, then each new table with its indexes.
+    /// </summary>
+    internal static IReadOnlyList<string> PlannedSql(DevCraftDbContext context, int version) =>
+    [
+        .. StepsFrom(version, context.Database.ProviderName ?? "").Select(step => step.Sql),
+        .. TablesFrom(version).SelectMany(table => CreateTableSql(context, table)),
+    ];
 
     /// <summary>Creates one table, with its indexes, exactly as EnsureCreated would for this provider.</summary>
     private static void CreateTable(DevCraftDbContext context, string table)
@@ -169,15 +183,20 @@ public static class SchemaUpgrader
             return;
         }
 
+        foreach (var command in CreateTableSql(context, table))
+        {
+            context.Database.ExecuteSqlRaw(command);
+        }
+    }
+
+    private static IEnumerable<string> CreateTableSql(DevCraftDbContext context, string table)
+    {
         var model = context.GetService<IDesignTimeModel>().Model.GetRelationalModel();
         var operations = context.GetService<IMigrationsModelDiffer>().GetDifferences(null, model)
             .Where(o => o is CreateTableOperation create && create.Name == table
                         || o is CreateIndexOperation index && index.Table == table)
             .ToList();
-        foreach (var command in context.GetService<IMigrationsSqlGenerator>().Generate(operations, context.Model))
-        {
-            context.Database.ExecuteSqlRaw(command.CommandText);
-        }
+        return context.GetService<IMigrationsSqlGenerator>().Generate(operations, context.Model).Select(c => c.CommandText);
     }
 
     private static bool TableExists(DevCraftDbContext context, string table) => Selects(context, table, "COUNT(*)");
@@ -230,6 +249,22 @@ public static class SchemaUpgrader
         }
 
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NOT NULL DEFAULT '{defaultValue}'";
+    }
+
+    /// <summary>A nullable text column of at most 32 characters, matching <c>HasMaxLength(32)</c> in the model.</summary>
+    private static string AddShortTextColumn(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] nvarchar(32) NULL";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` varchar(32) NULL";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";
     }
 
     private static string AddBoolColumn(string provider, string table, string column)

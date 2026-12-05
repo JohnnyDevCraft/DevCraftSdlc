@@ -41,8 +41,8 @@ public class SchemaUpgraderTests
 
         DatabaseInitializer.Initialize(context);
 
-        Assert.Equal(9, DatabaseInitializer.CurrentSchemaVersion);
-        Assert.Equal(9, context.SchemaInfo.Single().Version);
+        Assert.Equal(10, DatabaseInitializer.CurrentSchemaVersion);
+        Assert.Equal(10, context.SchemaInfo.Single().Version);
     }
 
     [Fact]
@@ -295,7 +295,7 @@ public class SchemaUpgraderTests
         using (var context = directory.CreateContext())
         {
             var info = context.SchemaInfo.Single();
-            Assert.Equal(9, info.Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, info.Version);
             Assert.Null(info.LibraryMarker);
             var skill = context.Skills.Single();
             Assert.Equal("Kept", skill.Name);
@@ -342,7 +342,7 @@ public class SchemaUpgraderTests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(9, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             var kept = context.WorkItems.Single();
             Assert.Equal("old failure", kept.LastError);
             Assert.Null(kept.LastErrorAt);
@@ -393,7 +393,7 @@ public class SchemaUpgraderTests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(9, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             var repo = context.Repos.Single();
             Assert.Equal("kept", repo.FolderName);
             Assert.Equal(RepoCleanupStatus.None, repo.CleanupStatus);

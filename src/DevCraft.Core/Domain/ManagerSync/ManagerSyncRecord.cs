@@ -1,0 +1,33 @@
+namespace DevCraft.Core.Domain.ManagerSync;
+
+/// <summary>
+/// The last state of one local record as projected for Manager: its DTO hash, the revision it was given and the revision
+/// Manager acknowledged (D5, R19, R20). Unique per <see cref="EntityType"/> and <see cref="SourceId"/>.
+/// </summary>
+public class ManagerSyncRecord
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public ManagerSyncEntityType EntityType { get; set; }
+
+    /// <summary>The local record's id, sent as <c>source_id</c>.</summary>
+    public Guid SourceId { get; set; }
+
+    /// <summary>Lowercase hex SHA-256 of the allowlisted DTO.</summary>
+    public string DtoHash { get; set; } = "";
+
+    public long Revision { get; set; }
+
+    /// <summary>The revision Manager processed; null when it has processed none. Up to date when equal to <see cref="Revision"/>.</summary>
+    public long? AcknowledgedRevision { get; set; }
+
+    /// <summary>The local record is gone; the next push sends a tombstone.</summary>
+    public bool Deleted { get; set; }
+
+    public DateTime? DeletedAt { get; set; }
+
+    /// <summary>Why the record is not sent (R22, R25a); null when it can be sent.</summary>
+    public string? HeldReason { get; set; }
+
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}

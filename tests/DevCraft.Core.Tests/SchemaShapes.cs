@@ -37,6 +37,11 @@ internal static class SchemaShapes
         (8, "Repos", "CleanupFeatureId"),
         (9, "SALogEntries", "LegacySummarized"),
         (9, "LogSummaries", "LegacySummarized"),
+        (10, "FeatureLogs", "Origin"),
+        (10, "ManagerSyncSettings", null),
+        (10, "ManagerSyncStates", null),
+        (10, "ManagerSyncRecords", null),
+        (10, "ManagerDirectiveJournal", null),
     ];
 
     /// <summary>Removes everything added after <paramref name="version"/> and records that version.</summary>
@@ -55,6 +60,22 @@ internal static class SchemaShapes
         context.Database.ExecuteSqlRaw(
             "INSERT INTO \"SchemaInfo\" (\"Id\", \"Version\", \"CreatedAt\") VALUES (1, {0}, '2026-12-01 00:00:00')",
             recordedVersion ?? version);
+    }
+
+    /// <summary>
+    /// A context for SQL Server or MySQL that is never opened: enough to plan the upgrade SQL for that provider and to
+    /// read the EF model it is generated from.
+    /// </summary>
+    public static DevCraftDbContext ProviderContext(string provider)
+    {
+        var builder = new DbContextOptionsBuilder<DevCraftDbContext>();
+        _ = provider switch
+        {
+            "SqlServer" => builder.UseSqlServer("Server=unused.invalid;Database=DevCraft;Trusted_Connection=True"),
+            "MySql" => builder.UseMySQL("Server=unused.invalid;Database=devcraft;User=devcraft"),
+            _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "SqlServer or MySql."),
+        };
+        return new DevCraftDbContext(builder.Options);
     }
 
     /// <summary>Every table and its columns, sorted, for comparing two databases.</summary>
