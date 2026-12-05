@@ -21,7 +21,7 @@ public static class ApiReferenceWriter
     };
 
     private static readonly string[] ApprovalPrefixes =
-        ["/api/settings", "/api/agent-systems", "/api/agents", "/api/loop", "/api/trello", "/api/library/import", "/api/assist"];
+        ["/api/settings", "/api/agent-systems", "/api/agents", "/api/loop", "/api/trello", "/api/library/import", "/api/assist", "/api/manager"];
 
     public static string Render(string baseUrl, string tokenFile, IEnumerable<ApiEndpointInfo> endpoints)
     {
@@ -41,7 +41,8 @@ public static class ApiReferenceWriter
         text.AppendLine("- change settings (`PUT /api/settings`), agent systems or agents;");
         text.AppendLine("- delete anything (any `DELETE`);");
         text.AppendLine("- start, stop or approve automation, or move Features between states;");
-        text.AppendLine("- import libraries or launch other agents.").AppendLine();
+        text.AppendLine("- import libraries or launch other agents;");
+        text.AppendLine("- connect or disconnect DevCraft Manager, change its URL, turn remote directives on, or start a sync (any write under `/api/manager`).").AppendLine();
 
         text.AppendLine("## Main resources").AppendLine();
         text.AppendLine($$"""
