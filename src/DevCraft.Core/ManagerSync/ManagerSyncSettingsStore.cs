@@ -1,0 +1,166 @@
+using DevCraft.Core.Api.Contracts;
+using DevCraft.Core.Data;
+using DevCraft.Core.Domain.ManagerSync;
+using Microsoft.EntityFrameworkCore;
+
+namespace DevCraft.Core.ManagerSync;
+
+/// <summary>
+/// Reads and updates the single Manager settings row (D1, R2, R5, R8). The first read creates it with an installation
+/// key (a new GUID) and the host name. All validation lives here, not in the endpoint.
+/// </summary>
+public sealed class ManagerSyncSettingsStore(IDbContextFactory<DevCraftDbContext> factory, IClock clock)
+{
+    public const int InstallationNameMaxLength = 255;
+    public const int ClientIdMaxLength = 255;
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>The origin the service connects to for these settings.</summary>
+    public static string EffectiveOrigin(ManagerSyncSettings settings) =>
+        settings.UseDefaultOrigin || string.IsNullOrEmpty(settings.CustomOrigin) ? ManagerSyncDefaults.DefaultOrigin : settings.CustomOrigin;
+
+    public async Task<ManagerSyncSettings> GetAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync(cancellationToken);
+            var settings = await LoadOrCreateAsync(db, cancellationToken);
+            db.Entry(settings).State = EntityState.Detached;
+            return settings;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ManagerSettingsUpdateResult> UpdateAsync(ManagerSettingsRequest request, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync(cancellationToken);
+            var settings = await LoadOrCreateAsync(db, cancellationToken);
+            var errors = Apply(request, settings);
+            if (errors.Count > 0)
+            {
+                return ManagerSettingsUpdateResult.Invalid(errors);
+            }
+
+            settings.UpdatedAt = clock.UtcNow;
+            await db.SaveChangesAsync(cancellationToken);
+            db.Entry(settings).State = EntityState.Detached;
+            return new ManagerSettingsUpdateResult(settings, errors, false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Validates <paramref name="request"/> and copies it onto <paramref name="settings"/> only when it is valid.</summary>
+    private static Dictionary<string, string> Apply(ManagerSettingsRequest request, ManagerSyncSettings settings)
+    {
+        var errors = new Dictionary<string, string>(StringComparer.Ordinal);
+        var useDefault = request.UseDefaultOrigin ?? settings.UseDefaultOrigin;
+
+        var customOrigin = settings.CustomOrigin;
+        if (request.CustomOrigin is not null)
+        {
+            if (string.IsNullOrWhiteSpace(request.CustomOrigin))
+            {
+                customOrigin = null;
+            }
+            else
+            {
+                var check = ManagerOriginRules.Normalize(request.CustomOrigin);
+                if (check.Ok)
+                {
+                    customOrigin = check.Origin;
+                }
+                else
+                {
+                    errors["customOrigin"] = check.Error!;
+                }
+            }
+        }
+
+        if (!useDefault && customOrigin is null && !errors.ContainsKey("customOrigin"))
+        {
+            errors["customOrigin"] = "Enter the Manager URL, or use the default DevCraft Manager.";
+        }
+
+        var interval = request.IntervalSeconds ?? settings.IntervalSeconds;
+        if (interval < ManagerSyncDefaults.MinIntervalSeconds || interval > ManagerSyncDefaults.MaxIntervalSeconds)
+        {
+            errors["intervalSeconds"] = $"The sync interval must be between {ManagerSyncDefaults.MinIntervalSeconds} and {ManagerSyncDefaults.MaxIntervalSeconds} seconds.";
+        }
+
+        var clientId = request.ClientIdOverride is null ? settings.ClientIdOverride : NullIfBlank(request.ClientIdOverride);
+        if (clientId is not null && (clientId.Length > ClientIdMaxLength || clientId.Any(char.IsWhiteSpace)))
+        {
+            errors["clientIdOverride"] = $"The client ID must be at most {ClientIdMaxLength} characters without spaces.";
+        }
+
+        var name = request.InstallationName is null ? settings.InstallationName : request.InstallationName.Trim();
+        if (string.IsNullOrEmpty(name) || name.Length > InstallationNameMaxLength)
+        {
+            errors["installationName"] = $"The installation name must be 1 to {InstallationNameMaxLength} characters.";
+        }
+
+        if (errors.Count > 0)
+        {
+            return errors;
+        }
+
+        settings.UseDefaultOrigin = useDefault;
+        settings.CustomOrigin = customOrigin;
+        settings.ClientIdOverride = clientId;
+        settings.IntervalSeconds = interval;
+        settings.DirectivesEnabled = request.DirectivesEnabled ?? settings.DirectivesEnabled;
+        settings.InstallationName = name;
+        return errors;
+    }
+
+    /// <summary>The tracked settings row, created or completed (installation key and name) on first read.</summary>
+    internal async Task<ManagerSyncSettings> LoadOrCreateAsync(DevCraftDbContext db, CancellationToken cancellationToken)
+    {
+        var settings = await db.ManagerSyncSettings.SingleOrDefaultAsync(s => s.Id == ManagerSyncSettings.SingletonId, cancellationToken);
+        if (settings is null)
+        {
+            settings = new ManagerSyncSettings();
+            db.ManagerSyncSettings.Add(settings);
+        }
+
+        settings.UpdatedAt = ManagerSyncTime.Utc(settings.UpdatedAt);
+        if (settings.InstallationKey is not null && !string.IsNullOrWhiteSpace(settings.InstallationName))
+        {
+            return settings;
+        }
+
+        settings.InstallationKey ??= Guid.NewGuid();
+        if (string.IsNullOrWhiteSpace(settings.InstallationName))
+        {
+            settings.InstallationName = DefaultInstallationName();
+        }
+
+        settings.UpdatedAt = clock.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+        return settings;
+    }
+
+    private static string DefaultInstallationName()
+    {
+        var name = Environment.MachineName;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            name = "DevCraft";
+        }
+
+        return name.Length > InstallationNameMaxLength ? name[..InstallationNameMaxLength] : name;
+    }
+
+    private static string? NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
