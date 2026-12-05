@@ -79,32 +79,60 @@ internal static partial class SecretRules
         }
     }
 
-    /// <summary>Trello keys and tokens are letters and digits; anything else is refused before reaching a tool.</summary>
+    /// <summary>
+    /// The longest value a store accepts. Windows Credential Manager holds 2,560 bytes and values are written as UTF-16,
+    /// so 1,280 characters is the limit common to every store (Research T4, D2).
+    /// </summary>
+    public const int MaxValueLength = 1280;
+
+    /// <summary>
+    /// Trello keys and tokens and Manager refresh tokens use the URL-safe set <c>A-Za-z0-9._~-</c>, none of which needs
+    /// quoting on a <c>security -i</c> line; anything else is refused before reaching a tool.
+    /// </summary>
     public static void CheckValue(string value)
     {
-        if (!Value().IsMatch(value))
+        if (value.Length > MaxValueLength || !Value().IsMatch(value))
         {
-            throw new SecretStoreException("A secret may contain only letters and digits.");
+            throw new SecretStoreException(
+                $"A secret must be 1 to {MaxValueLength} characters of letters, digits, '.', '_', '~' or '-'.");
         }
     }
 
-    [GeneratedRegex("^[a-z0-9][a-z0-9.-]{0,63}$")]
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9.-]{0,63}\z")]
     private static partial Regex Name();
 
-    [GeneratedRegex("^[A-Za-z0-9]{1,512}$")]
+    [GeneratedRegex(@"^[A-Za-z0-9._~-]+\z")]
     private static partial Regex Value();
 }
 
 /// <summary>macOS Keychain through <c>/usr/bin/security</c>; writes go through <c>security -i</c> on standard input.</summary>
-public sealed class MacKeychainSecretStore(ISecretProcess process) : ISecretStore
+public sealed class MacKeychainSecretStore : ISecretStore
 {
     private const string Tool = "/usr/bin/security";
     private const int NotFound = 44;
 
+    /// <summary><c>security -i</c> reads lines into a 4,096-character buffer and runs anything past it as a new command.</summary>
+    internal const int MaxCommandLine = 4096;
+
+    private readonly ISecretProcess _process;
+    private readonly Action<string> _checkValue;
+
+    public MacKeychainSecretStore(ISecretProcess process)
+        : this(process, SecretRules.CheckValue)
+    {
+    }
+
+    /// <summary>Tests relax the value rule to reach the command-line limit, which the rule alone never lets a value reach.</summary>
+    internal MacKeychainSecretStore(ISecretProcess process, Action<string> checkValue)
+    {
+        _process = process;
+        _checkValue = checkValue;
+    }
+
     public string? Get(string name)
     {
         SecretRules.CheckName(name);
-        var result = process.Run(Tool, ["find-generic-password", "-s", SecretRules.Service, "-a", name, "-w"]);
+        var result = _process.Run(Tool, ["find-generic-password", "-s", SecretRules.Service, "-a", name, "-w"]);
         return result.ExitCode switch
         {
             0 => result.Output.Trim(),
@@ -116,8 +144,15 @@ public sealed class MacKeychainSecretStore(ISecretProcess process) : ISecretStor
     public void Set(string name, string value)
     {
         SecretRules.CheckName(name);
-        SecretRules.CheckValue(value);
-        var result = process.Run(Tool, ["-i"], $"add-generic-password -U -s {SecretRules.Service} -a {name} -w {value}\n");
+        _checkValue(value);
+        var line = $"add-generic-password -U -s {SecretRules.Service} -a {name} -w {value}\n";
+        if (line.Length >= MaxCommandLine)
+        {
+            throw new SecretStoreException(
+                $"The secret '{name}' is too long for the macOS Keychain tool: its command line would reach {MaxCommandLine} characters.");
+        }
+
+        var result = _process.Run(Tool, ["-i"], line);
         if (result.ExitCode != 0)
         {
             throw new SecretStoreException($"The macOS Keychain could not be written: {result.Output.Trim()}");
@@ -127,7 +162,7 @@ public sealed class MacKeychainSecretStore(ISecretProcess process) : ISecretStor
     public void Delete(string name)
     {
         SecretRules.CheckName(name);
-        var result = process.Run(Tool, ["delete-generic-password", "-s", SecretRules.Service, "-a", name]);
+        var result = _process.Run(Tool, ["delete-generic-password", "-s", SecretRules.Service, "-a", name]);
         if (result.ExitCode is not 0 and not NotFound)
         {
             throw new SecretStoreException($"The macOS Keychain item could not be removed: {result.Output.Trim()}");

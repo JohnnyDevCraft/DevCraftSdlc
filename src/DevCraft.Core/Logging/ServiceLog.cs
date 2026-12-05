@@ -152,13 +152,14 @@ internal static class ServiceLogJson
 /// at <see cref="LoggingSettings.MaxFileSizeMb"/>, drops entries below <see cref="LoggingSettings.MinimumLevel"/>,
 /// deletes files older than <see cref="LoggingSettings.RetentionDays"/> and redacts secrets (R6, CL-011).
 /// </summary>
-public sealed class ServiceLogWriter : IServiceActivityLog
+public sealed class ServiceLogWriter : IServiceActivityLog, ILogSecretRegistry
 {
     private readonly string _folder;
     private readonly Func<LoggingSettings> _settings;
     private readonly Func<DateTime> _now;
-    private readonly IReadOnlyList<string> _secrets;
     private readonly Lock _gate = new();
+    private readonly Lock _secretsGate = new();
+    private volatile string[] _secrets;
     private DateOnly _lastPurge;
 
     public ServiceLogWriter(string folder, Func<LoggingSettings> settings, Func<DateTime>? now = null, IEnumerable<string>? secrets = null)
@@ -166,10 +167,27 @@ public sealed class ServiceLogWriter : IServiceActivityLog
         _folder = folder;
         _settings = settings;
         _now = now ?? (() => DateTime.UtcNow);
-        _secrets = (secrets ?? []).Where(s => !string.IsNullOrEmpty(s)).ToList();
+        _secrets = (secrets ?? []).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToArray();
     }
 
     public string Folder => _folder;
+
+    /// <summary>Masks <paramref name="secret"/> in every entry written from now on (R15); safe to call from any thread.</summary>
+    public void Register(string secret)
+    {
+        if (string.IsNullOrEmpty(secret))
+        {
+            return;
+        }
+
+        lock (_secretsGate)
+        {
+            if (!_secrets.Contains(secret, StringComparer.Ordinal))
+            {
+                _secrets = [.. _secrets, secret];
+            }
+        }
+    }
 
     public DateTime Now => _now();
 
@@ -266,19 +284,23 @@ public sealed class ServiceLogWriter : IServiceActivityLog
     public static LogLevel MinimumLevel(LoggingSettings settings) =>
         Enum.TryParse<LogLevel>(settings.MinimumLevel, ignoreCase: true, out var level) ? level : LogLevel.Debug;
 
-    private ServiceLogEntry Redact(ServiceLogEntry entry) => entry with
+    private ServiceLogEntry Redact(ServiceLogEntry entry)
     {
-        Message = ServiceLogRedactor.Redact(entry.Message, _secrets),
-        Exception = entry.Exception is null ? null : ServiceLogRedactor.Redact(entry.Exception, _secrets),
-        Agent = entry.Agent is null ? null : entry.Agent with
+        var secrets = _secrets;
+        return entry with
         {
-            Command = ServiceLogRedactor.Redact(entry.Agent.Command, _secrets),
-            Output = ServiceLogRedactor.Redact(entry.Agent.Output, _secrets),
-        },
-    };
+            Message = ServiceLogRedactor.Redact(entry.Message, secrets),
+            Exception = entry.Exception is null ? null : ServiceLogRedactor.Redact(entry.Exception, secrets),
+            Agent = entry.Agent is null ? null : entry.Agent with
+            {
+                Command = ServiceLogRedactor.Redact(entry.Agent.Command, secrets),
+                Output = ServiceLogRedactor.Redact(entry.Agent.Output, secrets),
+            },
+        };
+    }
 }
 
-/// <summary>Masks secrets before anything is written to the service log (R6.7).</summary>
+/// <summary>Masks secrets before anything is written to the service log (R6.7) and OAuth values (R15).</summary>
 public static partial class ServiceLogRedactor
 {
     private const string Mask = "***";
@@ -300,8 +322,18 @@ public static partial class ServiceLogRedactor
 
         text = AuthorizationPattern().Replace(text, m => m.Groups[1].Value + Mask);
         text = BearerPattern().Replace(text, "Bearer " + Mask);
+        text = OAuthFormPattern().Replace(text, m => m.Groups[1].Value + Mask);
+        text = OAuthJsonPattern().Replace(text, m => m.Groups[1].Value + Mask);
         return PasswordPattern().Replace(text, m => m.Groups[1].Value + Mask);
     }
+
+    /// <summary>Query-string and form fields: <c>code=</c>, <c>access_token=</c>, <c>refresh_token=</c>, <c>code_verifier=</c>.</summary>
+    [GeneratedRegex(@"(?i)(?<![A-Za-z0-9_])((?:code|access_token|refresh_token|id_token|code_verifier|client_secret)=)[^&\s""'<>]+")]
+    private static partial Regex OAuthFormPattern();
+
+    /// <summary>Token response bodies: <c>"access_token":"…"</c> and the like.</summary>
+    [GeneratedRegex(@"(?i)(""(?:access_token|refresh_token|id_token|code_verifier|client_secret)""\s*:\s*"")[^""]*")]
+    private static partial Regex OAuthJsonPattern();
 
     [GeneratedRegex(@"(?i)(authorization\s*[:=]\s*)[^\r\n""']+")]
     private static partial Regex AuthorizationPattern();

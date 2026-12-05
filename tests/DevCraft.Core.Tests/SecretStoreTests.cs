@@ -131,6 +131,7 @@ public class SecretValidationTests
     [Theory]
     [InlineData("Trello Token")]
     [InlineData("a;b")]
+    [InlineData("trello.token\n")]
     public void UnsafeName_IsRejected(string name)
     {
         var process = new FakeSecretProcess();
