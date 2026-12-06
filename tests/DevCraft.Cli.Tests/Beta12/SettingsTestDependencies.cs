@@ -31,7 +31,7 @@ internal sealed class FakeSignInClock
 
     public bool CancelRequested() => Delays.Count >= CancelAfterDelays;
 
-    public TrelloSignInWait Wait() => new(() => Now, Delay, CancelRequested);
+    public SignInWait Wait() => new(() => Now, Delay, CancelRequested);
 }
 
 /// <summary>Settings dependencies for tests: a temp profile with soul.md and configure.json, and recording seams.</summary>

@@ -53,7 +53,7 @@ public sealed class TrelloScreenTests
 
         var outcome = screen.Connect();
 
-        Assert.Equal(TrelloSignInOutcome.Connected, outcome);
+        Assert.Equal(SignInOutcome.Connected, outcome);
         var connect = Assert.Single(api.Sent("POST", "/api/trello/connect"));
         Assert.Contains(Key, connect.Body);
         Assert.Equal(["https://trello.com/1/authorize?key=x&return_url=cb"], browser.Opened);
@@ -100,7 +100,7 @@ public sealed class TrelloScreenTests
 
         var outcome = screen.Connect();
 
-        Assert.Equal(TrelloSignInOutcome.TimedOut, outcome);
+        Assert.Equal(SignInOutcome.TimedOut, outcome);
         Assert.Equal(TimeSpan.FromMinutes(10), clock.Delays.Aggregate(TimeSpan.Zero, (sum, d) => sum + d));
         Assert.Equal(300, clock.Delays.Count);
         Assert.Contains("Trello sign-in timed out. Connect again to retry.", console.StatusMessages);
@@ -117,7 +117,7 @@ public sealed class TrelloScreenTests
 
         var outcome = screen.Connect();
 
-        Assert.Equal(TrelloSignInOutcome.Cancelled, outcome);
+        Assert.Equal(SignInOutcome.Cancelled, outcome);
         Assert.Equal(3, clock.Delays.Count);
         Assert.Contains(console.StatusMessages, m => m.Contains("cancelled", StringComparison.OrdinalIgnoreCase));
     }
@@ -131,7 +131,7 @@ public sealed class TrelloScreenTests
             .On("GET", "/api/trello/connection", _ => (HttpStatusCode.OK, JsonSerializer.Serialize(++polls < 4 ? Status(true, username: "old") : Status(true, username: "new"))));
         var (screen, console, _, clock) = Create(api, [], [TrelloScreen.UseSavedKey]);
 
-        Assert.Equal(TrelloSignInOutcome.Connected, screen.Connect());
+        Assert.Equal(SignInOutcome.Connected, screen.Connect());
         Assert.NotEmpty(clock.Delays);
         Assert.Contains("Connected to Trello as new.", console.StatusMessages);
     }

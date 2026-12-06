@@ -5,19 +5,20 @@ using DevCraft.Core.ServiceControl;
 namespace DevCraft.Cli.Settings;
 
 /// <summary>
-/// What DevCraft Settings needs besides the session: the OS service manager, the browser, the Trello sign-in clock,
-/// and the profile paths for Edit Soul. Every member is lazy, so building the menu touches nothing.
+/// What DevCraft Settings needs besides the session: the OS service manager, the browser, the sign-in clock shared by
+/// Trello and DevCraft Manager, and the profile paths for Edit Soul. Every member is lazy, so building the menu touches
+/// nothing.
 /// </summary>
 public sealed record SettingsDependencies(
     Func<IServiceManager?> ServiceManager,
     IBrowserLauncher Browser,
-    TrelloSignInWait SignInWait,
+    SignInWait SignInWait,
     Func<StartupContext> Context)
 {
     public static SettingsDependencies Production() => new(
         () => ServiceManagerFactory.Create(ServicePaths.Default(DataFolders.Resolve(LoadConfig()))),
         new ProcessBrowserLauncher(),
-        TrelloSignInWait.System(),
+        SignInWait.System(),
         StartupContextResolver.Resolve);
 
     private static AppConfig LoadConfig()
