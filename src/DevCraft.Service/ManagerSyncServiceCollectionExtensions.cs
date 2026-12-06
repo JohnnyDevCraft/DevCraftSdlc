@@ -20,7 +20,10 @@ public static class ManagerSyncServiceCollectionExtensions
     public static IServiceCollection AddManagerSyncApi(this IServiceCollection services)
     {
         // No HttpClient request logging at any level, whatever the filters say: the client logs its own failures without secrets.
+        // Redirects are never followed (N6): a 307/308 on the token endpoint would re-POST the refresh token or verifier to
+        // the redirect target, past the same-origin check on the discovered URLs. A 3xx is an ordinary failure instead.
         services.AddHttpClient(ManagerSyncHttpClient.Name, client => client.Timeout = ManagerSyncTimeouts.Default.Token)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
             .RemoveAllLoggers();
         services.AddSingleton<IManagerSyncApi>(sp => new ManagerSyncApi(
             () => sp.GetRequiredService<IHttpClientFactory>().CreateClient(ManagerSyncHttpClient.Name),
