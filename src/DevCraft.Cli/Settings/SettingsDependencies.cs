@@ -15,7 +15,11 @@ public sealed record SettingsDependencies(
     Func<StartupContext> Context)
 {
     public static SettingsDependencies Production() => new(
-        () => ServiceManagerFactory.Create(ServicePaths.Default(DataFolders.Resolve(LoadConfig()))),
+        () =>
+        {
+            var config = LoadConfig();
+            return ServiceManagerFactory.Create(ServicePaths.Default(DataFolders.Resolve(config), config.Api.Port));
+        },
         new ProcessBrowserLauncher(),
         TrelloSignInWait.System(),
         StartupContextResolver.Resolve);

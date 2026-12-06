@@ -20,15 +20,16 @@ public sealed record ServiceResult(bool Ok, string? Error = null)
 }
 
 /// <summary>Where the service binary lives, the operator's home folder, and the DevCraft data folder.</summary>
-public sealed record ServicePaths(string ServiceExecutable, string HomeFolder, string DataFolder)
+public sealed record ServicePaths(string ServiceExecutable, string HomeFolder, string DataFolder, int ApiPort = 5517)
 {
-    public static ServicePaths Default(string dataFolder)
+    public static ServicePaths Default(string dataFolder, int apiPort = 5517)
     {
         var name = OperatingSystem.IsWindows() ? "devcraft-service.exe" : "devcraft-service";
         return new ServicePaths(
             Path.Combine(AppContext.BaseDirectory, name),
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            dataFolder);
+            dataFolder,
+            apiPort);
     }
 }
 
@@ -106,6 +107,8 @@ public sealed class LaunchdServiceManager(ICommandRunner runner, ServicePaths pa
                 <key>SuccessfulExit</key>
                 <false/>
               </dict>
+              <key>ExitTimeOut</key>
+              <integer>60</integer>
               <key>StandardOutPath</key>
               <string>{SecurityElement.Escape(Path.Combine(paths.DataFolder, "logs", "service.log"))}</string>
               <key>StandardErrorPath</key>
@@ -219,6 +222,8 @@ public sealed class SystemdServiceManager(ICommandRunner runner, ServicePaths pa
             ExecStart="{paths.ServiceExecutable}"
             WorkingDirectory={Path.GetDirectoryName(paths.ServiceExecutable)}
             Restart=on-failure
+            KillMode=mixed
+            TimeoutStopSec=60
 
             [Install]
             WantedBy=default.target
@@ -265,10 +270,20 @@ public sealed class SystemdServiceManager(ICommandRunner runner, ServicePaths pa
 
 /// <summary>
 /// Windows: the per-user Run key starts the service at sign-in without administrator rights; DevCraft starts and stops
-/// the process itself and records its ID in <c>service.pid</c> (research R-5).
+/// the process itself and records its ID in <c>service.pid</c> (research R-5). Stop asks the service to stop itself
+/// first, so it stops its agent sessions, and ends the process only when it has not exited after
+/// <see cref="GracefulWait"/> (TASK-064) [unverified on Windows].
 /// </summary>
-public sealed class WindowsServiceManager(ICommandRunner runner, ServicePaths paths) : IServiceManager
+public sealed class WindowsServiceManager(ICommandRunner runner, ServicePaths paths, IGracefulStop? graceful = null, Action<TimeSpan>? sleep = null) : IServiceManager
 {
+    /// <summary>The service's own stop budget plus margin, matching the systemd and launchd stop timeouts.</summary>
+    public static readonly TimeSpan GracefulWait = TimeSpan.FromSeconds(60);
+
+    private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(500);
+
+    private readonly IGracefulStop _graceful = graceful ?? new ApiGracefulStop(paths.ApiPort, paths.DataFolder);
+    private readonly Action<TimeSpan> _sleep = sleep ?? Thread.Sleep;
+
     private const string RunKey = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "DevCraftService";
 
@@ -311,7 +326,18 @@ public sealed class WindowsServiceManager(ICommandRunner runner, ServicePaths pa
     {
         if (RunningPid() is int pid)
         {
-            runner.Kill(pid);
+            if (_graceful.Request())
+            {
+                for (var waited = TimeSpan.Zero; runner.IsAlive(pid) && waited < GracefulWait; waited += Poll)
+                {
+                    _sleep(Poll);
+                }
+            }
+
+            if (runner.IsAlive(pid))
+            {
+                runner.Kill(pid);
+            }
         }
 
         if (File.Exists(PidFile))

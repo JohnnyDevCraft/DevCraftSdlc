@@ -56,7 +56,7 @@ public sealed class ProcessCliHost : ICliHost
         McpServerOptions options = McpServerOptions.From([], () => AppConfigStore.Load(appConfigPath));
         using DevCraftApiConnection connection = DevCraftApiConnection.From(options);
         DevCraftApiClient client = new(connection);
-        ServiceUnavailableMenu recovery = new(console, () => ServiceManagerFactory.Create(ServicePaths.Default(DataFolders.Resolve(config))), appConfigPath, config.Api.Port, options.ConfigError);
+        ServiceUnavailableMenu recovery = new(console, () => ServiceManagerFactory.Create(ServicePaths.Default(DataFolders.Resolve(config), config.Api.Port)), appConfigPath, config.Api.Port, options.ConfigError);
         LaunchScopeService scopes = new(new ProcessGitRunner(), client, console);
         new CliStartup(client, console, recovery).Run(
             session => new MainMenu(session).Run(),
