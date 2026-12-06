@@ -143,7 +143,7 @@ open_run_of_feature() { api GET "/api/runs/" | json "next((r['id'] for r in d if
 
 feature_mentions() { api GET "/api/features/$1" | grep -qF "$2"; }
 
-feature_status() { api GET "/api/features/$1" | json "d['status']"; }
+feature_status() { api GET "/api/features/$1" | json "d['card']['status']"; }
 
 check() { # description command...
   local what=$1
@@ -163,9 +163,8 @@ start_instance() { # [--terminal id]
 
 stop_instance() { systemctl --user stop "$unit" 2>/dev/null || true; }
 
-new_work_item() { # name features -> starts WorkItem Init; prints the Work Item id
-  local name=$1 count=$2 item
-  printf '%s' "$count" > "$data/stub-features"
+new_work_item() { # name -> starts WorkItem Init (one Feature: one per Writes Project); prints the Work Item id
+  local name=$1 item
   item=$(api POST /api/workitems "{\"name\":\"$name\",\"system\":\"AdHoc\",\"automationLevel\":\"Full\",\"projects\":[{\"projectId\":\"$project\",\"writes\":true}],\"confirmProjects\":true}" | json "d['id']")
   api POST "/api/workitems/$item/ready" >/dev/null
   echo "$item"
@@ -195,7 +194,8 @@ setup() {
   system_name=$(api GET /api/agent-systems/ | json "d[0]['name']")
   model=$(api GET /api/agent-systems/ | json "next(s for s in d if s['id'] == '$system')['models'][0]['value']")
 
-  # Only Discovery and Clarification run, so each Feature stops after two stages.
+  # Only the Discovery and Clarification agents stay active. Later stages still run on the built-in agents, so every
+  # case cancels its Features at the end (end_case) to free the working copies for the next one.
   for id in $(api GET /api/agents/ | json "' '.join(a['agent']['id'] for a in d if a['agent'].get('status') not in ('Discovery', 'Clarification'))"); do
     api PUT "/api/agents/$id" "$(api GET /api/agents/ | python3 -c "import json,sys; a=next(x['agent'] for x in json.load(sys.stdin) if x['agent']['id'] == '$id'); print(json.dumps({'name': a['name'], 'systemId': a['systemId'], 'modelId': a['modelId'], 'thinkingLevelId': a.get('thinkingLevelId'), 'personaPrompt': a.get('personaPrompt'), 'projectId': a.get('projectId'), 'status': a.get('status'), 'gated': a.get('gated', False), 'active': False}))")" >/dev/null
   done
@@ -210,7 +210,9 @@ setup() {
   git -C "$data/seed" -c user.name=smoke -c user.email=smoke@localhost commit -q --allow-empty -m init
   git -C "$data/seed" push -q origin main
   mkdir -p "$data/group"
+  # Two working copies, so the two-Feature cases (4 and 5) run side by side; one Feature holds one copy.
   git clone -q "$data/origin.git" "$data/group/app"
+  git clone -q "$data/origin.git" "$data/group/app2"
   project=$(api POST /api/projects/ "{\"name\":\"Smoke app\",\"remoteRepoUrl\":\"$data/origin.git\"}" | json "d['id']")
   # Adding the group scans it and links the clone to the Project by its remote URL.
   api POST /api/repo-groups/ "{\"name\":\"Smoke group\",\"path\":\"$data/group\"}" >/dev/null
@@ -218,11 +220,21 @@ setup() {
   echo "    stub agent system '$system_name', Project $project, terminal '$terminal'"
 }
 
+open_features() { api GET /api/features/ | json "' '.join(f['id'] for f in (d if isinstance(d, list) else d.get('items', [])) if f.get('status') not in ('Canceled', 'Complete', 'Completed'))"; }
+
+open_runs() { api GET /api/runs/ | json "len([r for r in d if not r.get('endedAt')])"; }
+
+end_case() { # cancels every open Feature and waits for their sessions to end, so the next case starts clean
+  local id
+  for id in $(open_features); do api POST "/api/features/$id/cancel" >/dev/null 2>&1 || true; done
+  wait_for 60 "the canceled Features' runs to end" 'test "$(open_runs)" = 0' || true
+}
+
 # ---- cases -----------------------------------------------------------------------------------------------------------
 
 case_1() {
   local item feature discovery clarification init
-  item=$(new_work_item "Smoke 1" 1)
+  item=$(new_work_item "Smoke 1")
   wait_for 90 "the Work Init plan" 'has_features $item' || return 1
   init=$(api GET /api/runs/ | json "next(r['id'] for r in d if r.get('workItemId') == '$item')")
   feature=$(features_of "$item")
@@ -244,7 +256,7 @@ case_1() {
 case_2() {
   local item feature run
   stub_mode ignore-stop
-  item=$(new_work_item "Smoke 2" 1)
+  item=$(new_work_item "Smoke 2")
   wait_for 90 "the Work Init plan" 'has_features $item' || return 1
   feature=$(features_of "$item")
   wait_for 90 "a Discovery run" 'test -n "$(open_run_of_feature $feature)"'
@@ -259,7 +271,7 @@ case_2() {
 case_3() {
   local item feature run leader
   stub_mode noreport
-  item=$(new_work_item "Smoke 3" 1)
+  item=$(new_work_item "Smoke 3")
   wait_for 90 "the Work Init plan" 'has_features $item' || return 1
   feature=$(features_of "$item")
   wait_for 90 "a Discovery run" 'test -n "$(open_run_of_feature $feature)"'
@@ -275,12 +287,19 @@ case_3() {
   stub_mode report
 }
 
+two_features() { # name -> two Work Items with one Feature each, in the two working copies; sets first and second
+  local one two
+  one=$(new_work_item "$1a")
+  two=$(new_work_item "$1b")
+  wait_for 120 "both Work Init plans" 'has_features $one && has_features $two' || return 1
+  first=$(features_of "$one")
+  second=$(features_of "$two")
+}
+
 case_4() {
-  local item first second a b
+  local first second a b
   stub_mode noreport
-  item=$(new_work_item "Smoke 4" 2)
-  wait_for 90 "the Work Init plan" 'has_features $item' || return 1
-  read -r first second <<< "$(features_of "$item")"
+  two_features "Smoke 4" || return 1
   wait_for 90 "two Discovery runs" 'test -n "$(open_run_of_feature $first)" -a -n "$(open_run_of_feature $second)"'
   a=$(open_run_of_feature "$first"); b=$(open_run_of_feature "$second")
   check "two sessions alive" test -n "$(run_processes "$a")" -a -n "$(run_processes "$b")"
@@ -296,11 +315,9 @@ case_4() {
 }
 
 case_5() {
-  local item first second a b unrelated
+  local first second a b unrelated
   stub_mode noreport
-  item=$(new_work_item "Smoke 5" 2)
-  wait_for 90 "the Work Init plan" 'has_features $item' || return 1
-  read -r first second <<< "$(features_of "$item")"
+  two_features "Smoke 5" || return 1
   wait_for 90 "two Discovery runs" 'test -n "$(open_run_of_feature $first)" -a -n "$(open_run_of_feature $second)"'
   a=$(open_run_of_feature "$first"); b=$(open_run_of_feature "$second")
   sleep 3
@@ -323,7 +340,7 @@ case_5() {
 case_6() {
   local item feature run main
   stub_mode noreport
-  item=$(new_work_item "Smoke 6" 1)
+  item=$(new_work_item "Smoke 6")
   wait_for 90 "the Work Init plan" 'has_features $item' || return 1
   feature=$(features_of "$item")
   wait_for 90 "a Discovery run" 'test -n "$(open_run_of_feature $feature)"'
@@ -346,7 +363,7 @@ case_6() {
 
 case_7() {
   local item feature run missing_terminal
-  item=$(new_work_item "Smoke 7a" 1)
+  item=$(new_work_item "Smoke 7a")
   wait_for 90 "the Work Init plan" 'has_features $item' || return 1
   feature=$(features_of "$item")
   wait_for 90 "a Discovery run" 'test -n "$(runs_of_feature $feature)"'
@@ -359,7 +376,7 @@ case_7() {
   fi
   stop_instance
   start_instance --terminal "$missing_terminal"
-  item=$(new_work_item "Smoke 7b" 1)
+  item=$(new_work_item "Smoke 7b")
   wait_for 90 "the Work Init plan" 'has_features $item' || return 1
   feature=$(features_of "$item")
   wait_for 90 "a Discovery run" 'test -n "$(runs_of_feature $feature)"'
@@ -388,6 +405,7 @@ for n in "${cases[@]}"; do
   echo "Case $n: ${case_names[$n]}"
   case_ok=1
   "case_$n" || case_ok=0
+  end_case
   if [ "$case_ok" = 1 ]; then echo "PASS case $n"; passed=$((passed + 1)); else echo "FAIL case $n"; failed=$((failed + 1)); fi
 done
 echo "Manual step: type into a running window and confirm the run's state does not change."
