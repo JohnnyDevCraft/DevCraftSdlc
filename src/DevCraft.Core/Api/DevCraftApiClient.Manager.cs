@@ -18,4 +18,10 @@ public sealed partial class DevCraftApiClient
 
     public Task<ApiResult<ManagerDisconnectResponse>> DisconnectManagerAsync(CancellationToken cancellationToken = default) =>
         SendAsync<ManagerDisconnectResponse>(HttpMethod.Delete, "/api/manager/connection", null, cancellationToken);
+
+    public Task<ApiResult> SyncManagerNowAsync(CancellationToken cancellationToken = default) =>
+        SendRawAsync(HttpMethod.Post, "/api/manager/sync", null, cancellationToken);
+
+    public Task<ApiResult> ReconcileManagerAsync(CancellationToken cancellationToken = default) =>
+        SendRawAsync(HttpMethod.Post, "/api/manager/reconcile", null, cancellationToken);
 }

@@ -132,4 +132,23 @@ describe('ApiService', () => {
     request.flush({ ok: true });
     await pending;
   });
+
+  it('calls the seven DevCraft Manager routes', async () => {
+    const base = 'http://127.0.0.1:5517/api/manager';
+    const calls: [Promise<unknown>, string, string, unknown][] = [
+      [api.managerSettings(), 'GET', `${base}/settings`, undefined],
+      [api.saveManagerSettings({ intervalSeconds: 90 }), 'PUT', `${base}/settings`, { intervalSeconds: 90 }],
+      [api.managerStatus(), 'GET', `${base}/status`, undefined],
+      [api.connectManager(), 'POST', `${base}/connect`, {}],
+      [api.disconnectManager(), 'DELETE', `${base}/connection`, undefined],
+      [api.syncManager(), 'POST', `${base}/sync`, {}],
+      [api.reconcileManager(), 'POST', `${base}/reconcile`, {}],
+    ];
+    for (const [pending, method, url, body] of calls) {
+      const request = await vi.waitFor(() => http.expectOne({ method, url }));
+      if (body !== undefined) expect(request.request.body).toEqual(body);
+      request.flush({ ok: true });
+      await pending;
+    }
+  });
 });
