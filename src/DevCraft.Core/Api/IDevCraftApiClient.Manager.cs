@@ -2,7 +2,7 @@ using DevCraft.Core.Api.Contracts;
 
 namespace DevCraft.Core.Api;
 
-/// <summary>DevCraft Manager settings and status (WI-128). None of these calls makes the service contact Manager.</summary>
+/// <summary>DevCraft Manager settings, status and actions (WI-128). Settings and status never make the service contact Manager.</summary>
 public partial interface IDevCraftApiClient
 {
     Task<ApiResult<ManagerSettingsView>> GetManagerSettingsAsync(CancellationToken cancellationToken = default);
@@ -18,4 +18,13 @@ public partial interface IDevCraftApiClient
 
     /// <summary>Tells Manager when it can and always removes the local sign-in; local work data is kept (R14).</summary>
     Task<ApiResult<ManagerDisconnectResponse>> DisconnectManagerAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Asks the service to run a sync cycle now (202 when queued); it never waits for the cycle.</summary>
+    Task<ApiResult> SyncManagerNowAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Asks for a reconciliation session. The service refuses (409) unless Manager publishes the <c>safe-full-sync</c>
+    /// capability (D4, R25).
+    /// </summary>
+    Task<ApiResult> ReconcileManagerAsync(CancellationToken cancellationToken = default);
 }

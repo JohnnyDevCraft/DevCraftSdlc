@@ -46,7 +46,13 @@ public sealed class NoDuplicateSettingsStoreTests : IDisposable
             .On("POST", "/api/agent-systems/scan", new { found = new[] { "Claude" }, missing = Array.Empty<string>() })
             .On("GET", "/api/terminals", new { platform = "MacOS", @default = "terminal", selected = "", terminals = Array.Empty<object>() })
             .On("GET", "/api/agent-instructions", new { text = "instructions", mcp = (object?)null })
-            .On("GET", "/api/trello/connection", new { hasApiKey = false, connected = false, username = (string?)null, error = (string?)null });
+            .On("GET", "/api/trello/connection", new { hasApiKey = false, connected = false, username = (string?)null, error = (string?)null })
+            .On("GET", "/api/manager/status", new
+            {
+                status = "NotConnected", account = (string?)null, installationName = "Mac", installationKey = Guid.Empty, effectiveOrigin = "https://manage.xelseor.com",
+                useDefaultOrigin = true, pendingDirectiveCount = 0, heldRecords = Array.Empty<object>(), heldRecordCount = 0,
+                capabilities = Array.Empty<string>(), directivesEnabled = false, serverDirectivesEnabled = false,
+            });
         var console = new FakeConsoleInteraction([],
         [
             SettingsMenu.EditSettings, SettingsEditor.Back,
@@ -57,6 +63,7 @@ public sealed class NoDuplicateSettingsStoreTests : IDisposable
             SettingsMenu.DesktopInstructions, AgentInstructionsScreen.Back,
             SettingsMenu.ImportLibraryFolder, SettingsMenu.ImportLibraryUrl, SettingsMenu.ImportSituationLogs,
             SettingsMenu.Trello, TrelloScreen.Back,
+            SettingsMenu.Manager, ManagerScreen.Back,
             SettingsMenu.EditSoul,
             SettingsMenu.Back,
         ]);

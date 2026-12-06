@@ -7,8 +7,8 @@ namespace DevCraft.Cli.Settings;
 
 /// <summary>
 /// Main menu > DevCraft Settings (Beta 12 Package 8, R8): the service settings, service control and log, rescans,
-/// desktop instructions, the imports, Trello and Edit Soul. Settings are saved through the API only; no screen here
-/// writes the profile <c>configure.json</c> (TASK-095).
+/// desktop instructions, the imports, Trello, DevCraft Manager (WI-128) and Edit Soul. Settings are saved through the API
+/// only; no screen here writes the profile <c>configure.json</c> (TASK-095).
 /// </summary>
 public sealed class SettingsMenu(SettingsDependencies dependencies) : ICliSection
 {
@@ -22,13 +22,14 @@ public sealed class SettingsMenu(SettingsDependencies dependencies) : ICliSectio
     public const string ImportLibraryUrl = "Import Library from URL";
     public const string ImportSituationLogs = "Import Situational Awareness Logs";
     public const string Trello = "Trello";
+    public const string Manager = "DevCraft Manager";
     public const string EditSoul = "Edit Soul";
     public const string Back = "Back";
 
     public static readonly IReadOnlyList<string> Entries =
     [
         EditSettings, Service, ServiceLog, RescanAgents, RescanTerminals, DesktopInstructions,
-        ImportLibraryFolder, ImportLibraryUrl, ImportSituationLogs, Trello, EditSoul, Back,
+        ImportLibraryFolder, ImportLibraryUrl, ImportSituationLogs, Trello, Manager, EditSoul, Back,
     ];
 
     public SettingsMenu()
@@ -73,6 +74,9 @@ public sealed class SettingsMenu(SettingsDependencies dependencies) : ICliSectio
                     break;
                 case Trello:
                     new TrelloScreen(session, dependencies.Browser, dependencies.SignInWait).Run();
+                    break;
+                case Manager:
+                    new ManagerScreen(session, dependencies.Browser, dependencies.SignInWait).Run();
                     break;
                 case EditSoul:
                     SoulEditCommand.Run(dependencies.Context(), session.Console);
