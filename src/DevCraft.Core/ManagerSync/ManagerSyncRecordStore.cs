@@ -48,6 +48,33 @@ public sealed class ManagerSyncRecordStore(IDbContextFactory<DevCraftDbContext> 
     }
 
     /// <summary>
+    /// <see cref="MarkAcknowledgedAsync(ManagerSyncEntityType, Guid, long, CancellationToken)"/> for every record of one
+    /// processed batch, in one save. Returns how many were acknowledged.
+    /// </summary>
+    public async Task<int> MarkAcknowledgedAsync(IReadOnlyList<(ManagerSyncRef Ref, long Revision)> sent, CancellationToken cancellationToken = default)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var count = 0;
+        foreach (var group in sent.GroupBy(s => s.Ref.EntityType))
+        {
+            var ids = group.Select(s => s.Ref.SourceId).ToList();
+            var rows = await db.ManagerSyncRecords.Where(r => r.EntityType == group.Key && ids.Contains(r.SourceId)).ToDictionaryAsync(r => r.SourceId, cancellationToken);
+            foreach (var (reference, revision) in group)
+            {
+                if (rows.TryGetValue(reference.SourceId, out var row) && revision <= row.Revision && revision >= (row.AcknowledgedRevision ?? long.MinValue))
+                {
+                    row.AcknowledgedRevision = revision;
+                    row.UpdatedAt = clock.UtcNow;
+                    count++;
+                }
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return count;
+    }
+
+    /// <summary>
     /// Holds a record because Manager refused it (for example a 422, a 413 or repeated 5xx). The hold stays until the record
     /// changes; the scanner then tries it again.
     /// </summary>
