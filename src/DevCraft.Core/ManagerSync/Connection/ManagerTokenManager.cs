@@ -109,13 +109,20 @@ public sealed class ManagerTokenManager(
         }
     }
 
-    /// <summary>The current call context (origin, access token, installation key) for an authenticated Manager call.</summary>
+    /// <summary>
+    /// The current call context (origin, access token, installation key) for an authenticated Manager call. Built in the
+    /// same gated section as any refresh, so a concurrent Forget or Sign Out cannot leave it half empty (N5).
+    /// </summary>
     public async Task<ManagerSyncCallContext> GetCallContextAsync(CancellationToken cancellationToken)
     {
-        await GetAccessTokenAsync(cancellationToken);
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            if (!HasFreshToken())
+            {
+                await RefreshCoreAsync(cancellationToken);
+            }
+
             return Context();
         }
         finally

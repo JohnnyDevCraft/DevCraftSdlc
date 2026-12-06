@@ -210,6 +210,30 @@ public class ManagerTokenManagerTests
     }
 
     [Fact]
+    public async Task CallContextSurvivesAForgetQueuedDuringTheRefresh()
+    {
+        // N5: the context is built in the same gated section as the refresh, so a Forget waiting on the gate cannot empty it.
+        _secrets.Set(Name, "refresh-0");
+        var sent = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        _api.Refresh = async _ =>
+        {
+            sent.SetResult();
+            await release.Task;
+            return FakeManagerSyncApi.Tokens("access-1", "refresh-1");
+        };
+        var tokens = Create();
+
+        var context = tokens.GetCallContextAsync(CancellationToken.None);
+        await sent.Task;
+        var forget = tokens.ForgetAsync();
+        release.SetResult();
+        await forget;
+
+        Assert.Equal("access-1", (await context).AccessToken);
+    }
+
+    [Fact]
     public async Task NotConnectedAsksForReconnectionWithoutCallingManager()
     {
         var grants = new FakeGrantStore(null);
