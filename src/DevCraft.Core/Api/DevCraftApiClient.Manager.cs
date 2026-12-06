@@ -12,4 +12,10 @@ public sealed partial class DevCraftApiClient
 
     public Task<ApiResult<ManagerStatusView>> GetManagerStatusAsync(CancellationToken cancellationToken = default) =>
         GetAsync<ManagerStatusView>("/api/manager/status", cancellationToken);
+
+    public Task<ApiResult<ManagerConnectResponse>> ConnectManagerAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<ManagerConnectResponse>(HttpMethod.Post, "/api/manager/connect", null, cancellationToken);
+
+    public Task<ApiResult<ManagerDisconnectResponse>> DisconnectManagerAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<ManagerDisconnectResponse>(HttpMethod.Delete, "/api/manager/connection", null, cancellationToken);
 }

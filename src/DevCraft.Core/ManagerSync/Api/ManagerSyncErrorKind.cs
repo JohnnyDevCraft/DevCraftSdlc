@@ -59,4 +59,10 @@ public enum ManagerSyncErrorKind
 
     /// <summary>Any other 4xx this client does not recognise.</summary>
     Unexpected,
+
+    /// <summary>
+    /// Not a Manager answer: no usable sign-in is left (never connected, refresh token refused, or protected storage
+    /// unavailable). Sync stops until the operator connects again (R13). Raised by token management, not by the client.
+    /// </summary>
+    ReconnectRequired,
 }

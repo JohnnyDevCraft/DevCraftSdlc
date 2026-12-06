@@ -69,6 +69,7 @@ builder.Services.AddSingleton(_ => new DevCraft.Core.ManagerSync.ManagerErrorRed
 builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerOriginChange>();
 builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerSyncSettingsStore>();
 builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerSyncStatusReader>();
+builder.Services.AddManagerSyncConnection();
 builder.Services.AddHostedService<LoopService>();
 builder.Services.AddHostedService<TrelloWatcherService>();
 builder.Services.AddHostedService<FirstRunService>();

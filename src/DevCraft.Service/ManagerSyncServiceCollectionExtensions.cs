@@ -1,5 +1,8 @@
 using DevCraft.Core.Logging;
+using DevCraft.Core.ManagerSync;
 using DevCraft.Core.ManagerSync.Api;
+using DevCraft.Core.ManagerSync.Connection;
+using DevCraft.Service.ManagerSync;
 
 namespace DevCraft.Service;
 
@@ -20,6 +23,29 @@ public static class ManagerSyncServiceCollectionExtensions
             () => sp.GetRequiredService<IHttpClientFactory>().CreateClient(ManagerSyncHttpClient.Name),
             ManagerSyncTimeouts.Default,
             sp.GetService<IServiceActivityLog>()));
+        return services;
+    }
+
+    /// <summary>
+    /// Connect, Disconnect and token management (WI-128 Phase 7): the loopback callback listener on 127.0.0.1:53682, the
+    /// token manager (also the <see cref="IManagerAccessTokenProvider"/> for the sync engine) and the connection service.
+    /// </summary>
+    public static IServiceCollection AddManagerSyncConnection(this IServiceCollection services)
+    {
+        services.AddSingleton<IManagerCallbackListener>(_ => new KestrelManagerCallbackListener());
+        services.AddSingleton<IManagerSyncNotifier, EventHubManagerSyncNotifier>();
+        services.AddSingleton<OAuthStateStore>();
+        services.AddSingleton<ManagerSyncStateStore>();
+        services.AddSingleton<IManagerGrantStore, ManagerSyncGrantStore>();
+        services.AddSingleton<ManagerTokenManager>();
+        services.AddSingleton<IManagerAccessTokenProvider>(sp => sp.GetRequiredService<ManagerTokenManager>());
+        services.AddSingleton(_ =>
+        {
+            var version = ManagerSyncClientInfo.Clean(System.Reflection.CustomAttributeExtensions
+                .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Program).Assembly)?.InformationalVersion);
+            return new ManagerSyncClientInfo(version, version);
+        });
+        services.AddSingleton<ManagerConnectionService>();
         return services;
     }
 }
