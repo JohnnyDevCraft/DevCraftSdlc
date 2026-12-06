@@ -106,17 +106,22 @@ public class ManagerTokenManagerTests
     public async Task UnauthorizedForcesOneRefreshForConcurrentCallers()
     {
         _api.Exchange = _ => FakeManagerSyncApi.Tokens("access-1", "refresh-1");
+        var sent = new TaskCompletionSource();
         var release = new TaskCompletionSource();
         _api.Refresh = async _ =>
         {
+            sent.TrySetResult();
             await release.Task;
             return FakeManagerSyncApi.Tokens("access-2", "refresh-2");
         };
         var tokens = Create();
         await tokens.ExchangeCodeAsync(Grant, "c", "v");
 
-        var callers = Enumerable.Range(0, 5).Select(_ => Task.Run(() => tokens.RefreshAfterUnauthorizedAsync(CancellationToken.None))).ToList();
-        await Task.Delay(100);
+        // Every caller is started on this thread: each reads the rejected token (access-1) and queues on the gate before
+        // its first await, all while the one refresh is held open. No timing involved.
+        var callers = Enumerable.Range(0, 5).Select(_ => tokens.RefreshAfterUnauthorizedAsync(CancellationToken.None)).ToList();
+        await sent.Task;
+        Assert.All(callers, caller => Assert.False(caller.IsCompleted));
         release.SetResult();
         var results = await Task.WhenAll(callers);
 
