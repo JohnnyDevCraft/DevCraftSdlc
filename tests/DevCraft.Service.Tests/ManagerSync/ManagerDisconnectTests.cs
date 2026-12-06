@@ -78,6 +78,27 @@ public class ManagerDisconnectTests
         Assert.Equal("NotConnected", await ManagerConnectApiTests.Status(client));
     }
 
+    [Fact]
+    public async Task CancellingDisconnectStillDeletesTheTokenAndDisconnects()
+    {
+        // S1 (R14): the operator closes the tab or presses Ctrl+C while Manager is slow to answer.
+        using var factory = new ManagerConnectServiceFactory();
+        var client = factory.Authorized();
+        var key = await ConnectedAsync(factory, client);
+        factory.Manager.HoldDisconnect = new TaskCompletionSource();
+        var connection = factory.Services.GetRequiredService<ManagerConnectionService>();
+        using var aborted = new CancellationTokenSource();
+
+        var disconnect = connection.DisconnectAsync(aborted.Token);
+        await EventuallyAsync(() => factory.Manager.Requests.Any(r => r.Path == "/api/v1/installations/disconnect"));
+        await aborted.CancelAsync();
+        factory.Manager.HoldDisconnect.TrySetResult();
+        await disconnect;
+
+        Assert.Null(factory.Secrets.Get(ManagerSyncSecretNames.RefreshToken(key)));
+        Assert.Equal("NotConnected", await ManagerConnectApiTests.Status(client));
+    }
+
     internal static async Task<Guid> ConnectedAsync(ManagerConnectServiceFactory factory, HttpClient client)
     {
         var query = ManagerConnectApiTests.Query(await ManagerConnectApiTests.ConnectAsync(client));
@@ -85,6 +106,16 @@ public class ManagerDisconnectTests
         var status = await client.GetFromJsonAsync<JsonObject>("/api/manager/status");
         Assert.Equal("Connected", status!["status"]!.GetValue<string>());
         return status["installationKey"]!.GetValue<Guid>();
+    }
+
+    private static async Task EventuallyAsync(Func<bool> condition)
+    {
+        for (var attempt = 0; attempt < 200 && !condition(); attempt++)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.True(condition());
     }
 
     private static string Counts(ServiceFactory factory) => factory.WithDb(db =>

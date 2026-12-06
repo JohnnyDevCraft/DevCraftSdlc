@@ -21,6 +21,9 @@ public sealed class FakeManagerServer : HttpMessageHandler
 
     public bool DisconnectDown { get; set; }
 
+    /// <summary>When set, <c>installations/disconnect</c> waits for it (or the request's cancellation) before answering.</summary>
+    public TaskCompletionSource? HoldDisconnect { get; set; }
+
     public bool RemoteDirectivesEnabled { get; set; } = true;
 
     public IReadOnlyList<(HttpMethod Method, string Path, string? Body, string? Authorization)> Requests
@@ -53,6 +56,11 @@ public sealed class FakeManagerServer : HttpMessageHandler
         if (Down || !request.RequestUri.AbsoluteUri.StartsWith(ManagerSyncDefaults.DefaultOrigin + "/", StringComparison.Ordinal))
         {
             return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        }
+
+        if (path == "/api/v1/installations/disconnect" && HoldDisconnect is { } hold)
+        {
+            await hold.Task.WaitAsync(cancellationToken);
         }
 
         return (request.Method.Method, path) switch

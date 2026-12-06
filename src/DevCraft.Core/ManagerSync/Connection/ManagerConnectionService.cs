@@ -115,9 +115,11 @@ public sealed partial class ManagerConnectionService(
         _gate.Release();
         await listener.StopAsync();
 
-        var settings = await settingsStore.GetAsync(cancellationToken);
+        // Once started, a Disconnect always finishes (S1, R14): closing the tab or Ctrl+C must not leave the token stored
+        // and the status Connected. Each Manager call is bounded by its own timeout instead.
+        var settings = await settingsStore.GetAsync(CancellationToken.None);
         var key = settings.InstallationKey!.Value;
-        var (notified, warning) = await TellManagerAsync(key, cancellationToken);
+        var (notified, warning) = await TellManagerAsync(key);
 
         string? error = null;
         try
@@ -270,28 +272,35 @@ public sealed partial class ManagerConnectionService(
         notifier.Changed();
     }
 
-    /// <summary>Calls <c>installations/disconnect</c> when a sign-in is available; never throws for a Manager failure.</summary>
-    private async Task<(bool Notified, string? Warning)> TellManagerAsync(Guid key, CancellationToken cancellationToken)
+    /// <summary>
+    /// Calls <c>installations/disconnect</c> when a sign-in is available, without the caller's cancellation (the per-call
+    /// timeouts bound it). Never throws: any failure becomes the warning, so the local sign-out always follows.
+    /// </summary>
+    private async Task<(bool Notified, string? Warning)> TellManagerAsync(Guid key)
     {
         if (!HasStoredSignIn(key))
         {
             return (false, null);
         }
 
-        ManagerSyncCallContext context;
         try
         {
-            context = await tokens.GetCallContextAsync(cancellationToken);
+            var context = await tokens.GetCallContextAsync(CancellationToken.None);
+            var result = await api.DisconnectAsync(context, CancellationToken.None);
+            return result.Succeeded
+                ? (true, null)
+                : (false, $"Manager was not told about the disconnect: {result.Error!.Message}");
         }
         catch (ManagerSyncTokenException exception)
         {
             return (false, $"Manager was not told about the disconnect: {exception.Message}");
         }
-
-        var result = await api.DisconnectAsync(context, cancellationToken);
-        return result.Succeeded
-            ? (true, null)
-            : (false, $"Manager was not told about the disconnect: {result.Error!.Message}");
+        catch (Exception exception)
+        {
+            log.Log(LogLevel.Warning, Category, "disconnect-notify-failed",
+                $"Telling Manager about the disconnect failed unexpectedly ({exception.GetType().Name}).");
+            return (false, "Manager was not told about the disconnect because of an unexpected error.");
+        }
     }
 
     private bool HasStoredSignIn(Guid key)
