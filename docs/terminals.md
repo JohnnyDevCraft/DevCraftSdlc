@@ -113,8 +113,8 @@ changes the run's state. Only the agent's report does.
 
 **What DevCraft stops.** DevCraft signals only processes it can prove are part of that run's session. The process must
 have the same session id and the same user, and it must carry the run's `DEVCRAFT_RUN_ID` or be the verified supervisor
-itself. A reused process id is never signalled. DevCraft never kills the terminal application. Runs from 2.0.0-beta.12 or
-earlier have no recorded identity. They are never signalled: a live one is left to finish, and the rest are released.
+itself. A reused process id is never signalled. DevCraft never kills the terminal application. Runs started by an earlier
+version have no recorded identity. They are never signalled: a live one is left to finish, and the rest are released.
 Their windows stay open once after the upgrade.
 
 **AI Assistance windows are never closed or stopped.** That covers windows opened from AI Assistance (Ask AI),
@@ -146,21 +146,24 @@ An existing install gets these settings the next time you run `devcraft service 
 - Terminal profiles set to keep windows open after exit leave the window open (Linux, see above).
 - macOS Terminal and iTerm2 need Automation consent before DevCraft can close their windows. *[unverified]*
 - The Windows supervisor, Job Object and window close are *[unverified]*.
-- On the first upgrade from 2.0.0-beta.12, windows opened by the old version are not closed by DevCraft. Close them
+- On the first upgrade from an earlier beta, windows opened by the old version are not closed by DevCraft. Close them
   yourself once.
 
 ## Smoke runbook
 
-The smoke script runs every case against an **isolated** DevCraft instance on port 5617, with its own data folder and a
-stub agent. It never touches your installed service.
+### Linux (automated)
+
+`scripts/smoke-terminals.sh` runs every case against an **isolated** DevCraft instance on port 5617, with its own data
+folder, API token and a stub agent. It never touches your installed service, port 5517 or `~/.DevCraft`, and it refuses
+`--allow-live` and `--port`.
 
 1. Build: `dotnet build DevCraft.slnx -c Release`.
 2. Check prerequisites without opening a window: `scripts/smoke-terminals.sh --check`.
-3. Start the isolated instance: `scripts/smoke/start-instance.sh` (Linux: a transient `systemd-run --user` unit named
-   `devcraft-smoke`; it prints the data folder and the stop command).
-4. Run the cases for each terminal you want to check: `scripts/smoke-terminals.sh --terminal ptyxis`, then
-   `--terminal gnome-terminal`. Each case prints PASS or FAIL with its evidence. After each case the script checks that no
-   process with the run's `DEVCRAFT_RUN_ID` remains. The cases are:
+3. Run the cases for each terminal you want to check: `scripts/smoke-terminals.sh --terminal ptyxis`, then
+   `--terminal gnome-terminal`. The script starts the isolated instance itself with `scripts/smoke/start-instance.sh` (a
+   transient `systemd-run --user` unit named `devcraft-smoke`) and stops it at the end; `--keep` leaves it running and
+   `--case <n>` runs one case. Each case prints PASS or FAIL with its evidence. After each case the script checks that
+   no process with the run's `DEVCRAFT_RUN_ID` remains. The cases are:
    1. normal completion (window opens, report, window closes, next stage opens);
    2. the agent ignores the stop and is forced;
    3. the window is closed before the report (run `Failed`, Feature Blocked);
@@ -169,11 +172,25 @@ stub agent. It never touches your installed service.
    6. kill -9 of the service, then restart (leftovers reconciled);
    7. preferred terminal honoured, and the fallback note;
    8. an AI Assistance window survives a service stop.
-5. Manual step: type into a running window and confirm the run's state does not change.
-6. Stop the isolated instance with the command `start-instance.sh` printed.
-7. Paste the output into the release notes' smoke table.
+4. Manual step: type into a running window and confirm the run's state does not change.
+5. Paste the output into the release notes' smoke table.
 
-macOS: run the same steps with `scripts/smoke-terminals.sh`. *[unverified]* Windows: use `scripts/smoke-terminals.ps1`
-from PowerShell 7. *[unverified]*
+### macOS and Windows (manual checklist) *[unverified]*
+
+The automated script is Linux only: it reads `/proc` and uses `systemd-run`. On macOS and Windows, walk the same eight
+cases by hand against a second DevCraft instance so the installed service is never stopped:
+
+1. Build the branch, then start its service from a terminal with `DEVCRAFT_APPCONFIG` pointing at a copy of
+   `AppConfig.json` whose `Api.Port` is `5617` and whose `DataFolder` is an empty temporary folder. Set
+   `Automation.StopGraceSeconds` to `5` so stops are quick to watch.
+2. Point the CLI or the UI at port 5617, register `scripts/smoke/stub-agent.sh` (macOS) as the agent system's
+   executable with `--data <temporary folder>` as its arguments (it reads `<folder>/api-token`, so link the instance's
+   token there), or use a real agent CLI on Windows, and create a throwaway Project and Work Item at the Full level.
+3. Walk cases 1 to 8 above. For each, record what the window did and the run's outcome and end reason from
+   `GET /api/runs/{id}`. "Service stop" is `POST /api/service/stop` to port 5617; "kill -9" is Activity Monitor's Force
+   Quit or Task Manager's End task on the DevCraft.Service process, then start it again.
+4. Check that no process with the run's `DEVCRAFT_RUN_ID` is left (`ps eww` on macOS, Process Explorer on Windows) and
+   that the terminal application itself is still running.
+5. Record the results, or a waiver, in the release notes' smoke table.
 
 The script reads the instance's API token from its data folder when it calls the API, and never prints it.

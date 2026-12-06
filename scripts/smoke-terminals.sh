@@ -115,7 +115,8 @@ run_processes() { # run id -> PIDs whose environment carries DEVCRAFT_RUN_ID=<ru
   local run=$1 environ pid
   for environ in /proc/[0-9]*/environ; do
     pid=${environ#/proc/}; pid=${pid%/environ}
-    if tr '\0' '\n' < "$environ" 2>/dev/null | grep -qx "DEVCRAFT_RUN_ID=$run"; then echo "$pid"; fi
+    # Other users' processes and ones that just exited cannot be read; skip them quietly.
+    if { tr '\0' '\n' < "$environ"; } 2>/dev/null | grep -qx "DEVCRAFT_RUN_ID=$run"; then echo "$pid"; fi
   done
 }
 
@@ -145,7 +146,9 @@ feature_mentions() { api GET "/api/features/$1" | grep -qF "$2"; }
 feature_status() { api GET "/api/features/$1" | json "d['status']"; }
 
 check() { # description command...
-  if "$@" >/dev/null 2>&1; then echo "    ok: $1"; else echo "    NOT: $1"; case_ok=0; fi
+  local what=$1
+  shift
+  if "$@" >/dev/null 2>&1; then echo "    ok: $what"; else echo "    NOT: $what"; case_ok=0; fi
 }
 
 expect() { # description actual expected
@@ -211,7 +214,7 @@ setup() {
   project=$(api POST /api/projects/ "{\"name\":\"Smoke app\",\"remoteRepoUrl\":\"$data/origin.git\"}" | json "d['id']")
   # Adding the group scans it and links the clone to the Project by its remote URL.
   api POST /api/repo-groups/ "{\"name\":\"Smoke group\",\"path\":\"$data/group\"}" >/dev/null
-  echo "    active agents: $(api GET /api/agents/ | json "', '.join(a['agent']['status'] for a in d if a['agent'].get('active'))"), repos linked: $(api GET /api/repos/ | json "len(d)")"
+  echo "    agents: $(api GET /api/agents/ | json "len(d)") (only Discovery and Clarification active), repos linked: $(api GET /api/repos/ | json "len(d)")"
   echo "    stub agent system '$system_name', Project $project, terminal '$terminal'"
 }
 

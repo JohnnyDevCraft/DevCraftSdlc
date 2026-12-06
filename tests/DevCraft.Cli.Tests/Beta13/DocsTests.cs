@@ -34,6 +34,23 @@ public sealed class DocsTests
         }
     }
 
+    [Theory]
+    [InlineData("docs/terminals.md")]
+    [InlineData("docs/release-notes/2.0.0-beta.13.md")]
+    public void SmokeDocs_NameOnlyScriptsThatExist(string doc)
+    {
+        // The runbook is what John follows on macOS and Windows; a script it names must be in the repository.
+        var text = RepoFiles.Read(doc);
+        var scripts = System.Text.RegularExpressions.Regex.Matches(text, @"scripts/[A-Za-z0-9_./-]+\.(sh|ps1)")
+            .Select(m => m.Value).Distinct().ToList();
+
+        Assert.NotEmpty(scripts);
+        foreach (var script in scripts)
+        {
+            Assert.True(File.Exists(Path.Combine(RepoFiles.Root(), script)), $"{doc} names {script}, which does not exist");
+        }
+    }
+
     [Fact]
     public void Readme_LinksTheTerminalsGuide()
     {
