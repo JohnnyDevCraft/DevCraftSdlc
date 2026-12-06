@@ -18,7 +18,7 @@ public class ManagerDtoFieldRuleTests
 
         Assert.DoesNotContain("SECRET-DOSSIER", json);
         Assert.DoesNotContain("SECRET-INIT-PLAN", json);
-        Assert.DoesNotContain("4242", json);
+        Assert.DoesNotContain("pid-zq4242", json);
         Assert.DoesNotContain(_graph.Log.AgentId!.Value.ToString(), json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("/Users/tester/copies", json);
         Assert.DoesNotContain("s3cret", json);
