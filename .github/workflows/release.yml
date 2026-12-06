@@ -8,10 +8,18 @@ on:
     # version's tag already exists, and the release job creates the tag on the merged commit.
     branches:
       - master
+  # A manual run publishes only from master or a tag; from any other branch it just builds and tests (code review
+  # round 2 #1, security review round 2 #2), so an unmerged branch can never take the version or become Latest.
   workflow_dispatch:
 
+# Read-only by default; only the release job gets write access.
 permissions:
-  contents: write
+  contents: read
+
+# Two quick master pushes with the same new version must not both publish it.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   version:
@@ -20,6 +28,7 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       publish: ${{ steps.version.outputs.publish }}
+      build: ${{ steps.version.outputs.build }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,18 +48,25 @@ jobs:
               exit 1
             fi
             echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "${GITHUB_REF}" != "refs/heads/master" ]; then
+            echo "${GITHUB_REF} is not master; building without publishing."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
           elif git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
             echo "$tag is already released; nothing to publish."
             echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
           else
             echo "Publishing $tag from ${GITHUB_SHA}."
             echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
   test:
     name: Test
     needs: version
-    if: needs.version.outputs.publish == 'true'
+    if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -162,7 +178,7 @@ jobs:
   desktop:
     name: Desktop installers ${{ matrix.name }}
     needs: version
-    if: needs.version.outputs.publish == 'true'
+    if: needs.version.outputs.build == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -214,6 +230,8 @@ jobs:
     needs: [version, build, desktop]
     runs-on: ubuntu-latest
     if: needs.version.outputs.publish == 'true'
+    permissions:
+      contents: write
 
     steps:
       - name: Download packages
