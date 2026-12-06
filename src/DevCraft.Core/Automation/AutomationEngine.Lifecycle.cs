@@ -325,18 +325,60 @@ public sealed partial class AutomationEngine
             options.Pause(InlinePoll);
         }
 
+        var left = new List<(AgentRun Run, SessionIdentity Identity, bool Forced)>();
         foreach (var (run, identity) in runs)
         {
             db.Entry(run).Reload();
-            if (Running(identity))
+            var forced = Running(identity);
+            if (forced || run.EndedAt is null)
             {
-                Force(run, identity);
+                left.Add((run, identity, forced));
+            }
+        }
+
+        // The session calls run in parallel (code review round 2, nit 4): on macOS each force and window close takes
+        // seconds, and one after another they outran the shutdown's force reserve beyond about five sessions. They only
+        // touch processes and markers; the database work and the logging stay on this thread.
+        var errors = new (Exception? Force, Exception? Window)[left.Count];
+        Parallel.For(0, left.Count, i =>
+        {
+            var (run, identity, forced) = left[i];
+            if (forced)
+            {
+                errors[i].Force = Try(() => sessions.ForceStop(identity));
             }
 
             if (run.EndedAt is null)
             {
-                Finish(run, identity);
+                errors[i].Window = Try(() => sessions.CloseWindow(identity));
             }
+        });
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            var (run, identity, forced) = left[i];
+            if (forced)
+            {
+                LogForced(run, identity, errors[i].Force);
+            }
+
+            if (run.EndedAt is null)
+            {
+                Finish(run, identity, windowClosed: true, windowError: errors[i].Window);
+            }
+        }
+    }
+
+    private static Exception? Try(Action action)
+    {
+        try
+        {
+            action();
+            return null;
+        }
+        catch (Exception exception)
+        {
+            return exception;
         }
     }
 
@@ -370,33 +412,33 @@ public sealed partial class AutomationEngine
         }
     }
 
-    private void Force(AgentRun run, SessionIdentity identity)
+    private void Force(AgentRun run, SessionIdentity identity) => LogForced(run, identity, Try(() => sessions.ForceStop(identity)));
+
+    /// <summary>Records a forced stop that already ran, with the error it raised, if any.</summary>
+    private void LogForced(AgentRun run, SessionIdentity identity, Exception? error)
     {
         _log.Log(LogLevel.Warning, "Automation", "session",
             $"{run.Kind} run {run.Id} did not stop within {options.StopGrace.TotalSeconds:0} s; DevCraft forced it (script PID {identity.LeaderPid}).",
             relatedIds: RunIds(run));
-        try
+        if (error is not null)
         {
-            sessions.ForceStop(identity);
-        }
-        catch (Exception exception)
-        {
-            _log.Log(LogLevel.Warning, "Automation", "session", $"The forced stop of run {run.Id} failed: {exception.Message}", relatedIds: RunIds(run));
+            _log.Log(LogLevel.Warning, "Automation", "session", $"The forced stop of run {run.Id} failed: {error.Message}", relatedIds: RunIds(run));
         }
 
         run.StopForcedAt = clock.UtcNow;
     }
 
     /// <summary>The session is over: close its window, then the run, with the outcome its stop reason maps to.</summary>
-    private void Finish(AgentRun run, SessionIdentity identity)
+    private void Finish(AgentRun run, SessionIdentity identity, bool windowClosed = false, Exception? windowError = null)
     {
-        try
+        if (!windowClosed)
         {
-            sessions.CloseWindow(identity);
+            windowError = Try(() => sessions.CloseWindow(identity));
         }
-        catch (Exception exception)
+
+        if (windowError is not null)
         {
-            _log.Log(LogLevel.Warning, "Automation", "session", $"The window of run {run.Id} could not be closed: {exception.Message}", relatedIds: RunIds(run));
+            _log.Log(LogLevel.Warning, "Automation", "session", $"The window of run {run.Id} could not be closed: {windowError.Message}", relatedIds: RunIds(run));
         }
 
         var outcome = OutcomeFor(run);

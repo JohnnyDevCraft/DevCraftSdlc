@@ -103,6 +103,47 @@ public class ServiceStopTests
     }
 
     [Fact]
+    public async Task ServiceStop_ForcesAndClosesSessionsInParallel()
+    {
+        // Code review (round 2) nit 4: on macOS each force and window close takes seconds, so one after another the force
+        // reserve covered only about five sessions. Every session is forced and its window closed at the same time.
+        using var h = new EngineHarness(maxAgents: 4);
+        var runs = await RunningAsync(h, 4);
+        foreach (var (_, _, identity) in runs)
+        {
+            h.Launcher.IgnoreStop.Add(identity.LeaderPid);
+        }
+
+        using var forcing = new CountdownEvent(runs.Count);
+        using var closing = new CountdownEvent(runs.Count);
+        var allForcedTogether = true;
+        var allClosedTogether = true;
+        h.Launcher.OnForceStop = _ =>
+        {
+            forcing.Signal();
+            allForcedTogether &= forcing.Wait(TimeSpan.FromSeconds(5));
+        };
+        h.Launcher.OnCloseWindow = _ =>
+        {
+            closing.Signal();
+            allClosedTogether &= closing.Wait(TimeSpan.FromSeconds(5));
+        };
+
+        h.Engine().StopForShutdown(TimeSpan.FromSeconds(1));
+
+        Assert.True(allForcedTogether, "the forced stops ran one after another");
+        Assert.True(allClosedTogether, "the window closes ran one after another");
+        foreach (var (_, run, identity) in runs)
+        {
+            Assert.Equal(["RequestStop", "ForceStop", "CloseWindow"],
+                h.Launcher.Calls.Where(c => c.Identity == identity && c.Call != "Release").Select(c => c.Call));
+            var closed = Reload(h, run.Id);
+            Assert.Equal(AgentRunOutcome.Released, closed.Outcome);
+            Assert.NotNull(closed.StopForcedAt);
+        }
+    }
+
+    [Fact]
     public async Task ServiceStop_LeavesAssistAndUnownedAlone()
     {
         using var directory = new TestDirectory();

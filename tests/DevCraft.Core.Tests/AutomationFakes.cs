@@ -107,11 +107,22 @@ internal sealed class FakeAgentLauncher : IAgentLauncher, ISessionControl
         }
     }
 
+    /// <summary>Runs inside ForceStop and CloseWindow (outside the fake's lock), for tests that check they run in parallel.</summary>
+    public Action<SessionIdentity>? OnForceStop { get; set; }
+    public Action<SessionIdentity>? OnCloseWindow { get; set; }
+
+    // The engine forces sessions and closes their windows in parallel; these two calls take the lock.
+    private readonly object _gate = new();
+
     public void ForceStop(SessionIdentity identity)
     {
-        Calls.Add(("ForceStop", identity));
-        Alive.Remove(identity.LeaderPid);
-        Stragglers.Remove(identity.LeaderPid);
+        OnForceStop?.Invoke(identity);
+        lock (_gate)
+        {
+            Calls.Add(("ForceStop", identity));
+            Alive.Remove(identity.LeaderPid);
+            Stragglers.Remove(identity.LeaderPid);
+        }
     }
 
     public void StopMembers(SessionIdentity identity)
@@ -126,7 +137,14 @@ internal sealed class FakeAgentLauncher : IAgentLauncher, ISessionControl
         Alive.Remove(identity.LeaderPid);
     }
 
-    public void CloseWindow(SessionIdentity identity) => Calls.Add(("CloseWindow", identity));
+    public void CloseWindow(SessionIdentity identity)
+    {
+        OnCloseWindow?.Invoke(identity);
+        lock (_gate)
+        {
+            Calls.Add(("CloseWindow", identity));
+        }
+    }
 
     public bool IsLegacyScriptAlive(Guid runId, int processId) =>
         LegacyScripts.TryGetValue(processId, out var owner) && owner == runId && Alive.Contains(processId);
