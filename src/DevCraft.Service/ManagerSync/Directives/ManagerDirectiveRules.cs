@@ -18,6 +18,12 @@ public sealed class ManagerDirectiveRules(FeatureOperations features, WorkItemOp
     /// <summary>The reasons a remote MoveFeature may confirm on the operator's behalf: a plain move (R29b, A14).</summary>
     private const ConfirmationReasons PlainMove = ConfirmationReasons.MoveItself | ConfirmationReasons.SkipsApproval;
 
+    /// <summary>
+    /// A plain move to Approval also covers a missing pull request: on the first pass through Implementation none exists
+    /// yet and no work is lost (R29a, R29b). A missing pull request still blocks Complete.
+    /// </summary>
+    private const ConfirmationReasons PlainMoveToApproval = PlainMove | ConfirmationReasons.PullRequestMissing;
+
     /// <summary>The error must be at least this much older than the directive to be dismissed (timestamps have second precision, A9).</summary>
     private static readonly TimeSpan ErrorMargin = TimeSpan.FromSeconds(5);
 
@@ -73,8 +79,8 @@ public sealed class ManagerDirectiveRules(FeatureOperations features, WorkItemOp
 
     /// <summary>
     /// Implementation to Approval or Complete only (R29a). Asked unconfirmed first, which runs the merge check; confirmed on
-    /// the operator's behalf only for a plain move, so a run that would be stopped or a pull request that is not merged or
-    /// missing is rejected with the warning (R29b, A14).
+    /// the operator's behalf only for a plain move, so a run that would be stopped, or a pull request that is not merged or
+    /// (for Complete) missing, is rejected with the warning (R29b, A14).
     /// </summary>
     private async Task<ManagerDirectiveVerdict> MoveAsync(ManagerSyncDirective directive, Guid featureId, OperationContext context, CancellationToken cancellationToken)
     {
@@ -94,7 +100,8 @@ public sealed class ManagerDirectiveRules(FeatureOperations features, WorkItemOp
             return Verdict(directive.Type, asked);
         }
 
-        if ((asked.Result.ConfirmationReasons & ~PlainMove) != ConfirmationReasons.None)
+        var allowed = to == FeatureStatus.Approval ? PlainMoveToApproval : PlainMove;
+        if ((asked.Result.ConfirmationReasons & ~allowed) != ConfirmationReasons.None)
         {
             return ManagerDirectiveVerdict.Rejected(warning);
         }

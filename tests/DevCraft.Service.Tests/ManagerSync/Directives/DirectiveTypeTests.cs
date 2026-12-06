@@ -120,6 +120,31 @@ public class DirectiveTypeTests(DirectiveServiceFactory factory) : IClassFixture
         Assert.Equal(("Moved from Implementation to Approval by Manager (remote).", LogAuthor.ManagerOrigin), (log.Content, log.Origin));
     }
 
+    /// <summary>The normal first pass: no pull request exists yet, and the warning says no work is lost (R29a, R29b).</summary>
+    [Fact]
+    public async Task MoveFeature_ImplementationToApproval_NoPullRequest_Completed()
+    {
+        var id = _h.SeedFeature(FeatureStatus.Implementation);
+
+        var final = await Run(FakeDirectives.Feature(ManagerDirectiveTypes.MoveFeature, id, targetStatus: "Approval"));
+
+        Assert.Equal(ManagerSyncDirectiveStatus.Completed, final.NewStatus);
+        Assert.Equal(FeatureStatus.Approval, _h.FeatureOf(id).Status);
+    }
+
+    /// <summary>A missing pull request still blocks a remote Complete (R29b).</summary>
+    [Fact]
+    public async Task MoveFeature_ToCompleteWithoutPullRequest_Rejected()
+    {
+        var id = _h.SeedFeature(FeatureStatus.Implementation);
+
+        var final = await Run(FakeDirectives.Feature(ManagerDirectiveTypes.MoveFeature, id, targetStatus: "Complete"));
+
+        Assert.Equal(ManagerSyncDirectiveStatus.Rejected, final.NewStatus);
+        Assert.Contains("No pull request exists", final.Message);
+        Assert.Equal(FeatureStatus.Implementation, _h.FeatureOf(id).Status);
+    }
+
     [Fact]
     public async Task MoveFeature_ImplementationToComplete_MergedNoRun_CompletedDespiteSkipsApproval()
     {
