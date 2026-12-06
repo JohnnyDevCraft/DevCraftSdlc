@@ -188,22 +188,34 @@ export class ManagerPanelComponent {
     return (event.target as HTMLInputElement).value;
   }
 
+  /** The first load; only its failure replaces the panel with the error (or the not-supported note). */
   private async load(): Promise<void> {
     try {
       const [settings, status] = await Promise.all([this.api.managerSettings(), this.api.managerStatus()]);
       this.applySettings(settings);
       this.status.set(status);
+      this.loadError.set(null);
     } catch (e) {
       this.failLoad(e);
     }
   }
 
+  /**
+   * Refreshes the status after an action or a `manager` event. A failure keeps the panel and the last good status and is
+   * reported as an action error (review S6); until the first load has succeeded, a refresh retries the whole load.
+   */
   private async loadStatus(): Promise<void> {
     if (this.notSupported()) return;
+    if (!this.settings()) {
+      await this.load();
+      return;
+    }
     try {
       this.status.set(await this.api.managerStatus());
+      this.loadError.set(null);
     } catch (e) {
-      this.failLoad(e);
+      // An action's own refusal stays; it explains more than the failed refresh after it.
+      if (!this.actionError()) this.actionError.set(errorMessage(e));
     }
   }
 
