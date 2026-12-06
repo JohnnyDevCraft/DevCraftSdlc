@@ -796,3 +796,80 @@ export interface AgentInstructions {
   text: string;
   mcp?: { command: string; arguments: string[]; json: string; codexToml: string };
 }
+
+// ---- DevCraft Manager (WI-128) ------------------------------------------------------------------------------------
+
+/** GET /api/manager/settings. effectiveOrigin is defaultOrigin while useDefaultOrigin is on, else customOrigin. */
+export interface ManagerSettings {
+  useDefaultOrigin: boolean;
+  defaultOrigin: string;
+  customOrigin: string | null;
+  effectiveOrigin: string;
+  clientIdOverride: string | null;
+  intervalSeconds: number;
+  directivesEnabled: boolean;
+  installationKey: string;
+  installationName: string;
+  updatedAt: string;
+}
+
+/** PUT /api/manager/settings. A missing or null field keeps the saved value; an empty string clears a text field. */
+export interface ManagerSettingsRequest {
+  useDefaultOrigin?: boolean | null;
+  customOrigin?: string | null;
+  clientIdOverride?: string | null;
+  intervalSeconds?: number | null;
+  directivesEnabled?: boolean | null;
+  installationName?: string | null;
+}
+
+export interface ManagerSettingsSaveResponse {
+  ok: boolean;
+  /** The effective origin changed: the old connection was reset and Connect is needed again (R3). */
+  originChanged: boolean;
+  settings: ManagerSettings;
+}
+
+export type ManagerConnectionStatus =
+  | 'NotConnected'
+  | 'Connecting'
+  | 'Connected'
+  | 'ReconnectRequired'
+  | 'Disconnected'
+  | 'Disabled'
+  | 'Error';
+
+/** A local record the sync holds back, and why (R25a). */
+export interface ManagerHeldRecord {
+  entityType: string;
+  sourceId: string;
+  reason: string;
+}
+
+/** GET /api/manager/status: stored values only, never a secret; lastError is redacted (R6, R18). */
+export interface ManagerStatus {
+  status: ManagerConnectionStatus;
+  account: string | null;
+  installationName: string;
+  installationKey: string;
+  effectiveOrigin: string;
+  useDefaultOrigin: boolean;
+  lastPushAt: string | null;
+  lastPullAt: string | null;
+  nextAttemptAt: string | null;
+  pendingDirectiveCount: number;
+  heldRecords: ManagerHeldRecord[];
+  heldRecordCount: number;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  capabilities: string[];
+  capabilityWarning: string | null;
+  directivesEnabled: boolean;
+  serverDirectivesEnabled: boolean;
+}
+
+export interface ManagerDisconnectResponse {
+  ok: boolean;
+  managerNotified: boolean;
+  warning: string | null;
+}
