@@ -70,6 +70,8 @@ builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerOriginChange>();
 builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerSyncSettingsStore>();
 builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerSyncStatusReader>();
 builder.Services.AddManagerSyncConnection();
+// After any sync-loop registration: it replaces the no-op directive processor with the executor (WI-128 Phase 10).
+builder.Services.AddManagerDirectives();
 builder.Services.AddHostedService<LoopService>();
 builder.Services.AddHostedService<TrelloWatcherService>();
 builder.Services.AddHostedService<FirstRunService>();

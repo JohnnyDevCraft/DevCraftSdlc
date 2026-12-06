@@ -2,7 +2,10 @@ using DevCraft.Core.Logging;
 using DevCraft.Core.ManagerSync;
 using DevCraft.Core.ManagerSync.Api;
 using DevCraft.Core.ManagerSync.Connection;
+using DevCraft.Core.ManagerSync.Directives;
 using DevCraft.Service.ManagerSync;
+using DevCraft.Service.ManagerSync.Directives;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace DevCraft.Service;
 
@@ -46,6 +49,24 @@ public static class ManagerSyncServiceCollectionExtensions
             return new ManagerSyncClientInfo(version, version);
         });
         services.AddSingleton<ManagerConnectionService>();
+        return services;
+    }
+
+    /// <summary>
+    /// The directive step (WI-128 Phase 10): the journal, the pre-checks, the per-type rules and
+    /// <see cref="ManagerDirectiveExecutor"/> as the <see cref="IManagerDirectiveProcessor"/>. Any processor registered
+    /// before this call (the no-op placeholder) is removed, so call it after the sync loop's registrations.
+    /// The scanner and mapper are shared with the sync engine and added only when missing.
+    /// </summary>
+    public static IServiceCollection AddManagerDirectives(this IServiceCollection services)
+    {
+        services.TryAddSingleton<ManagerSyncMapper>();
+        services.TryAddSingleton<ManagerChangeScanner>();
+        services.TryAddSingleton<IManagerDirectiveJournal, ManagerDirectiveJournal>();
+        services.TryAddSingleton<ManagerDirectivePreCheck>();
+        services.TryAddSingleton<ManagerDirectiveRules>();
+        services.RemoveAll<IManagerDirectiveProcessor>();
+        services.AddSingleton<IManagerDirectiveProcessor, ManagerDirectiveExecutor>();
         return services;
     }
 }
