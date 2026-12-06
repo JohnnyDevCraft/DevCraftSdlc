@@ -40,6 +40,8 @@ public sealed class RecordingAgentLauncher : IAgentLauncher, ISessionControl
 
     public bool IsAlive(SessionIdentity identity) => _alive.ContainsKey(identity.LeaderPid);
 
+    public bool LeaderAlive(SessionIdentity identity) => _alive.ContainsKey(identity.LeaderPid);
+
     public bool ExitRecorded(SessionIdentity identity) => false;
 
     public IReadOnlyList<int> Members(SessionIdentity identity) => [];

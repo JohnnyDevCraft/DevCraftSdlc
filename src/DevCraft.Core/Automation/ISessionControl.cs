@@ -16,6 +16,9 @@ public interface ISessionControl
     /// <summary>The agent is still running: no exit marker, and the script leader is verified by PID and start time.</summary>
     bool IsAlive(SessionIdentity identity);
 
+    /// <summary>The script leader itself is still running and verified, whether or not its agent has exited.</summary>
+    bool LeaderAlive(SessionIdentity identity);
+
     /// <summary>The supervisor script wrote the agent's exit marker (<c>.exit</c>). A liveness signal only (R4.4).</summary>
     bool ExitRecorded(SessionIdentity identity);
 

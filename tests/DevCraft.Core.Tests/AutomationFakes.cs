@@ -81,7 +81,16 @@ internal sealed class FakeAgentLauncher : IAgentLauncher, ISessionControl
         Alive.Remove(identity.LeaderPid);
     }
 
-    public bool IsAlive(SessionIdentity identity) => Alive.Contains(identity.LeaderPid) && !Exited.Contains(identity.LeaderPid);
+    /// <summary>Runs inside every liveness check, for tests that act between the engine's query and its decision.</summary>
+    public Action<SessionIdentity>? OnIsAlive { get; set; }
+
+    public bool IsAlive(SessionIdentity identity)
+    {
+        OnIsAlive?.Invoke(identity);
+        return Alive.Contains(identity.LeaderPid) && !Exited.Contains(identity.LeaderPid);
+    }
+
+    public bool LeaderAlive(SessionIdentity identity) => Alive.Contains(identity.LeaderPid);
 
     public bool ExitRecorded(SessionIdentity identity) => Exited.Contains(identity.LeaderPid);
 

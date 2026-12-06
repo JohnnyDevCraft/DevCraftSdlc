@@ -65,6 +65,8 @@ public sealed class WindowsSessionControl(string runLogFolder, IProcessTable tab
     public bool IsAlive(SessionIdentity identity) =>
         !File.Exists(Markers(identity).Exit) && SessionOwnership.VerifiedLeader(identity, table) is not null;
 
+    public bool LeaderAlive(SessionIdentity identity) => SessionOwnership.VerifiedLeader(identity, table) is not null;
+
     public bool ExitRecorded(SessionIdentity identity) => File.Exists(Markers(identity).Exit);
 
     /// <summary>The script ends its own agent tree on <c>.stop</c>; there are no separately tracked members here.</summary>

@@ -28,7 +28,7 @@ public sealed record ImportStartResult(bool Ok, string? Error, Guid? WorkItemId,
 /// One pass of the automation loop (AU-1 to AU-27, RG-6 to RG-15). The service calls <see cref="TickAsync"/> every
 /// minute and after operator actions.
 /// </summary>
-public sealed class AutomationEngine(
+public sealed partial class AutomationEngine(
     DevCraftDbContext db,
     AutomationOptions options,
     IClock clock,
@@ -52,7 +52,11 @@ public sealed class AutomationEngine(
         AssignInitPlans(report);
         new WorkingCopyAllocator(db, git, options.BaseBranch).Allocate(report);
         await CreatePendingPullRequestsAsync(report, cancellationToken);
-        StartEligibleRuns(report);
+        if (!options.Stopping)
+        {
+            StartEligibleRuns(report);
+        }
+
         return report;
     }
 
@@ -168,29 +172,6 @@ public sealed class AutomationEngine(
             : ImportStartResult.Fail(item.LastError ?? "The import agent could not be started.");
     }
 
-    /// <summary>Stops every open run of a Feature or Work Item (CL-032).</summary>
-    public void StopRuns(Guid? featureId, Guid? workItemId)
-    {
-        var featureIds = featureId is null
-            ? db.Features.Where(f => f.WorkItemId == workItemId).Select(f => f.Id).ToList()
-            : [featureId.Value];
-        var runs = db.AgentRuns.Where(r => r.EndedAt == null
-                                           && ((r.FeatureId != null && featureIds.Contains(r.FeatureId.Value))
-                                               || (workItemId != null && r.WorkItemId == workItemId)))
-            .ToList();
-        foreach (var run in runs)
-        {
-            if (RunSessions.IdentityOf(run) is { } identity && sessions.IsAlive(identity))
-            {
-                sessions.RequestStop(identity);
-            }
-
-            Close(run, AgentRunOutcome.Canceled);
-        }
-
-        db.SaveChanges();
-    }
-
     public static string? DossierSkillName(WorkItemSystem system) => system switch
     {
         WorkItemSystem.ADO => "Ado WorkItem Dossier",
@@ -198,56 +179,6 @@ public sealed class AutomationEngine(
         WorkItemSystem.Trello => "Trello WorkItem Dossier",
         _ => null,
     };
-
-    private void Housekeeping(bool startup)
-    {
-        var now = clock.UtcNow;
-        foreach (var run in db.AgentRuns.Where(r => r.EndedAt == null).ToList())
-        {
-            var identity = RunSessions.IdentityOf(run);
-            var alive = identity is not null && sessions.IsAlive(identity);
-            if (run.Reported)
-            {
-                if (alive && now - (run.ReportedAt ?? now) > options.ReportedGrace)
-                {
-                    sessions.RequestStop(identity!);
-                    alive = false;
-                }
-
-                if (!alive)
-                {
-                    Close(run, run.Outcome ?? AgentRunOutcome.Completed);
-                }
-
-                continue;
-            }
-
-            if (!alive)
-            {
-                if (startup)
-                {
-                    Close(run, AgentRunOutcome.Released);
-                    NoteOnFeature(run, "The run was released after the service restarted: its agent process no longer exists.", block: false);
-                }
-                else
-                {
-                    Close(run, AgentRunOutcome.Failed);
-                    NoteFailure(run, "The agent exited without completing the step.");
-                }
-
-                continue;
-            }
-
-            if (!run.Attended && now - run.StartedAt > options.AgentTimeout)
-            {
-                sessions.RequestStop(identity!);
-                Close(run, AgentRunOutcome.TimedOut);
-                NoteFailure(run, $"The agent was stopped after the {options.AgentTimeout.TotalMinutes:0}-minute timeout.");
-            }
-        }
-
-        db.SaveChanges();
-    }
 
     private void NoteFailure(AgentRun run, string message)
     {

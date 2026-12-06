@@ -32,6 +32,8 @@ public sealed class UnixSessionControl(
     public bool IsAlive(SessionIdentity identity) =>
         !File.Exists(Markers(identity).Exit) && SessionOwnership.VerifiedLeader(identity, table) is not null;
 
+    public bool LeaderAlive(SessionIdentity identity) => SessionOwnership.VerifiedLeader(identity, table) is not null;
+
     public bool ExitRecorded(SessionIdentity identity) => File.Exists(Markers(identity).Exit);
 
     public IReadOnlyList<int> Members(SessionIdentity identity) =>
