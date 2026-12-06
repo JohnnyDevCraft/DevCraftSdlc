@@ -79,6 +79,9 @@ public sealed partial class ManagerConnectionService(
                     s.Origin = origin;
                     s.ConnectionStatus = ManagerSyncConnectionStatus.Connecting;
                     s.DiscoveredClientId = endpoints.Discovered ? endpoints.ClientId : null;
+                    s.TokenUrl = endpoints.Discovered && endpoints.TokenUrl.AbsoluteUri.Length <= ManagerSyncState.TokenUrlMaxLength
+                        ? endpoints.TokenUrl.AbsoluteUri
+                        : null;
                     s.Capabilities = JsonSerializer.Serialize(endpoints.Capabilities);
                     s.ProtocolVersion = endpoints.ProtocolVersion;
                     s.LastCapabilityCheckAt = clock.UtcNow;

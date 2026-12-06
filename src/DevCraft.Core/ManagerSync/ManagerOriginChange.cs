@@ -53,6 +53,7 @@ public sealed class ManagerOriginChange(ISecretStore secrets, IClock clock)
         state.LastErrorAt = null;
         state.BackoffLevel = 0;
         state.DiscoveredClientId = null;
+        state.TokenUrl = null;
         state.Capabilities = null;
         state.ProtocolVersion = null;
         state.LastCapabilityCheckAt = null;
