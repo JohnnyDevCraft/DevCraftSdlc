@@ -37,7 +37,7 @@ function status(overrides: Partial<ManagerStatus> = {}): ManagerStatus {
     lastPullAt: '2026-12-05T10:01:00Z',
     nextAttemptAt: '2026-12-05T10:02:00Z',
     pendingDirectiveCount: 2,
-    heldRecords: [{ entityType: 'Projects', sourceId: '44444444-4444-4444-4444-444444444444', reason: HELD_REASON }],
+    heldRecords: [{ entityType: 'Projects', sourceId: '44444444-4444-4444-4444-444444444444', reason: HELD_REASON, displayName: 'Shop' }],
     heldRecordCount: 1,
     lastError: 'Manager answered 503; retrying.',
     lastErrorAt: '2026-12-05T10:03:00Z',
@@ -330,6 +330,7 @@ describe('ManagerPanel status', () => {
     expect(held.length).toBe(1);
     expect(held[0].textContent).toContain(HELD_REASON);
     expect(held[0].textContent).toContain('Projects');
+    expect(held[0].querySelector('[data-held-name]')?.textContent).toContain('Shop');
     expect(block.querySelector('[data-last-error]')?.textContent).toContain('Manager answered 503; retrying.');
   });
 

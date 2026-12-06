@@ -65,7 +65,7 @@ export function managerStatusLabel(status: ManagerConnectionStatus): string {
             <ul class="plain small">
               @for (h of s.heldRecords; track h.entityType + h.sourceId) {
                 <li data-held-record>
-                  {{ h.entityType }} <span class="mono muted">{{ h.sourceId }}</span>: <span class="warn-text">{{ h.reason }}</span>
+                  {{ h.entityType }} @if (h.displayName) {<strong data-held-name>{{ h.displayName }}</strong> }<span class="mono muted">{{ h.sourceId }}</span>: <span class="warn-text">{{ h.reason }}</span>
                 </li>
               }
               @if (more() > 0) {

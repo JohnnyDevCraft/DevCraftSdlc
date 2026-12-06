@@ -119,7 +119,9 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
         if (status.HeldRecordCount > 0)
         {
             lines.Add($"Held records: {status.HeldRecordCount}");
-            lines.AddRange(status.HeldRecords.Select(h => $"  {h.EntityType} {h.SourceId}: {h.Reason}"));
+            lines.AddRange(status.HeldRecords.Select(h => string.IsNullOrWhiteSpace(h.DisplayName)
+                ? $"  {h.EntityType} {h.SourceId}: {h.Reason}"
+                : $"  {h.EntityType} {h.DisplayName} ({h.SourceId}): {h.Reason}"));
             if (status.HeldRecordCount > status.HeldRecords.Count)
             {
                 lines.Add($"  ... and {status.HeldRecordCount - status.HeldRecords.Count} more");

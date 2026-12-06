@@ -39,7 +39,7 @@ public sealed class ManagerScreenTests
         new DateTime(2026, 12, 5, 10, 1, 0, DateTimeKind.Utc),
         new DateTime(2026, 12, 5, 10, 2, 0, DateTimeKind.Utc),
         2,
-        [new ManagerHeldRecordView(ManagerSyncEntityType.Projects, HeldProject, HeldReason)],
+        [new ManagerHeldRecordView(ManagerSyncEntityType.Projects, HeldProject, HeldReason, "Shop")],
         1,
         lastError,
         lastError is null ? null : new DateTime(2026, 12, 5, 10, 3, 0, DateTimeKind.Utc),
@@ -80,7 +80,7 @@ public sealed class ManagerScreenTests
         Assert.Contains("Next attempt:", text);
         Assert.Contains("Pending directives: 2", text);
         Assert.Contains("Remote directives: off here, on in Manager", text);
-        Assert.Contains($"Projects {HeldProject}: {HeldReason}", text);
+        Assert.Contains($"Projects Shop ({HeldProject}): {HeldReason}", text);
         Assert.Contains("Last error: Manager answered 503; retrying.", text);
         Assert.DoesNotContain("token", text, StringComparison.OrdinalIgnoreCase);
     }

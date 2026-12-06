@@ -846,6 +846,8 @@ export interface ManagerHeldRecord {
   entityType: string;
   sourceId: string;
   reason: string;
+  /** The record's name as the operator knows it; null when it has none. */
+  displayName?: string | null;
 }
 
 /** GET /api/manager/status: stored values only, never a secret; lastError is redacted (R6, R18). */
