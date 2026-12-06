@@ -159,6 +159,8 @@ public sealed class ServiceLogWriter : IServiceActivityLog, ILogSecretRegistry
     private readonly Func<DateTime> _now;
     private readonly Lock _gate = new();
     private readonly Lock _secretsGate = new();
+    private readonly string[] _configuredSecrets;
+    private readonly Queue<string> _registeredSecrets = new();
     private volatile string[] _secrets;
     private DateOnly _lastPurge;
 
@@ -167,10 +169,17 @@ public sealed class ServiceLogWriter : IServiceActivityLog, ILogSecretRegistry
         _folder = folder;
         _settings = settings;
         _now = now ?? (() => DateTime.UtcNow);
-        _secrets = (secrets ?? []).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToArray();
+        _configuredSecrets = (secrets ?? []).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToArray();
+        _secrets = _configuredSecrets;
     }
 
     public string Folder => _folder;
+
+    /// <summary>
+    /// How many runtime-registered secrets are kept (N7); the oldest is dropped first, so the list cannot grow with every
+    /// refresh. Configured secrets (the API token) are always kept. 64 covers many days of Manager token rotations.
+    /// </summary>
+    public const int MaxRegisteredSecrets = 64;
 
     /// <summary>Masks <paramref name="secret"/> in every entry written from now on (R15); safe to call from any thread.</summary>
     public void Register(string secret)
@@ -182,10 +191,18 @@ public sealed class ServiceLogWriter : IServiceActivityLog, ILogSecretRegistry
 
         lock (_secretsGate)
         {
-            if (!_secrets.Contains(secret, StringComparer.Ordinal))
+            if (_secrets.Contains(secret, StringComparer.Ordinal))
             {
-                _secrets = [.. _secrets, secret];
+                return;
             }
+
+            _registeredSecrets.Enqueue(secret);
+            while (_registeredSecrets.Count > MaxRegisteredSecrets)
+            {
+                _registeredSecrets.Dequeue();
+            }
+
+            _secrets = [.. _configuredSecrets, .. _registeredSecrets];
         }
     }
 

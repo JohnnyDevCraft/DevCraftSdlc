@@ -106,17 +106,22 @@ public class ManagerTokenManagerTests
     public async Task UnauthorizedForcesOneRefreshForConcurrentCallers()
     {
         _api.Exchange = _ => FakeManagerSyncApi.Tokens("access-1", "refresh-1");
+        var sent = new TaskCompletionSource();
         var release = new TaskCompletionSource();
         _api.Refresh = async _ =>
         {
+            sent.TrySetResult();
             await release.Task;
             return FakeManagerSyncApi.Tokens("access-2", "refresh-2");
         };
         var tokens = Create();
         await tokens.ExchangeCodeAsync(Grant, "c", "v");
 
-        var callers = Enumerable.Range(0, 5).Select(_ => Task.Run(() => tokens.RefreshAfterUnauthorizedAsync(CancellationToken.None))).ToList();
-        await Task.Delay(100);
+        // Every caller is started on this thread: each reads the rejected token (access-1) and queues on the gate before
+        // its first await, all while the one refresh is held open. No timing involved.
+        var callers = Enumerable.Range(0, 5).Select(_ => tokens.RefreshAfterUnauthorizedAsync(CancellationToken.None)).ToList();
+        await sent.Task;
+        Assert.All(callers, caller => Assert.False(caller.IsCompleted));
         release.SetResult();
         var results = await Task.WhenAll(callers);
 
@@ -165,6 +170,72 @@ public class ManagerTokenManagerTests
 
         Assert.Equal(ManagerSyncErrorKind.ReconnectRequired, error.Kind);
         Assert.Single(grants.ReconnectReasons);
+    }
+
+    [Fact]
+    public async Task RotatedRefreshTokenIsSavedWhenTheCallerCancelsMidRefresh()
+    {
+        // S3 (R12): Passport revokes the old refresh token as soon as it reads the request, so the answer must not be dropped.
+        _secrets.Set(Name, "refresh-0");
+        var sent = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        _api.RefreshWithCancellation = async (_, cancellationToken) =>
+        {
+            sent.SetResult();
+            await release.Task.WaitAsync(cancellationToken);
+            return FakeManagerSyncApi.Tokens("access-1", "refresh-1");
+        };
+        var tokens = Create();
+        using var stopping = new CancellationTokenSource();
+
+        var refresh = tokens.GetAccessTokenAsync(stopping.Token);
+        await sent.Task;
+        await stopping.CancelAsync();
+        release.SetResult();
+        try
+        {
+            await refresh;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        Assert.Equal("refresh-1", _secrets.Get(Name));
+    }
+
+    [Fact]
+    public async Task CodeExchangeIsNotCancelledByTheCaller()
+    {
+        _api.Exchange = _ => FakeManagerSyncApi.Tokens("access-1", "refresh-1");
+        using var caller = new CancellationTokenSource();
+
+        await Create().ExchangeCodeAsync(Grant, "c", "v", caller.Token);
+
+        Assert.False(_api.ExchangeCancellations.Single().CanBeCanceled);
+    }
+
+    [Fact]
+    public async Task CallContextSurvivesAForgetQueuedDuringTheRefresh()
+    {
+        // N5: the context is built in the same gated section as the refresh, so a Forget waiting on the gate cannot empty it.
+        _secrets.Set(Name, "refresh-0");
+        var sent = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        _api.Refresh = async _ =>
+        {
+            sent.SetResult();
+            await release.Task;
+            return FakeManagerSyncApi.Tokens("access-1", "refresh-1");
+        };
+        var tokens = Create();
+
+        var context = tokens.GetCallContextAsync(CancellationToken.None);
+        await sent.Task;
+        var forget = tokens.ForgetAsync();
+        release.SetResult();
+        await forget;
+
+        Assert.Equal("access-1", (await context).AccessToken);
     }
 
     [Fact]

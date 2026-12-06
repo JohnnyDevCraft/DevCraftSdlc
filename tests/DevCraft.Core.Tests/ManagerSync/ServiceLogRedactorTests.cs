@@ -51,4 +51,39 @@ public class ServiceLogRedactorTests
         Assert.DoesNotContain("apitoken0123456789", text);
         Assert.Contains("refresh failed for ***", text);
     }
+
+    [Fact]
+    public void KeepsOnlyTheNewestRuntimeSecrets()
+    {
+        // N7: every refresh registers new tokens; the list is capped so it cannot grow for the life of the service.
+        using var directory = new TestDirectory();
+        var noon = new DateTime(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+        var writer = new ServiceLogWriter(directory.Path, () => new LoggingSettings(), () => noon);
+        for (var i = 0; i <= ServiceLogWriter.MaxRegisteredSecrets; i++)
+        {
+            writer.Register($"rotatedtoken{i:D4}abcdef0123456789");
+        }
+
+        writer.Write(new ServiceLogEntry(Guid.NewGuid(), noon, null, LogLevel.Warning, "Manager", "refresh",
+            $"old rotatedtoken0000abcdef0123456789 new rotatedtoken{ServiceLogWriter.MaxRegisteredSecrets:D4}abcdef0123456789", null));
+
+        var text = File.ReadAllText(Path.Combine(directory.Path, "service-2026-12-05.jsonl"));
+        Assert.Contains("old rotatedtoken0000abcdef0123456789 new ***", text);
+    }
+
+    [Fact]
+    public void ConfiguredSecretsOutliveTheRuntimeCap()
+    {
+        using var directory = new TestDirectory();
+        var noon = new DateTime(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+        var writer = new ServiceLogWriter(directory.Path, () => new LoggingSettings(), () => noon, ["apitoken0123456789"]);
+        for (var i = 0; i < ServiceLogWriter.MaxRegisteredSecrets * 2; i++)
+        {
+            writer.Register($"rotatedtoken{i:D4}abcdef0123456789");
+        }
+
+        writer.Write(new ServiceLogEntry(Guid.NewGuid(), noon, null, LogLevel.Warning, "Api", "call", "token apitoken0123456789", null));
+
+        Assert.DoesNotContain("apitoken0123456789", File.ReadAllText(Path.Combine(directory.Path, "service-2026-12-05.jsonl")));
+    }
 }

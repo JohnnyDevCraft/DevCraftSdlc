@@ -43,7 +43,8 @@ public sealed class ManagerSyncStatusReader(
             ParseCapabilities(state.Capabilities),
             redactor.Redact(state.CapabilityWarning),
             settings.DirectivesEnabled,
-            state.ServerDirectivesEnabled);
+            state.ServerDirectivesEnabled,
+            ManagerSyncSettingsStore.IsCustomOrigin(settings));
     }
 
     /// <summary>

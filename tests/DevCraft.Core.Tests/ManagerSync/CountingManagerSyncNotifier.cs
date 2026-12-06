@@ -10,4 +10,8 @@ internal sealed class CountingManagerSyncNotifier : IManagerSyncNotifier
     public int Count => Volatile.Read(ref _count);
 
     public void Changed() => Interlocked.Increment(ref _count);
+
+    public void CustomOriginInUse(string origin)
+    {
+    }
 }

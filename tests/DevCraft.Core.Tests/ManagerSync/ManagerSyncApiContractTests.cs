@@ -205,13 +205,19 @@ public sealed class ManagerSyncApiContractTests
     [InlineData("register", 503, "<html>Service Unavailable</html>", ManagerSyncErrorKind.ServerFailure)]
     [InlineData("batch", 500, """{"message":"SQLSTATE[HY000]: General error"}""", ManagerSyncErrorKind.ServerFailure)]
     [InlineData("discovery", 502, "Bad Gateway", ManagerSyncErrorKind.ServerFailure)]
-    // Token endpoint: only invalid_grant means the grant is gone (R13).
+    // Token endpoint: only invalid_grant means the grant is gone (R13); invalid_client is the one documented exception
+    // (the desktop client itself was removed, so no refresh can ever succeed). Every other 4xx backs off.
     [InlineData("token-refresh", 400, """{"error":"invalid_grant","error_description":"The refresh token is invalid.","hint":"Token has been revoked","message":"The refresh token is invalid."}""", ManagerSyncErrorKind.InvalidGrant)]
     [InlineData("token-code", 400, """{"error":"invalid_grant","error_description":"The authorization code has expired.","message":"x"}""", ManagerSyncErrorKind.InvalidGrant)]
     [InlineData("token-refresh", 401, """{"error":"invalid_client","error_description":"Client authentication failed","message":"Client authentication failed"}""", ManagerSyncErrorKind.OAuthRejected)]
     [InlineData("token-refresh", 429, """{"message":"Too Many Attempts."}""", ManagerSyncErrorKind.RateLimited)]
     [InlineData("token-refresh", 500, """{"message":"Server Error"}""", ManagerSyncErrorKind.ServerFailure)]
-    [InlineData("token-refresh", 401, """{"message":"Unauthenticated."}""", ManagerSyncErrorKind.OAuthRejected)]
+    [InlineData("token-refresh", 401, """{"message":"Unauthenticated."}""", ManagerSyncErrorKind.ServerFailure)]
+    [InlineData("token-refresh", 403, "<html><body>403 Forbidden</body></html>", ManagerSyncErrorKind.ServerFailure)]
+    [InlineData("token-refresh", 404, "<html><body>404 Not Found</body></html>", ManagerSyncErrorKind.ServerFailure)]
+    [InlineData("token-refresh", 405, "", ManagerSyncErrorKind.ServerFailure)]
+    [InlineData("token-refresh", 400, """{"error":"invalid_request","error_description":"x"}""", ManagerSyncErrorKind.ServerFailure)]
+    [InlineData("token-code", 403, "<html>WAF block</html>", ManagerSyncErrorKind.ServerFailure)]
     public async Task ClassifiesEveryErrorRow(string endpoint, int status, string body, ManagerSyncErrorKind expected)
     {
         var handler = new ManagerSyncFakeHandler(_ => new HttpResponseMessage((HttpStatusCode)status)

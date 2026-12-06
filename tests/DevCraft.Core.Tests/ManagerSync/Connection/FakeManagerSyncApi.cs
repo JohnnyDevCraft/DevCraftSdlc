@@ -15,6 +15,12 @@ public sealed class FakeManagerSyncApi : IManagerSyncApi
 
     public Func<ManagerSyncTokenRefresh, Task<ManagerSyncResult<ManagerSyncTokenResponse>>>? Refresh { get; set; }
 
+    /// <summary>A refresh that sees the cancellation token it was sent with; used instead of <see cref="Refresh"/> when set.</summary>
+    public Func<ManagerSyncTokenRefresh, CancellationToken, Task<ManagerSyncResult<ManagerSyncTokenResponse>>>? RefreshWithCancellation { get; set; }
+
+    /// <summary>The cancellation token each code exchange was sent with.</summary>
+    public List<CancellationToken> ExchangeCancellations { get; } = [];
+
     public Func<ManagerSyncCallContext, ManagerSyncResult<ManagerSyncInstallation>>? Register { get; set; }
 
     /// <summary>Called on every call with a short name, for ordering assertions.</summary>
@@ -38,6 +44,7 @@ public sealed class FakeManagerSyncApi : IManagerSyncApi
     public Task<ManagerSyncResult<ManagerSyncTokenResponse>> ExchangeCodeAsync(ManagerSyncCodeExchange request, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref _exchangeCalls);
+        ExchangeCancellations.Add(cancellationToken);
         OnCall?.Invoke("exchange");
         return Task.FromResult(Exchange?.Invoke(request) ?? throw new InvalidOperationException("Exchange not scripted."));
     }
@@ -51,6 +58,11 @@ public sealed class FakeManagerSyncApi : IManagerSyncApi
         }
 
         OnCall?.Invoke("refresh");
+        if (RefreshWithCancellation is { } refresh)
+        {
+            return refresh(request, cancellationToken);
+        }
+
         return Refresh?.Invoke(request) ?? throw new InvalidOperationException("Refresh not scripted.");
     }
 

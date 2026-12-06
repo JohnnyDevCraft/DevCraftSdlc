@@ -41,17 +41,23 @@ public static class ManagerSyncErrorClassifier
     }
 
     /// <summary>
-    /// Classifies a token endpoint failure. Only <c>invalid_grant</c> is <see cref="ManagerSyncErrorKind.InvalidGrant"/>.
+    /// Classifies a token endpoint failure. Only <c>invalid_grant</c> is <see cref="ManagerSyncErrorKind.InvalidGrant"/>
+    /// (R13). <c>invalid_client</c> is the one documented exception, <see cref="ManagerSyncErrorKind.OAuthRejected"/>:
+    /// Manager removed or replaced the desktop client, so no refresh can ever succeed and only a new Connect (which
+    /// discovers the client again) helps. Every other 4xx, including an HTML page from a proxy or firewall during a
+    /// deploy, is a <see cref="ManagerSyncErrorKind.ServerFailure"/> that backs off and keeps the grant.
     /// The message is always a fixed sentence: nothing from a token response reaches a caller (R15).
     /// </summary>
     public static ManagerSyncError ClassifyToken(int status, string? body)
     {
+        var error = status is >= 500 or 429 ? null : Parse(body) is { } root ? Text(root, "error") : null;
         var kind = status switch
         {
             >= 500 => ManagerSyncErrorKind.ServerFailure,
             429 => ManagerSyncErrorKind.RateLimited,
-            _ when Parse(body) is { } root && Text(root, "error") == ManagerSyncErrorMessages.InvalidGrant => ManagerSyncErrorKind.InvalidGrant,
-            _ => ManagerSyncErrorKind.OAuthRejected,
+            _ when error == ManagerSyncErrorMessages.InvalidGrant => ManagerSyncErrorKind.InvalidGrant,
+            _ when error == ManagerSyncErrorMessages.InvalidClient => ManagerSyncErrorKind.OAuthRejected,
+            _ => ManagerSyncErrorKind.ServerFailure,
         };
         return Fixed(kind, status);
     }

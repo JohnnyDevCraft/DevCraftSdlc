@@ -45,6 +45,10 @@ public sealed partial class ManagerConnectionService(
         var settings = await settingsStore.GetAsync(cancellationToken);
         var origin = ManagerSyncSettingsStore.EffectiveOrigin(settings);
         var key = settings.InstallationKey!.Value;
+        if (ManagerSyncSettingsStore.IsCustomOrigin(settings))
+        {
+            AnnounceCustomOrigin(origin, $"Connecting to a Manager that is not the default one: {origin}.");
+        }
 
         var storageProblem = ProtectedStorageProblem(key);
         if (storageProblem is not null)
@@ -69,34 +73,50 @@ public sealed partial class ManagerConnectionService(
             var previous = (await stateStore.GetAsync(cancellationToken)).ConnectionStatus;
             var state = states.Create();
             var pending = new PendingSignIn(state, pkce.Verifier, endpoints, origin, key, previous);
-            _pending = pending;
-
-            // Written before the listener starts: Manager may redirect back the moment the browser opens (no consent screen on a repeat sign-in).
-            await stateStore.UpdateAsync(s =>
-            {
-                s.Origin = origin;
-                s.ConnectionStatus = ManagerSyncConnectionStatus.Connecting;
-                s.DiscoveredClientId = endpoints.Discovered ? endpoints.ClientId : null;
-                s.Capabilities = JsonSerializer.Serialize(endpoints.Capabilities);
-                s.ProtocolVersion = endpoints.ProtocolVersion;
-                s.LastCapabilityCheckAt = clock.UtcNow;
-                s.CapabilityWarning = null;
-                s.LastError = null;
-                s.LastErrorAt = null;
-            }, cancellationToken);
-
             try
             {
+                _pending = pending;
+
+                // Written before the listener starts: Manager may redirect back the moment the browser opens (no consent screen on a repeat sign-in).
+                await stateStore.UpdateAsync(s =>
+                {
+                    s.Origin = origin;
+                    s.ConnectionStatus = ManagerSyncConnectionStatus.Connecting;
+                    s.DiscoveredClientId = endpoints.Discovered ? endpoints.ClientId : null;
+                    s.TokenUrl = endpoints.Discovered && endpoints.TokenUrl.AbsoluteUri.Length <= ManagerSyncState.TokenUrlMaxLength
+                        ? endpoints.TokenUrl.AbsoluteUri
+                        : null;
+                    s.Capabilities = JsonSerializer.Serialize(endpoints.Capabilities);
+                    s.ProtocolVersion = endpoints.ProtocolVersion;
+                    s.LastCapabilityCheckAt = clock.UtcNow;
+                    s.CapabilityWarning = null;
+                    s.LastError = null;
+                    s.LastErrorAt = null;
+                }, cancellationToken);
+
                 await listener.StartAsync(
                     new ManagerCallbackRegistration(state, CompleteAsync, () => ExpireAsync(pending), ManagerOAuthDefaults.SignInLifetime),
                     cancellationToken);
             }
-            catch (ManagerCallbackPortInUseException exception)
+            catch (Exception exception)
             {
+                // Any failure before the listener runs (S4) leaves the earlier connection as it was: a Connected
+                // installation keeps syncing instead of sitting at Connecting with a sign-in that can never finish.
                 _pending = null;
                 states.TryConsume(state);
                 await stateStore.UpdateAsync(s => s.ConnectionStatus = previous, CancellationToken.None);
-                return Refuse(exception.Message);
+                if (exception is OperationCanceledException)
+                {
+                    throw;
+                }
+
+                if (exception is ManagerCallbackPortInUseException)
+                {
+                    return Refuse(exception.Message);
+                }
+
+                log.Log(LogLevel.Error, Category, "connect-failed", $"The sign-in listener could not start ({exception.GetType().Name}).");
+                return Refuse($"DevCraft could not start the sign-in listener on 127.0.0.1:{ManagerOAuthDefaults.CallbackPort}. Select Connect to try again.");
             }
 
             notifier.Changed();
@@ -115,9 +135,11 @@ public sealed partial class ManagerConnectionService(
         _gate.Release();
         await listener.StopAsync();
 
-        var settings = await settingsStore.GetAsync(cancellationToken);
+        // Once started, a Disconnect always finishes (S1, R14): closing the tab or Ctrl+C must not leave the token stored
+        // and the status Connected. Each Manager call is bounded by its own timeout instead.
+        var settings = await settingsStore.GetAsync(CancellationToken.None);
         var key = settings.InstallationKey!.Value;
-        var (notified, warning) = await TellManagerAsync(key, cancellationToken);
+        var (notified, warning) = await TellManagerAsync(key);
 
         string? error = null;
         try
@@ -146,7 +168,7 @@ public sealed partial class ManagerConnectionService(
 
     /// <summary>
     /// The effective origin changed (R3): the old origin's state and token are already gone, so drop any pending sign-in
-    /// and the in-memory access token too.
+    /// and the in-memory access token too. A switch to an origin other than the default is announced.
     /// </summary>
     public async Task ResetAsync()
     {
@@ -155,6 +177,23 @@ public sealed partial class ManagerConnectionService(
         _gate.Release();
         await listener.StopAsync();
         await tokens.ForgetAsync();
+
+        var settings = await settingsStore.GetAsync(CancellationToken.None);
+        if (ManagerSyncSettingsStore.IsCustomOrigin(settings))
+        {
+            var origin = ManagerSyncSettingsStore.EffectiveOrigin(settings);
+            AnnounceCustomOrigin(origin, $"Manager sync now points at a server that is not the default DevCraft Manager: {origin}.");
+        }
+    }
+
+    /// <summary>
+    /// Security review finding 2: anyone holding the local API token (every agent run has it) can point sync elsewhere,
+    /// so a non-default origin is always logged as a warning and announced to the clients.
+    /// </summary>
+    private void AnnounceCustomOrigin(string origin, string message)
+    {
+        log.Log(LogLevel.Warning, Category, "custom-origin", message);
+        notifier.CustomOriginInUse(origin);
     }
 
     /// <summary>The one matching callback, called by the listener after its state check.</summary>
@@ -270,28 +309,35 @@ public sealed partial class ManagerConnectionService(
         notifier.Changed();
     }
 
-    /// <summary>Calls <c>installations/disconnect</c> when a sign-in is available; never throws for a Manager failure.</summary>
-    private async Task<(bool Notified, string? Warning)> TellManagerAsync(Guid key, CancellationToken cancellationToken)
+    /// <summary>
+    /// Calls <c>installations/disconnect</c> when a sign-in is available, without the caller's cancellation (the per-call
+    /// timeouts bound it). Never throws: any failure becomes the warning, so the local sign-out always follows.
+    /// </summary>
+    private async Task<(bool Notified, string? Warning)> TellManagerAsync(Guid key)
     {
         if (!HasStoredSignIn(key))
         {
             return (false, null);
         }
 
-        ManagerSyncCallContext context;
         try
         {
-            context = await tokens.GetCallContextAsync(cancellationToken);
+            var context = await tokens.GetCallContextAsync(CancellationToken.None);
+            var result = await api.DisconnectAsync(context, CancellationToken.None);
+            return result.Succeeded
+                ? (true, null)
+                : (false, $"Manager was not told about the disconnect: {result.Error!.Message}");
         }
         catch (ManagerSyncTokenException exception)
         {
             return (false, $"Manager was not told about the disconnect: {exception.Message}");
         }
-
-        var result = await api.DisconnectAsync(context, cancellationToken);
-        return result.Succeeded
-            ? (true, null)
-            : (false, $"Manager was not told about the disconnect: {result.Error!.Message}");
+        catch (Exception exception)
+        {
+            log.Log(LogLevel.Warning, Category, "disconnect-notify-failed",
+                $"Telling Manager about the disconnect failed unexpectedly ({exception.GetType().Name}).");
+            return (false, "Manager was not told about the disconnect because of an unexpected error.");
+        }
     }
 
     private bool HasStoredSignIn(Guid key)

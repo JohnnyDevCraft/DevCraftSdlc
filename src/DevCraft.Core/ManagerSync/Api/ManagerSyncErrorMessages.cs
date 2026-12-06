@@ -22,6 +22,9 @@ public static class ManagerSyncErrorMessages
     /// <summary>OAuth error code that means the code or refresh token is no longer valid.</summary>
     public const string InvalidGrant = "invalid_grant";
 
+    /// <summary>OAuth error code that means Manager no longer knows the desktop client (treated as a revoked grant).</summary>
+    public const string InvalidClient = "invalid_client";
+
     /// <summary>Exact message (status, text) to kind. Matched only for 400, 403 and 404.</summary>
     public static readonly IReadOnlyDictionary<(int Status, string Message), ManagerSyncErrorKind> ByMessage =
         new Dictionary<(int, string), ManagerSyncErrorKind>

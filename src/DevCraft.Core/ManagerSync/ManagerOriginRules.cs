@@ -10,6 +10,14 @@ namespace DevCraft.Core.ManagerSync;
 /// </summary>
 public static class ManagerOriginRules
 {
+    /// <summary>
+    /// Test seam, not a product setting (a documented exception to R2's HTTPS-only rule). Set to exactly <c>1</c> in the
+    /// service's environment only by <c>tools/manager-integration.sh</c> and the tests, to reach a Manager running on
+    /// this machine over plain HTTP. It relaxes nothing for any other host: HTTPS is still required everywhere else, and
+    /// the discovery URLs must still sit on the configured origin. It is kept in Release builds on purpose: CI runs the
+    /// test suite in Release, and the variable can only be set by someone who already controls the service's
+    /// environment. Operators should never set it.
+    /// </summary>
     public const string AllowLoopbackHttpVariable = "DEVCRAFT_MANAGER_ALLOW_LOOPBACK_HTTP";
 
     public const int MaxLength = DevCraftDbContext.OriginMaxLength;

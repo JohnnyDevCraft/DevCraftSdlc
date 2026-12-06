@@ -9,7 +9,8 @@ namespace DevCraft.Core.ManagerSync.Connection;
 /// secret store under <see cref="ManagerSyncSecretNames.RefreshToken"/>; the access token stays in memory. One token call
 /// at a time: a refresh happens within <see cref="RefreshMargin"/> of expiry or after a 401, the rotated refresh token is
 /// saved before the new access token is handed out, and a token call is never retried automatically. Only an OAuth
-/// refusal (<c>invalid_grant</c>, <c>invalid_client</c>) ends the grant; a 5xx, timeout or throttle backs off.
+/// refusal (<c>invalid_grant</c>, and <c>invalid_client</c> as the documented exception) ends the grant; a 5xx, any other
+/// 4xx, a timeout or a throttle backs off.
 /// Every token, code and verifier is registered with the log redactor the moment it is seen (R15).
 /// </summary>
 public sealed class ManagerTokenManager(
@@ -46,8 +47,9 @@ public sealed class ManagerTokenManager(
         try
         {
             ForgetCore();
+            // Never the caller's token (S3): only the 60 s token timeout ends a sent token call, so its answer is never dropped.
             var result = await api.ExchangeCodeAsync(
-                new ManagerSyncCodeExchange(grant.TokenUrl, grant.ClientId, code, verifier, ManagerOAuthDefaults.RedirectUri), cancellationToken);
+                new ManagerSyncCodeExchange(grant.TokenUrl, grant.ClientId, code, verifier, ManagerOAuthDefaults.RedirectUri), CancellationToken.None);
             if (!result.Succeeded)
             {
                 return ManagerSyncResult<ManagerSyncCallContext>.Failure(result.Error!);
@@ -107,13 +109,20 @@ public sealed class ManagerTokenManager(
         }
     }
 
-    /// <summary>The current call context (origin, access token, installation key) for an authenticated Manager call.</summary>
+    /// <summary>
+    /// The current call context (origin, access token, installation key) for an authenticated Manager call. Built in the
+    /// same gated section as any refresh, so a concurrent Forget or Sign Out cannot leave it half empty (N5).
+    /// </summary>
     public async Task<ManagerSyncCallContext> GetCallContextAsync(CancellationToken cancellationToken)
     {
-        await GetAccessTokenAsync(cancellationToken);
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            if (!HasFreshToken())
+            {
+                await RefreshCoreAsync(cancellationToken);
+            }
+
             return Context();
         }
         finally
@@ -171,7 +180,9 @@ public sealed class ManagerTokenManager(
             var grant = _grant;
             hadGrant = true;
             var refreshToken = ReadRefreshToken(grant);
-            var result = await api.RefreshTokenAsync(new ManagerSyncTokenRefresh(grant.TokenUrl, grant.ClientId, refreshToken), cancellationToken);
+            // Never the caller's token (S3, R12): Passport revokes the old refresh token as soon as it reads the request, so
+            // dropping the answer on shutdown would lose the rotated one. The 60 s token timeout bounds the wait.
+            var result = await api.RefreshTokenAsync(new ManagerSyncTokenRefresh(grant.TokenUrl, grant.ClientId, refreshToken), CancellationToken.None);
             if (!result.Succeeded)
             {
                 throw result.Error!.Kind is ManagerSyncErrorKind.InvalidGrant or ManagerSyncErrorKind.OAuthRejected
@@ -191,7 +202,7 @@ public sealed class ManagerTokenManager(
             ForgetCore();
             if (hadGrant)
             {
-                await grants.MarkReconnectRequiredAsync(exception.Message, cancellationToken);
+                await grants.MarkReconnectRequiredAsync(exception.Message, CancellationToken.None);
             }
 
             throw;

@@ -54,7 +54,10 @@ public enum ManagerSyncErrorKind
     /// <summary>OAuth <c>invalid_grant</c> from the token endpoint: the code or refresh token is no longer valid (R13).</summary>
     InvalidGrant,
 
-    /// <summary>Any other OAuth error from the token endpoint (for example <c>invalid_client</c>).</summary>
+    /// <summary>
+    /// OAuth <c>invalid_client</c> from the token endpoint: the desktop client itself is gone, so the grant is treated as
+    /// revoked (the documented exception to R13). Any other token endpoint 4xx is a <see cref="ServerFailure"/>.
+    /// </summary>
     OAuthRejected,
 
     /// <summary>Any other 4xx this client does not recognise.</summary>

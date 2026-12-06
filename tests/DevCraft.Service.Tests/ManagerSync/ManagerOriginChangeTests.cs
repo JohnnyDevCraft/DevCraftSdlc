@@ -35,6 +35,7 @@ public class ManagerOriginChangeTests
             Assert.Equal(ManagerSyncConnectionStatus.NotConnected, state.ConnectionStatus);
             Assert.Null(state.Epoch);
             Assert.Null(state.DiscoveredClientId);
+            Assert.Null(state.TokenUrl);
             Assert.Null(state.Capabilities);
             Assert.Null(state.ProtocolVersion);
             Assert.Null(state.LastCapabilityCheckAt);
@@ -140,6 +141,7 @@ public class ManagerOriginChangeTests
                 LastErrorAt = now,
                 BackoffLevel = 2,
                 DiscoveredClientId = "discovered-client",
+                TokenUrl = OldOrigin + "/oauth/token",
                 Capabilities = "[\"safe-full-sync\"]",
                 ProtocolVersion = "1",
                 LastCapabilityCheckAt = now,

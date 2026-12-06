@@ -8,6 +8,9 @@ public class ManagerSyncState
 {
     public const int SingletonId = 1;
 
+    /// <summary>The longest <see cref="TokenUrl"/> kept; a longer one is not stored and the grant uses discovery.</summary>
+    public const int TokenUrlMaxLength = 2048;
+
     public int Id { get; set; } = SingletonId;
 
     /// <summary>The origin the rest of this row belongs to.</summary>
@@ -37,6 +40,12 @@ public class ManagerSyncState
 
     /// <summary>The public client ID from the discovery document of <see cref="Origin"/>.</summary>
     public string? DiscoveredClientId { get; set; }
+
+    /// <summary>
+    /// The validated token URL of <see cref="Origin"/>, stored at Connect so a refresh after a restart needs no discovery
+    /// call (review N4, A5). Null for a connection made before it was stored; the grant then falls back to discovery.
+    /// </summary>
+    public string? TokenUrl { get; set; }
 
     /// <summary>The capability list from the discovery document, as a JSON array (D4, D12-B).</summary>
     public string? Capabilities { get; set; }

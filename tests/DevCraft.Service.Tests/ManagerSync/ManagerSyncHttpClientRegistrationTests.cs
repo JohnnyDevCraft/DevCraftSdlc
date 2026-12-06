@@ -24,6 +24,30 @@ public sealed class ManagerSyncHttpClientRegistrationTests
     }
 
     [Fact]
+    public void ManagerClientNeverFollowsRedirects()
+    {
+        // N6: a 307/308 on the token endpoint would re-POST the refresh token or verifier to the redirect target,
+        // sidestepping the same-origin check on the discovered token URL.
+        var services = new ServiceCollection();
+        services.AddManagerSyncApi();
+        using var provider = services.BuildServiceProvider();
+
+        HttpMessageHandler? handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(ManagerSyncHttpClient.Name);
+        while (handler is DelegatingHandler delegating)
+        {
+            handler = delegating.InnerHandler;
+        }
+
+        var followsRedirects = handler switch
+        {
+            SocketsHttpHandler sockets => sockets.AllowAutoRedirect,
+            HttpClientHandler client => client.AllowAutoRedirect,
+            _ => throw new Xunit.Sdk.XunitException($"Unexpected primary handler {handler?.GetType().Name}."),
+        };
+        Assert.False(followsRedirects);
+    }
+
+    [Fact]
     public async Task HttpClientLoggingNeverSeesTokens()
     {
         var logs = new ManagerSyncCapturingLoggerProvider();

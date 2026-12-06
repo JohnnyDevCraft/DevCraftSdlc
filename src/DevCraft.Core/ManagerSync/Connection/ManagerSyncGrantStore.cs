@@ -5,8 +5,9 @@ namespace DevCraft.Core.ManagerSync.Connection;
 
 /// <summary>
 /// The grant of the stored connection, for refreshes after a restart: the effective origin and installation key from the
-/// settings, the client ID from the state (or the operator's override) and the token URL from Manager's discovery
-/// document (or Passport's default route with an override). Only a Connected (or Error) state on the same origin counts.
+/// settings, the client ID from the state (or the operator's override) and the token URL stored at Connect (or, for an
+/// older connection, from Manager's discovery document; Passport's default route with an override). Only a Connected
+/// (or Error) state on the same origin counts.
 /// </summary>
 public sealed class ManagerSyncGrantStore(
     ManagerSyncSettingsStore settingsStore,
@@ -24,6 +25,15 @@ public sealed class ManagerSyncGrantStore(
             || !string.Equals(state.Origin, origin, StringComparison.Ordinal))
         {
             throw new ManagerSyncTokenException(ManagerSyncErrorKind.ReconnectRequired, "DevCraft is not connected to Manager. Select Connect.");
+        }
+
+        // The token URL stored at Connect (already validated against this origin) needs no network call (N4, A5). An
+        // operator override always wins, as at Connect; a connection made before the URL was stored falls back to discovery.
+        if (string.IsNullOrWhiteSpace(settings.ClientIdOverride)
+            && !string.IsNullOrEmpty(state.DiscoveredClientId)
+            && Uri.TryCreate(state.TokenUrl, UriKind.Absolute, out var storedTokenUrl))
+        {
+            return new ManagerTokenGrant(new Uri(origin), storedTokenUrl, state.DiscoveredClientId, settings.InstallationKey!.Value);
         }
 
         var check = await ManagerDiscoveryValidator.ResolveAsync(

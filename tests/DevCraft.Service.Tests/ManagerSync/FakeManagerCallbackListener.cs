@@ -15,9 +15,18 @@ public sealed class FakeManagerCallbackListener : IManagerCallbackListener
     /// <summary>The static page the real listener would have returned for the last delivered callback.</summary>
     public string? LastPage { get; private set; }
 
+    /// <summary>When set, the next start throws it instead of listening, as an unexpected bind failure would.</summary>
+    public Exception? StartFailure { get; set; }
+
     public Task StartAsync(ManagerCallbackRegistration registration, CancellationToken cancellationToken)
     {
         Starts++;
+        if (StartFailure is { } failure)
+        {
+            StartFailure = null;
+            throw failure;
+        }
+
         _registration = registration;
         _gate = new ManagerCallbackGate(registration);
         IsListening = true;

@@ -192,6 +192,7 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
             entity.Property(s => s.Id).ValueGeneratedNever();
             entity.Property(s => s.Origin).HasMaxLength(OriginMaxLength);
             entity.Property(s => s.DiscoveredClientId).HasMaxLength(255);
+            entity.Property(s => s.TokenUrl).HasMaxLength(ManagerSyncState.TokenUrlMaxLength);
             entity.Property(s => s.ProtocolVersion).HasMaxLength(32);
         });
 
