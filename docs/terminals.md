@@ -113,7 +113,9 @@ changes the run's state. Only the agent's report does.
 
 **What DevCraft stops.** DevCraft signals only processes it can prove are part of that run's session. The process must
 have the same session id and the same user, and it must carry the run's `DEVCRAFT_RUN_ID` or be the verified supervisor
-itself. A reused process id is never signalled. DevCraft never kills the terminal application. Runs started by an earlier
+itself. A reused process id is never signalled. DevCraft never kills the terminal application. On Linux under systemd, each terminal
+starts in its own `systemd-run --user --scope`, so stopping the service never takes a terminal application (and the
+operator's or AI Assistance windows in it) down with the service's cgroup. Runs started by an earlier
 version have no recorded identity. They are never signalled: a live one is left to finish, and the rest are released.
 Their windows stay open once after the upgrade.
 
