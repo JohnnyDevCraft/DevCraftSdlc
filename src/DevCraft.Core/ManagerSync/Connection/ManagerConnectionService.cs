@@ -226,7 +226,7 @@ public sealed partial class ManagerConnectionService(
         }
 
         var current = await api.GetCurrentInstallationAsync(context, CancellationToken.None);
-        var directives = current.Succeeded ? current.Value!.RemoteDirectivesEnabled : registered.Value!.RemoteDirectivesEnabled;
+        var directives = (current.Succeeded ? current.Value!.RemoteDirectivesEnabled : registered.Value!.RemoteDirectivesEnabled) == true;
         await stateStore.UpdateAsync(s =>
         {
             s.Origin = pending.Origin;

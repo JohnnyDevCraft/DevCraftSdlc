@@ -343,4 +343,23 @@ public sealed class ManagerSyncApiContractTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => api.GetCurrentInstallationAsync(Context, cancel.Token));
     }
+
+    /// <summary>
+    /// Integration defect D1 (TASK-162): on a brand-new installation Manager answers register with 201 before reloading
+    /// the model, so the database defaults <c>is_enabled</c> and <c>remote_directives_enabled</c> arrive as null. The
+    /// client must still read the registration, and a missing directive flag must never count as enabled.
+    /// </summary>
+    [Fact]
+    public async Task RegisterAcceptsNullDatabaseDefaultsOnAFreshInstallation()
+    {
+        var fresh = InstallationResource
+            .Replace("\"is_enabled\":true", "\"is_enabled\":null")
+            .Replace("\"remote_directives_enabled\":false", "\"remote_directives_enabled\":null");
+        var api = new ManagerSyncApi(() => new HttpClient(ManagerSyncFakeHandler.Json(HttpStatusCode.Created, $$"""{"data":{{fresh}}}""")));
+
+        var result = await api.RegisterAsync(Context, new ManagerSyncRegistration(InstallationKey, "Mac", "mac.local", 60));
+
+        Assert.True(result.Succeeded, result.Error?.ToString());
+        Assert.Null(result.Value!.RemoteDirectivesEnabled);
+    }
 }

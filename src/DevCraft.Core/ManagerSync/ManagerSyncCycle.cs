@@ -111,7 +111,7 @@ public sealed class ManagerSyncCycle(
                 return await StopAsync(origin, currentStop.Status, currentStop.Reason, cancellationToken);
             }
 
-            serverDirectives = installation?.RemoteDirectivesEnabled;
+            serverDirectives = installation is null ? null : installation.RemoteDirectivesEnabled == true;
             capabilities = await capabilityRefresher.RefreshIfDueAsync(origin, settings.ClientIdOverride, cancellationToken);
         }
 
