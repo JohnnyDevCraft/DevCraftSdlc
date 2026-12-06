@@ -10,11 +10,11 @@ public sealed class SignInWait(Func<DateTimeOffset> now, Action<TimeSpan> delay,
 
     public static readonly TimeSpan Limit = TimeSpan.FromMinutes(10);
 
-    public DateTimeOffset Now() => now();
+    private DateTimeOffset Now() => now();
 
-    public void Delay(TimeSpan span) => delay(span);
+    private void Delay(TimeSpan span) => delay(span);
 
-    public bool CancelRequested() => cancelRequested();
+    private bool CancelRequested() => cancelRequested();
 
     /// <summary>
     /// Waits <see cref="PollInterval"/> and asks <paramref name="poll"/> again until it reports connected or failed, the

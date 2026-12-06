@@ -158,20 +158,34 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
 
         session.Console.WriteStatus("Waiting for the DevCraft Manager sign-in (up to 10 minutes). Press Esc to cancel.");
         string? failure = null;
-        SignInOutcome outcome = wait.PollUntil(() =>
+        SignInPoll Poll()
         {
             ApiResult<ManagerStatusView> polled = session.Call(ct => session.Client.GetManagerStatusAsync(ct));
             switch (polled.Value?.Status)
             {
                 case null or ManagerSyncConnectionStatus.Connecting:
                     return SignInPoll.Pending;
-                case ManagerSyncConnectionStatus.Connected:
+                // Connect clears the last error and a finished sign-in leaves it empty. Connected with an error means the
+                // service's sign-in window ended and it restored the previous connection (review N10).
+                case ManagerSyncConnectionStatus.Connected when string.IsNullOrWhiteSpace(polled.Value.LastError):
                     return SignInPoll.Connected;
                 default:
                     failure = polled.Value.LastError ?? $"The sign-in ended with the status {Label(polled.Value.Status)}.";
                     return SignInPoll.Failed;
             }
-        });
+        }
+
+        SignInOutcome outcome = wait.PollUntil(Poll);
+        if (outcome == SignInOutcome.TimedOut)
+        {
+            // The CLI's window and the service's race: read the status once more and report what actually happened.
+            outcome = Poll() switch
+            {
+                SignInPoll.Connected => SignInOutcome.Connected,
+                SignInPoll.Failed => SignInOutcome.Failed,
+                _ => SignInOutcome.TimedOut,
+            };
+        }
 
         session.Console.WriteStatus(outcome switch
         {
@@ -331,7 +345,7 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
         }
     }
 
-    /// <summary>Turning remote directives on shows the UI's warning and asks; turning them off asks too.</summary>
+    /// <summary>Turning remote directives on asks with the UI's warning (shown once); turning them off asks too.</summary>
     public void ToggleDirectives()
     {
         if (LoadSettings() is not { } current)
@@ -340,11 +354,6 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
         }
 
         bool turnOn = !current.DirectivesEnabled;
-        if (turnOn)
-        {
-            session.Console.WriteStatus(DirectivesWarning);
-        }
-
         string question = turnOn
             ? $"{DirectivesWarning}{Environment.NewLine}Turn on remote directives?"
             : "Turn off remote directives? Instructions from DevCraft Manager stop running on this machine.";
@@ -395,11 +404,13 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
 
     private static string When(DateTime? at, string none) => at is { } value ? value.ToLocalTime().ToString("g") : none;
 
-    /// <summary>The status as words: <c>ReconnectRequired</c> reads "Reconnect required".</summary>
+    /// <summary>The status as words, the same as the UI panel's labels: <c>Disabled</c> reads "Disabled by Manager".</summary>
     public static string Label(ManagerSyncConnectionStatus status) => status switch
     {
         ManagerSyncConnectionStatus.NotConnected => "Not connected",
         ManagerSyncConnectionStatus.ReconnectRequired => "Reconnect required",
+        ManagerSyncConnectionStatus.Disconnected => "Disconnected by Manager",
+        ManagerSyncConnectionStatus.Disabled => "Disabled by Manager",
         _ => status.ToString(),
     };
 }
