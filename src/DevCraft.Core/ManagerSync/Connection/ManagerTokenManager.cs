@@ -9,7 +9,8 @@ namespace DevCraft.Core.ManagerSync.Connection;
 /// secret store under <see cref="ManagerSyncSecretNames.RefreshToken"/>; the access token stays in memory. One token call
 /// at a time: a refresh happens within <see cref="RefreshMargin"/> of expiry or after a 401, the rotated refresh token is
 /// saved before the new access token is handed out, and a token call is never retried automatically. Only an OAuth
-/// refusal (<c>invalid_grant</c>, <c>invalid_client</c>) ends the grant; a 5xx, timeout or throttle backs off.
+/// refusal (<c>invalid_grant</c>, and <c>invalid_client</c> as the documented exception) ends the grant; a 5xx, any other
+/// 4xx, a timeout or a throttle backs off.
 /// Every token, code and verifier is registered with the log redactor the moment it is seen (R15).
 /// </summary>
 public sealed class ManagerTokenManager(
