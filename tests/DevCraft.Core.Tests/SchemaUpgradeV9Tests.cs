@@ -40,8 +40,7 @@ public class SchemaUpgradeV9Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(9, DatabaseInitializer.CurrentSchemaVersion);
-            Assert.Equal(9, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             var entry = context.SALogEntries.Single();
             Assert.Equal(entryId, entry.Id);
             Assert.Equal("Met the platform team", entry.Contents);
