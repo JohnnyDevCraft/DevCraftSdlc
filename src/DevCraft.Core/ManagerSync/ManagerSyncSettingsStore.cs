@@ -152,7 +152,7 @@ public sealed class ManagerSyncSettingsStore(IDbContextFactory<DevCraftDbContext
     }
 
     /// <summary>The tracked settings row, created or completed (installation key and name) on first read.</summary>
-    internal async Task<ManagerSyncSettings> LoadOrCreateAsync(DevCraftDbContext db, CancellationToken cancellationToken)
+    private async Task<ManagerSyncSettings> LoadOrCreateAsync(DevCraftDbContext db, CancellationToken cancellationToken)
     {
         var settings = await db.ManagerSyncSettings.SingleOrDefaultAsync(s => s.Id == ManagerSyncSettings.SingletonId, cancellationToken);
         if (settings is null)
