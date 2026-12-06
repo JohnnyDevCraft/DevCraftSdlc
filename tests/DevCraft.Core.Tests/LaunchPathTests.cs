@@ -75,6 +75,23 @@ public class LaunchPathTests
     }
 
     [Fact]
+    public async Task TerminalFallback_IsNotedOnTheFeature_AndTheRunStillStarts()
+    {
+        using var h = new EngineHarness();
+        h.Launcher.TerminalId = "gnome-terminal";
+        h.Launcher.FellBackFrom = "kitty";
+        h.AddAgent(FeatureStatus.Research);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.Full);
+
+        await h.Engine().TickAsync();
+
+        Assert.Null(h.Context.AgentRuns.Single().EndedAt);
+        var note = Assert.Single(h.Context.FeatureLogs.Where(l => l.FeatureId == feature.Id && l.Type == LogType.Comment).ToList());
+        Assert.Equal(RunMessages.TerminalFellBack("kitty", "gnome-terminal"), note.Content);
+        Assert.NotEqual(FeatureStatus.Blocked, h.Context.Features.Single().Status);
+    }
+
+    [Fact]
     public async Task LaunchFailure_NoDesktop_FailsAndBlocks_NoHeadlessRetry()
     {
         using var h = new EngineHarness();

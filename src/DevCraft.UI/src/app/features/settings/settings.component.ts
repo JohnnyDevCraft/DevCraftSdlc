@@ -333,9 +333,12 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
                 <option [value]="terminal()" selected>{{ terminal() }} (not found)</option>
               }
               @for (t of availableTerminals(); track t.id) {
-                <option [value]="t.id" [selected]="t.id === terminal()">{{ t.name }}</option>
+                <option [value]="t.id" [selected]="t.id === terminal()">{{ t.name }}{{ t.close === 'Limited' ? ' (window may stay open)' : '' }}</option>
               }
             </select>
+            @if (terminalCloseNote(); as note) {
+              <span class="muted small" data-terminal-close>{{ note }}</span>
+            }
           </label>
           <div class="field actions left">
             <button type="button" class="btn ghost small" (click)="loadTerminals()">Rescan terminals</button>
@@ -623,6 +626,23 @@ export class SettingsComponent {
       this.terminals.set(null);
     }
   }
+
+  /** What happens to the chosen terminal's window when a run ends (Spec R3.4). */
+  protected readonly terminalCloseNote = computed(() => {
+    const list = this.terminals();
+    const id = this.terminal() || list?.default;
+    const close = list?.terminals.find((t) => t.id === id)?.close;
+    switch (close) {
+      case 'OnExit':
+        return 'The window closes by itself when the run ends.';
+      case 'ByHandle':
+        return 'DevCraft closes the window when the run ends.';
+      case 'Limited':
+        return 'The window may stay open after the run ends; close it yourself. The agent is still stopped.';
+      default:
+        return null;
+    }
+  });
 
   protected terminalName(id: string): string {
     return this.terminals()?.terminals.find((t) => t.id === id)?.name ?? id;

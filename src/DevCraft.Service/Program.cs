@@ -126,6 +126,14 @@ ServiceLogEndpoints.Map(app);
 var endpointSources = ((IEndpointRouteBuilder)app).DataSources;
 app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceActivityLog log) =>
 {
+    // A new terminal choice must be one this computer has; nothing is saved otherwise (TASK-033).
+    var terminalError = TerminalChoice.Validate(env.Config.Terminal.Default, config.Terminal.Default,
+        TerminalCatalog.Discover(TerminalCommand.Current, TerminalProbe.System()));
+    if (terminalError is not null)
+    {
+        return Results.BadRequest(new { error = terminalError });
+    }
+
     env.SaveConfig(config);
     AssistEndpoints.WriteApiReference(endpointSources, env, log);
     return Results.Ok(new { ok = true, restartRequired = true });
@@ -147,7 +155,7 @@ app.MapGet("/api/terminals", (ServiceEnvironment env) =>
         platform = platform.ToString(),
         @default = platformDefault,
         selected = env.Config.Terminal.Default ?? "",
-        terminals = discovered.Select(t => new { id = t.Entry.Id, name = t.Entry.Name, available = t.Available }),
+        terminals = discovered.Select(t => new { id = t.Entry.Id, name = t.Entry.Name, available = t.Available, close = t.Entry.Close.ToString() }),
     });
 });
 app.MapPost("/api/service/stop", (HttpContext context, IHostApplicationLifetime lifetime) =>

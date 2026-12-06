@@ -765,10 +765,14 @@ export function scaleLevels(scale: SituationScale | null | undefined): SummaryTy
 
 // ---- Default terminal (R12) -------------------------------------------------------------------------------------
 
+/** How DevCraft can close a terminal's window when a run ends (beta.13). */
+export type TerminalClose = 'OnExit' | 'ByHandle' | 'Limited';
+
 export interface TerminalInfo {
   id: string;
   name: string;
   available: boolean;
+  close?: TerminalClose;
 }
 
 export interface TerminalsResponse {
