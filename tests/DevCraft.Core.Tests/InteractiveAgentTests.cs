@@ -377,6 +377,27 @@ public class InteractiveLauncherTests
     }
 
     [Fact]
+    public void Start_Unix_RunsFolderAndScriptArePrivateToTheOperator()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var directory = new TestDirectory();
+        Directory.CreateDirectory(directory.File("runs"));
+        File.SetUnixFileMode(directory.File("runs"), (UnixFileMode)0b111_111_101);
+        var (opener, table) = Window();
+        using var launcher = Launcher(opener, table);
+
+        launcher.Start(Launch(directory));
+
+        var owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        Assert.Equal(owner, File.GetUnixFileMode(directory.File("runs")));
+        Assert.Equal(owner, File.GetUnixFileMode(opener.Opened.Single()));
+    }
+
+    [Fact]
     public void Start_Success_LogsTheTerminalCommandAndIdentity()
     {
         using var directory = new TestDirectory();

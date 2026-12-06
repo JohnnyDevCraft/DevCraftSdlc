@@ -37,7 +37,7 @@ public sealed class ShellAgentLauncher(
     {
         Directory.CreateDirectory(launch.WorkingDirectory);
         var folder = Path.GetDirectoryName(Path.GetFullPath(launch.LogFile))!;
-        Directory.CreateDirectory(folder);
+        CreatePrivateFolder(folder);
         var markers = SessionMarkers.For(folder, launch.RunId);
         markers.Clear();
         var script = markers.Base + TerminalCommand.ScriptExtension(_platform);
@@ -51,8 +51,7 @@ public sealed class ShellAgentLauncher(
         }
         else
         {
-            File.WriteAllText(script, TerminalScripts.UnixTracked(shell, command, launch.WorkingDirectory, markers, launch.RunId, title));
-            MakeExecutable(script);
+            WriteExecutable(script, TerminalScripts.UnixTracked(shell, command, launch.WorkingDirectory, markers, launch.RunId, title));
         }
 
         File.AppendAllText(launch.LogFile, $"$ {command}{Environment.NewLine}[interactive session in a console window; output is not captured here]{Environment.NewLine}");
@@ -92,7 +91,7 @@ public sealed class ShellAgentLauncher(
     {
         Directory.CreateDirectory(launch.WorkingDirectory);
         var folder = Path.GetDirectoryName(Path.GetFullPath(launch.LogFile))!;
-        Directory.CreateDirectory(folder);
+        CreatePrivateFolder(folder);
         var script = Path.Combine(folder, $"{launch.RunId:N}{TerminalCommand.ScriptExtension(_platform)}");
         var pidFile = Path.ChangeExtension(script, ".pid");
         var exitFile = Path.ChangeExtension(script, ".exit");
@@ -100,12 +99,13 @@ public sealed class ShellAgentLauncher(
         File.Delete(exitFile);
         var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, mcp);
         var windows = _platform == TerminalPlatform.Windows;
-        File.WriteAllText(script, windows
-            ? TerminalScripts.Windows(shell, command, launch.WorkingDirectory, pidFile, exitFile)
-            : TerminalScripts.Unix(shell, command, launch.WorkingDirectory, pidFile, exitFile));
-        if (!windows)
+        if (windows)
         {
-            MakeExecutable(script);
+            File.WriteAllText(script, TerminalScripts.Windows(shell, command, launch.WorkingDirectory, pidFile, exitFile));
+        }
+        else
+        {
+            WriteExecutable(script, TerminalScripts.Unix(shell, command, launch.WorkingDirectory, pidFile, exitFile));
         }
 
         File.AppendAllText(launch.LogFile, $"$ {command}{Environment.NewLine}[interactive session in a console window; output is not captured here]{Environment.NewLine}");
@@ -132,12 +132,42 @@ public sealed class ShellAgentLauncher(
 
     private TimeSpan Wait => windowWait ?? TimeSpan.FromSeconds(30);
 
-    private static void MakeExecutable(string script)
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    /// <summary>
+    /// The runs folder holds the scripts, prompts and session markers that decide what runs as the operator, so on
+    /// macOS and Linux only the operator may read or write it, whatever the umask (security review #2).
+    /// </summary>
+    private static void CreatePrivateFolder(string folder)
     {
-        if (!OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows())
         {
-            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.CreateDirectory(folder);
+            return;
         }
+
+        Directory.CreateDirectory(folder, OwnerOnly);
+        File.SetUnixFileMode(folder, OwnerOnly);
+    }
+
+    /// <summary>Creates the script with mode 0700 from its first byte, so it is never writable by others.</summary>
+    private static void WriteExecutable(string script, string contents)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            File.WriteAllText(script, contents);
+            return;
+        }
+
+        File.Delete(script);
+        using var stream = new FileStream(script, new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            UnixCreateMode = OwnerOnly,
+        });
+        using var writer = new StreamWriter(stream);
+        writer.Write(contents);
     }
 
     private TerminalLaunch Open(AgentLaunch launch, string script, string command, DateTime started)
