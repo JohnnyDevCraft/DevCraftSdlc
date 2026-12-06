@@ -2,6 +2,8 @@ using DevCraft.Core.Logging;
 using DevCraft.Core.ManagerSync;
 using DevCraft.Core.ManagerSync.Api;
 using DevCraft.Core.ManagerSync.Connection;
+using DevCraft.Core.ManagerSync.Directives;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using DevCraft.Service.ManagerSync;
 
 namespace DevCraft.Service;
@@ -46,6 +48,37 @@ public static class ManagerSyncServiceCollectionExtensions
             return new ManagerSyncClientInfo(version, version);
         });
         services.AddSingleton<ManagerConnectionService>();
+        return services;
+    }
+
+    /// <summary>
+    /// The sync engine and its background loop (WI-128 Phase 9): change scan, outbox, batches, sessions, the cycle, the
+    /// wake signal (Sync Now, settings save, Connect, Reconcile) and <see cref="ManagerSyncService"/>. The directive step
+    /// defaults to <see cref="NoOpManagerDirectiveProcessor"/> until Phase 10 registers its executor.
+    /// </summary>
+    public static IServiceCollection AddManagerSyncEngine(this IServiceCollection services)
+    {
+        services.AddSingleton<ManagerSyncMapper>();
+        services.AddSingleton<ManagerChangeScanner>();
+        services.AddSingleton<ManagerSyncRecordStore>();
+        services.AddSingleton<ManagerOutbox>();
+        services.AddSingleton(_ => new ManagerBatchBuilder());
+        services.AddSingleton<ManagerBatchFailureTracker>();
+        services.AddSingleton<ManagerSessionRunner>();
+        services.AddSingleton<ManagerSyncPusher>();
+        services.AddSingleton(sp => new ManagerEpochGuard(
+            sp.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<DevCraft.Core.Data.DevCraftDbContext>>(),
+            sp.GetRequiredService<ServiceEnvironment>().DataFolder,
+            sp.GetRequiredService<DevCraft.Core.IClock>()));
+        services.AddSingleton<ManagerSyncActivityCounter>();
+        services.AddSingleton<ManagerCapabilityRefresher>();
+        services.TryAddSingleton<IManagerDirectiveProcessor, NoOpManagerDirectiveProcessor>();
+        services.AddSingleton<IManagerSyncCycle, ManagerSyncCycle>();
+        services.AddSingleton<ManagerSyncWakeup>();
+        services.AddSingleton<IManagerSyncDelay, ManagerSyncDelay>();
+        services.AddSingleton(_ => new ManagerSyncBackoff());
+        services.AddSingleton<ManagerSyncLoop>();
+        services.AddHostedService<ManagerSyncService>();
         return services;
     }
 }

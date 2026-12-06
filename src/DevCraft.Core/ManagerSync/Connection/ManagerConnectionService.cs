@@ -14,7 +14,7 @@ namespace DevCraft.Core.ManagerSync.Connection;
 /// Connect and Disconnect (TASK-074, TASK-075; R4, R6, R10 to R15). Connect checks protected storage, resolves the
 /// Manager's desktop client, creates the PKCE pair and a single-use state, starts the loopback listener and returns the
 /// authorize URL; the client only opens it. The callback exchanges the code, saves the refresh token, registers the
-/// installation and reads <c>installations/current</c> for <c>remote_directives_enabled</c>. Disconnect tells Manager when
+/// installation, reads <c>installations/current</c> for <c>remote_directives_enabled</c> and wakes the sync loop. Disconnect tells Manager when
 /// it can and always removes the local sign-in, keeping all local data and settings. Manager's contract carries no
 /// account, so none is shown (R6). Every state change is announced through <see cref="IManagerSyncNotifier"/>.
 /// </summary>
@@ -30,6 +30,7 @@ public sealed partial class ManagerConnectionService(
     IManagerSyncNotifier notifier,
     IServiceActivityLog log,
     ManagerSyncClientInfo clientInfo,
+    ManagerSyncWakeup wakeup,
     IClock clock)
 {
     private const string Category = "Manager";
@@ -237,6 +238,7 @@ public sealed partial class ManagerConnectionService(
             s.BackoffLevel = 0;
         }, CancellationToken.None);
         notifier.Changed();
+        wakeup.Wake();
         log.Log(LogLevel.Information, Category, "connected", $"DevCraft is connected to DevCraft Manager at {pending.Origin} as installation {settings.InstallationName}.");
         return true;
     }
