@@ -358,8 +358,9 @@ public sealed class ManagerScreenTests
 
         screen.ToggleDirectives();
 
-        Assert.Contains(ManagerScreen.DirectivesWarning, console.StatusMessages);
-        Assert.Contains(console.SelectTitles, t => t.Contains(ManagerScreen.DirectivesWarning));
+        // Review N9: the warning is shown once, in the question, not printed again above it.
+        Assert.DoesNotContain(ManagerScreen.DirectivesWarning, console.StatusMessages);
+        Assert.Single(console.SelectTitles, t => t.Contains(ManagerScreen.DirectivesWarning));
         var body = JsonDocument.Parse(Body(api, "PUT", "/api/manager/settings")).RootElement;
         Assert.True(body.GetProperty("directivesEnabled").GetBoolean());
     }
@@ -402,5 +403,69 @@ public sealed class ManagerScreenTests
         Assert.Equal(
             "The Manager URL changed and the connection was reset. Connect again to sign in to the new Manager.",
             ManagerScreen.OriginChangedNotice);
+    }
+
+    /// <summary>Review N9: the CLI uses the UI panel's status labels (manager-status.component.ts).</summary>
+    [Theory]
+    [InlineData(ManagerSyncConnectionStatus.NotConnected, "Not connected")]
+    [InlineData(ManagerSyncConnectionStatus.Connecting, "Connecting")]
+    [InlineData(ManagerSyncConnectionStatus.Connected, "Connected")]
+    [InlineData(ManagerSyncConnectionStatus.ReconnectRequired, "Reconnect required")]
+    [InlineData(ManagerSyncConnectionStatus.Disconnected, "Disconnected by Manager")]
+    [InlineData(ManagerSyncConnectionStatus.Disabled, "Disabled by Manager")]
+    [InlineData(ManagerSyncConnectionStatus.Error, "Error")]
+    public void StatusLabelsMatchTheUiPanel(ManagerSyncConnectionStatus status, string label) =>
+        Assert.Equal(label, ManagerScreen.Label(status));
+
+    /// <summary>
+    /// Review N10: when the service's 10-minute sign-in window ends first it restores the previous Connected status with
+    /// the timeout as the last error; the CLI reports that outcome, not "Connected".
+    /// </summary>
+    [Fact]
+    public void ConnectReportsTheServiceTimeoutWhenThePreviousConnectionIsRestored()
+    {
+        const string expired = "The sign-in was not completed within 10 minutes. Select Connect to try again.";
+        var polls = 0;
+        var api = new FakeApi()
+            .On("POST", "/api/manager/connect", new ManagerConnectResponse("https://manage.xelseor.com/oauth/authorize"))
+            .On("GET", "/api/manager/status", _ => (HttpStatusCode.OK, JsonSerializer.Serialize(
+                ++polls < 3 ? Status(ManagerSyncConnectionStatus.Connecting) : Status(ManagerSyncConnectionStatus.Connected, lastError: expired),
+                DevCraftApiClient.Json)));
+        var (screen, console, _, _) = Create(api, []);
+
+        var outcome = screen.Connect();
+
+        Assert.Equal(SignInOutcome.Failed, outcome);
+        Assert.DoesNotContain("Connected to DevCraft Manager.", console.StatusMessages);
+        Assert.Contains(console.StatusMessages, m => m.Contains(expired));
+    }
+
+    /// <summary>Review N10: when the CLI's own window ends first, it reads the status once more and reports what it finds.</summary>
+    [Fact]
+    public void ConnectTimeoutRereadsTheStatusBeforeReporting()
+    {
+        // The wait polls once per interval for the whole limit; the sign-in lands just after its last poll.
+        var pollsInWindow = (int)(SignInWait.Limit / SignInWait.PollInterval);
+        var polls = 0;
+        var api = new FakeApi()
+            .On("POST", "/api/manager/connect", new ManagerConnectResponse("https://manage.xelseor.com/oauth/authorize"))
+            .On("GET", "/api/manager/status", _ => (HttpStatusCode.OK, JsonSerializer.Serialize(
+                Status(++polls > pollsInWindow ? ManagerSyncConnectionStatus.Connected : ManagerSyncConnectionStatus.Connecting),
+                DevCraftApiClient.Json)));
+        var (screen, console, _, _) = Create(api, []);
+
+        var outcome = screen.Connect();
+
+        Assert.Equal(SignInOutcome.Connected, outcome);
+        Assert.Contains("Connected to DevCraft Manager.", console.StatusMessages);
+    }
+
+    /// <summary>Review N8: the seam is the constructor; the clock, sleep and cancel members are not public API.</summary>
+    [Fact]
+    public void SignInWaitExposesOnlyPollUntil()
+    {
+        var methods = typeof(SignInWait).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly);
+
+        Assert.Equal(["PollUntil"], methods.Select(m => m.Name));
     }
 }

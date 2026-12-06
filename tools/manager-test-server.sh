@@ -387,10 +387,13 @@ PHP
 }
 
 reset_all() {
-    stop
+    # Same guard as tools/manager-integration.sh: only a folder named devcraft-manager-test* is ever deleted, so a
+    # mistaken MANAGER_TEST_HOME such as ~/.DevCraft is refused (review N10).
     case "$MANAGER_TEST_HOME" in
-        ""|"/"|"$HOME") die "refusing to delete $MANAGER_TEST_HOME" ;;
+        */devcraft-manager-test*) ;;
+        *) die "MANAGER_TEST_HOME must end in a folder named devcraft-manager-test*; refusing to delete $MANAGER_TEST_HOME" ;;
     esac
+    stop
     rm -rf "$MANAGER_TEST_HOME"
     echo "Deleted $MANAGER_TEST_HOME"
 }

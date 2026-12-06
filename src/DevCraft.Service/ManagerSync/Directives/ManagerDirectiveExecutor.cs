@@ -13,7 +13,7 @@ namespace DevCraft.Service.ManagerSync.Directives;
 
 /// <summary>
 /// Runs Manager's directives exactly once each (TASK-121, TASK-123; R26 to R33a). Nothing is acknowledged or run unless
-/// both opt-ins are on (only the waiting count is recorded). Each directive goes through the journal: Received, then
+/// both opt-ins are on (the waiting count comes from the heartbeat). Each directive goes through the journal: Received, then
 /// acknowledged and continued only when Manager answers <c>Acknowledged</c>; Started with an InProgress event; the R28
 /// pre-checks; the shared operation with the Manager author, engine serialization and the journal's Applied write in the
 /// same transaction; then one final event, after which the entry is Reported. Entries of the current origin left
@@ -27,7 +27,6 @@ public sealed class ManagerDirectiveExecutor(
     ManagerDirectivePreCheck preCheck,
     ManagerDirectiveRules rules,
     ManagerSyncSettingsStore settingsStore,
-    ManagerSyncStateStore stateStore,
     IServiceActivityLog log,
     IClock clock) : IManagerDirectiveProcessor
 {
@@ -47,8 +46,8 @@ public sealed class ManagerDirectiveExecutor(
         var settings = await settingsStore.GetAsync(cancellationToken);
         if (!settings.DirectivesEnabled || !context.ServerDirectivesEnabled)
         {
-            // R26, R7: nothing is acknowledged or run; the operator sees how many wait.
-            await stateStore.UpdateAsync(s => s.PendingDirectiveCount = delivered.Count, cancellationToken);
+            // R26, R7: nothing is acknowledged or run. The waiting count the operator sees has one owner, the cycle's
+            // heartbeat record (ManagerSyncCycle), so it is not written here.
             return;
         }
 
@@ -57,8 +56,10 @@ public sealed class ManagerDirectiveExecutor(
         foreach (var directive in delivered)
         {
             seen.Add(directive.Id);
-            var entry = await journal.ReceiveAsync(context.Origin, directive, cancellationToken);
-            await HandleAsync(context, entry, directive, delivered: true, serverClock, cancellationToken);
+            if (await ReceiveAsync(context, directive, cancellationToken) is { } entry)
+            {
+                await HandleAsync(context, entry, directive, delivered: true, serverClock, cancellationToken);
+            }
         }
 
         // Manager does not deliver InProgress directives again (R31): resume what the journal left unfinished.
@@ -80,6 +81,24 @@ public sealed class ManagerDirectiveExecutor(
             {
                 await ReportAsync(context, entry, serverClock, cancellationToken);
             }
+        }
+    }
+
+    /// <summary>
+    /// Journals one delivered directive, or null when it cannot be (a malformed directive, for example): the failure is
+    /// logged and never stops the other directives or the resume pass (review N1).
+    /// </summary>
+    private async Task<ManagerDirectiveJournalEntry?> ReceiveAsync(ManagerDirectiveCycleContext context, ManagerSyncDirective directive, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await journal.ReceiveAsync(context.Origin, directive, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            log.Log(LogLevel.Error, Category, "directive-failed",
+                $"Directive {directive.Type} {directive.Id} could not be recorded ({exception.GetType().Name}); it is retried next cycle.", exception);
+            return null;
         }
     }
 
@@ -121,7 +140,10 @@ public sealed class ManagerDirectiveExecutor(
         }
     }
 
-    /// <summary>Acknowledges; true only when Manager answers Acknowledged (or InProgress, already ours). Any other answer ends the entry.</summary>
+    /// <summary>
+    /// Acknowledges; true only when Manager answers Acknowledged (R26). Any other answer ends the entry, InProgress too:
+    /// it means this journal lost its state (a restored database, say), and running again would break exactly-once.
+    /// </summary>
     private async Task<bool> AcknowledgeAsync(ManagerDirectiveCycleContext context, ManagerDirectiveJournalEntry entry, CancellationToken cancellationToken)
     {
         var directiveId = Guid.Parse(entry.DirectiveId);
@@ -134,7 +156,7 @@ public sealed class ManagerDirectiveExecutor(
         }
 
         var status = answer.Value!.Status;
-        if (status is not (ManagerSyncDirectiveStatus.Acknowledged or ManagerSyncDirectiveStatus.InProgress))
+        if (status != ManagerSyncDirectiveStatus.Acknowledged)
         {
             var message = ManagerDirectiveMessages.NotRun(status.ToString());
             await journal.EndAsync(entry.Id, message, cancellationToken);

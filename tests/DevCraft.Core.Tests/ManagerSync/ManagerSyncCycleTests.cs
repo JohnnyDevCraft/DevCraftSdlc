@@ -43,6 +43,21 @@ public class ManagerSyncCycleTests
         Assert.True(harness.Notifier.Count > 0);
     }
 
+    /// <summary>The waiting directive count has one owner: the heartbeat answer recorded by the cycle (review N3).</summary>
+    [Fact]
+    public async Task HeartbeatRecordsThePendingDirectiveCount()
+    {
+        using var db = new ManagerSyncDb();
+        var harness = new ManagerSyncCycleHarness(db);
+        harness.Api.OnHeartbeat = () => ManagerSyncResult<ManagerSyncHeartbeatResult>.Success(
+            new ManagerSyncHeartbeatResult(ManagerSyncInstallationStatus.Online, 3, harness.Api.ServerTime), 200);
+        await harness.ConnectAsync();
+
+        await harness.RunAsync();
+
+        Assert.Equal(3, (await harness.StateAsync()).PendingDirectiveCount);
+    }
+
     [Fact]
     public async Task FailedHeartbeatSkipsDirectivesButStillPushesAndFlushes()
     {

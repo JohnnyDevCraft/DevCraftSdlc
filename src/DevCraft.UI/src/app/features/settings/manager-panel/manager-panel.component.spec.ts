@@ -258,6 +258,58 @@ describe('ManagerPanel actions', () => {
   });
 });
 
+describe('ManagerPanel refresh failures', () => {
+  // Review S6: one failed status read must not replace the panel until the page reloads.
+  it('a failed status refresh keeps the panel and the last good status and reports the error', async () => {
+    const { fixture, element, api, events } = await render();
+    api.managerStatus.mockRejectedValueOnce(new ApiError(500, 'The service is restarting.', null));
+    events.next({ kind: 'manager', id: null, at: '' });
+    await settle(fixture);
+    expect(element.querySelector('[role="alert"]:not([data-action-error])')).toBeNull();
+    expect(element.querySelector('input[name="useDefaultOrigin"]')).toBeTruthy();
+    expect(button(element, 'Connect')).toBeTruthy();
+    expect(element.querySelector('[data-connection-status]')?.textContent).toContain('Connected');
+    expect(element.querySelector('[data-action-error]')?.textContent).toContain('The service is restarting.');
+  });
+
+  it('a failed refresh after an action keeps the panel', async () => {
+    const { fixture, element, api } = await render();
+    api.managerStatus.mockRejectedValueOnce(new ApiError(500, 'The service is restarting.', null));
+    button(element, 'Sync Now').click();
+    await settle(fixture);
+    expect(element.querySelector('input[name="installationName"]')).toBeTruthy();
+    expect(element.querySelector('[data-manager-status]')).toBeTruthy();
+    expect(element.querySelector('[data-action-error]')?.textContent).toContain('The service is restarting.');
+  });
+
+  it('a failed first load shows the error, and a later successful refresh clears it', async () => {
+    const events = new Subject<ServiceEvent>();
+    const api = {
+      managerSettings: vi.fn().mockRejectedValueOnce(new ApiError(500, 'The service is starting.', null)).mockResolvedValue(settings()),
+      managerStatus: vi.fn().mockResolvedValue(status()),
+    };
+    await TestBed.configureTestingModule({
+      imports: [ManagerPanelComponent],
+      providers: [
+        { provide: ApiService, useValue: api },
+        { provide: DialogService, useValue: { confirm: vi.fn() } },
+        { provide: EventsService, useValue: { messages: events.asObservable() } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(ManagerPanelComponent);
+    fixture.detectChanges();
+    await settle(fixture);
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('The service is starting.');
+    expect(element.querySelector('input[name="useDefaultOrigin"]')).toBeNull();
+
+    events.next({ kind: 'manager', id: null, at: '' });
+    await settle(fixture);
+    expect(element.textContent).not.toContain('The service is starting.');
+    expect(element.querySelector('input[name="useDefaultOrigin"]')).toBeTruthy();
+  });
+});
+
 describe('ManagerPanel status', () => {
   it('shows the R6 fields, held records with their reason and the redacted error', async () => {
     const { element } = await render();
@@ -282,8 +334,17 @@ describe('ManagerPanel status', () => {
   });
 
   it('never shows token-like text', async () => {
-    const { element } = await render();
-    expect(element.textContent ?? '').not.toMatch(/token|verifier|Bearer/i);
+    // Review N10: token-shaped values in fields the panel must never show, so this fails if the panel ever dumps them.
+    const accessToken = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl';
+    const refreshToken = 'def50200a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6';
+    const { element } = await render({
+      settings: { ...settings(), refreshToken } as ManagerSettings,
+      status: { ...status(), accessToken, refreshToken, codeVerifier: refreshToken } as ManagerStatus,
+    });
+    const text = element.textContent ?? '';
+    expect(text).not.toContain(accessToken);
+    expect(text).not.toContain(refreshToken);
+    expect(text).not.toMatch(/token|verifier|Bearer/i);
   });
 
   it('counts held records beyond the listed ones', async () => {

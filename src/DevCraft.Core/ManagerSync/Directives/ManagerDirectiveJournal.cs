@@ -34,7 +34,8 @@ public sealed class ManagerDirectiveJournal(IDbContextFactory<DevCraftDbContext>
         {
             DirectiveId = id,
             Origin = origin,
-            Type = directive.Type.Length > 64 ? directive.Type[..64] : directive.Type,
+            // A missing type is kept as "" so the entry is still journaled and rejected as an unknown type (review N1).
+            Type = directive.Type is not { } type ? "" : type.Length > 64 ? type[..64] : type,
             TargetType = target?.JournalType,
             TargetId = target?.Id,
             Parameters = JsonSerializer.Serialize(directive, ManagerSyncJson.Options),
