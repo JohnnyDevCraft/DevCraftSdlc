@@ -11,8 +11,8 @@ public enum ManagerSyncConnectionStatus
 
     Connected,
 
-    /// <summary>The refresh token was refused; the operator must sign in again (R13).</summary>
-    SignInRequired,
+    /// <summary>The refresh token was refused (<c>invalid_grant</c> or another OAuth refusal); the operator must connect again (R13).</summary>
+    ReconnectRequired,
 
     /// <summary>Manager reports the installation disconnected; no cycles run until the operator acts (R13).</summary>
     Disconnected,
