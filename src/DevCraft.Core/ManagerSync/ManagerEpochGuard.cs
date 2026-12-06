@@ -1,4 +1,3 @@
-using System.Text.Json;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain.ManagerSync;
 using Microsoft.EntityFrameworkCore;
@@ -10,13 +9,14 @@ namespace DevCraft.Core.ManagerSync;
 /// keeps the epoch and the highest revision. A missing state epoch, a missing or unreadable marker, a different epoch or
 /// a database counter below the marker's starts a new epoch: new GUID, counter reset to the current Unix time in
 /// milliseconds (so new revisions are above every old one, Research T5), acknowledged revisions cleared and every record
-/// queued for a fresh revision. The marker is rewritten on every check so it follows the counter.
+/// queued for a fresh revision. The marker is rewritten on every check, and the scanner moves it forward after every save
+/// that hands out revisions, so it follows the counter.
 /// </summary>
 public sealed class ManagerEpochGuard(IDbContextFactory<DevCraftDbContext> factory, string dataFolder, IClock clock)
 {
-    public const string MarkerFileName = "manager-sync.marker";
+    public const string MarkerFileName = ManagerEpochMarkerFile.FileName;
 
-    private readonly string _markerPath = Path.Combine(dataFolder, MarkerFileName);
+    private readonly ManagerEpochMarkerFile _marker = new(dataFolder);
 
     /// <summary>Run at start and before each cycle, before the scan.</summary>
     public async Task<ManagerEpochCheck> EnsureAsync(CancellationToken cancellationToken = default)
@@ -29,7 +29,7 @@ public sealed class ManagerEpochGuard(IDbContextFactory<DevCraftDbContext> facto
             db.ManagerSyncStates.Add(state);
         }
 
-        var marker = ReadMarker();
+        var marker = _marker.Read();
         var reason = state.Epoch is null ? "The database has no epoch yet."
             : marker is null ? "The epoch marker in the data folder is missing or unreadable."
             : marker.Epoch != state.Epoch ? "The database epoch does not match the marker; the database was replaced or restored."
@@ -42,7 +42,7 @@ public sealed class ManagerEpochGuard(IDbContextFactory<DevCraftDbContext> facto
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        WriteMarker(new ManagerEpochMarker(state.Epoch!.Value, state.RevisionCounter));
+        _marker.Write(new ManagerEpochMarker(state.Epoch!.Value, state.RevisionCounter));
         return new ManagerEpochCheck(state.Epoch.Value, reason is not null, reason);
     }
 
@@ -70,25 +70,5 @@ public sealed class ManagerEpochGuard(IDbContextFactory<DevCraftDbContext> facto
 
             row.UpdatedAt = now;
         }
-    }
-
-    private ManagerEpochMarker? ReadMarker()
-    {
-        try
-        {
-            return File.Exists(_markerPath) ? JsonSerializer.Deserialize<ManagerEpochMarker>(File.ReadAllText(_markerPath)) : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private void WriteMarker(ManagerEpochMarker marker)
-    {
-        Directory.CreateDirectory(dataFolder);
-        var temporary = _markerPath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(marker));
-        File.Move(temporary, _markerPath, overwrite: true);
     }
 }

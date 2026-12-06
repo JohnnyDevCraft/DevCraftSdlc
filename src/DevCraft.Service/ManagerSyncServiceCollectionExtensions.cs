@@ -60,6 +60,7 @@ public static class ManagerSyncServiceCollectionExtensions
     public static IServiceCollection AddManagerSyncEngine(this IServiceCollection services)
     {
         services.AddSingleton<ManagerSyncMapper>();
+        services.AddSingleton(sp => new ManagerEpochMarkerFile(sp.GetRequiredService<ServiceEnvironment>().DataFolder));
         services.AddSingleton<ManagerChangeScanner>();
         services.AddSingleton<ManagerSyncRecordStore>();
         services.AddSingleton<ManagerOutbox>();

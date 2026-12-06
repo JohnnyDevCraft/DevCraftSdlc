@@ -254,4 +254,93 @@ public class ManagerSessionRunnerTests
 
         Assert.Null(db.Record(ManagerSyncEntityType.Projects, project.Id).HeldReason);
     }
+
+    [Fact]
+    public async Task RefusedEmptyFullBatchStopsTheSession()
+    {
+        using var db = new ManagerSyncDb();
+        var engine = new ManagerSyncTestEngine(db);
+        engine.Api.OnPutBatch = call => call.Batch.Records.Count == 0
+            ? FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.Validation, 422, "The records field is required.")
+            : null;
+
+        var outcome = await engine.Runner.RunAsync(new ManagerSessionPlan(ManagerSyncTestEngine.Context, ManagerSyncTestEngine.Epoch, ManagerSyncType.Full, [], true));
+
+        Assert.Equal(ManagerSyncErrorKind.Validation, outcome.Error!.Kind);
+        Assert.Single(engine.Api.Batches);
+        Assert.Equal(ManagerSyncSessionStatus.Failed, outcome.CompletedAs);
+    }
+
+    [Fact]
+    public async Task EmptyFullBatchWithRepeated5xxStopsTheSession()
+    {
+        using var db = new ManagerSyncDb();
+        var engine = new ManagerSyncTestEngine(db);
+        engine.Api.OnPutBatch = _ => FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.ServerFailure, 500, "down");
+
+        for (var cycle = 0; cycle < ManagerBatchFailureTracker.Threshold; cycle++)
+        {
+            var push = await engine.ScanAndPushAsync(capabilities: [ManagerSyncCapabilities.SafeFullSync], reconcile: true);
+            Assert.Equal(ManagerSyncErrorKind.ServerFailure, push.Error!.Kind);
+        }
+    }
+
+    [Fact]
+    public async Task ChildOfARecordHeldInTheSessionIsNotSent()
+    {
+        using var db = new ManagerSyncDb();
+        var tree = db.AddTree("Shop", "https://github.com/o/shop.git", 1);
+        var engine = new ManagerSyncTestEngine(db);
+        var projectFixed = false;
+        engine.Api.OnPutBatch = call => call.Batch.EntityType switch
+        {
+            "projects" when !projectFixed => FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.Validation, 422, "The data.name is invalid."),
+            "repos" or "work_item_projects" or "features" when !projectFixed =>
+                FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.Validation, 422, "The parent project does not exist."),
+            _ => null,
+        };
+
+        var first = await engine.ScanAndRunAsync();
+
+        Assert.Equal(1, first.Held);
+        Assert.DoesNotContain(engine.Api.Batches, b => b.Contains(tree.Repo.Id) || b.Contains(tree.Feature.Id) || b.Contains(tree.Doc.Id));
+        Assert.Null(db.Record(ManagerSyncEntityType.Repos, tree.Repo.Id).HeldReason);
+        Assert.NotEqual(ManagerSyncSessionStatus.Completed, first.CompletedAs);
+
+        // The operator fixes the project; its children were never refused, so they follow it up.
+        projectFixed = true;
+        db.Write(context => context.Projects.Single().Name = "Shop fixed");
+        await engine.ScanAndRunAsync();
+
+        Assert.All(db.Records(), r => Assert.Null(r.HeldReason));
+        Assert.All(db.Records(), r => Assert.Equal(r.Revision, r.AcknowledgedRevision));
+    }
+
+    [Fact]
+    public async Task Persistent5xxIsIsolatedWhileOtherRecordsKeepChanging()
+    {
+        using var db = new ManagerSyncDb();
+        var items = Enumerable.Range(1, 40).Select(i => new WorkItem { Number = i, Name = $"Item {i}", DateCreated = ManagerSyncDb.Start }).ToList();
+        db.Write(context => context.WorkItems.AddRange(items));
+        var bad = items[17];
+        var engine = new ManagerSyncTestEngine(db);
+        engine.Api.OnPutBatch = call => call.Contains(bad.Id)
+            ? FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.ServerFailure, 500, "Manager could not be reached or failed (HTTP 500).")
+            : null;
+
+        // Agents keep writing, so every cycle's work item batch has different content.
+        for (var cycle = 0; cycle < ManagerBatchFailureTracker.Threshold - 1; cycle++)
+        {
+            db.AddWorkItem(100 + cycle);
+            var failing = await engine.ScanAndPushAsync();
+            Assert.Equal(ManagerSyncErrorKind.ServerFailure, failing.Error!.Kind);
+        }
+
+        db.AddWorkItem(200);
+        var third = await engine.ScanAndPushAsync();
+
+        Assert.Null(third.Error);
+        Assert.Equal(ManagerSyncHoldReasons.ServerError, db.Record(ManagerSyncEntityType.WorkItems, bad.Id).HeldReason);
+        Assert.Single(db.Records(), r => r.HeldReason is not null);
+    }
 }

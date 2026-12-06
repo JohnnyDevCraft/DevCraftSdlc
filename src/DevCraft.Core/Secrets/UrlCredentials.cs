@@ -24,6 +24,10 @@ public static partial class UrlCredentials
     [GeneratedRegex(@"^([A-Za-z][A-Za-z0-9+.\-]*://)[^/?#\s@]*@")]
     private static partial Regex LeadingUserInfo();
 
-    [GeneratedRegex(@"\b([A-Za-z][A-Za-z0-9+.\-]*://)[^/?#\s@'""]+@")]
+    /// <summary>
+    /// Starts at the literal <c>://</c> and checks the scheme with a lookbehind, so scanning long text (synced documents and
+    /// logs) jumps between <c>://</c> occurrences instead of trying a scheme at every letter.
+    /// </summary>
+    [GeneratedRegex(@"(?<=\b[A-Za-z][A-Za-z0-9+.\-]*)(://)[^/?#\s@'""]+@")]
     private static partial Regex UserInfoInText();
 }

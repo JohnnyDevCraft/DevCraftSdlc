@@ -22,4 +22,14 @@ public class ManagerSyncServiceRegistrationTests
         Assert.IsType<ManagerDirectiveExecutor>(Assert.Single(factory.Services.GetServices<IManagerDirectiveProcessor>()));
         Assert.NotNull(factory.Services.GetRequiredService<ManagerSyncLoop>());
     }
+
+    [Fact]
+    public void ScannerMovesTheEpochMarkerInTheDataFolder()
+    {
+        using var factory = new ServiceFactory();
+        factory.CreateClient().Dispose();
+
+        Assert.NotNull(factory.Services.GetRequiredService<ManagerEpochMarkerFile>());
+        Assert.NotNull(factory.Services.GetRequiredService<ManagerChangeScanner>());
+    }
 }

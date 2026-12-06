@@ -75,7 +75,7 @@ public sealed class ManagerOutbox(IDbContextFactory<DevCraftDbContext> factory, 
             else if (items.TryGetValue(reference, out var item) && item.DtoHash == row.DtoHash)
             {
                 var data = JsonNode.Parse(ManagerSyncCanonicalJson.Serialize(item.Dto))!.AsObject();
-                outgoing.Add(new ManagerOutgoingRecord(reference, row.Revision, false, null, data, NameOf(data)));
+                outgoing.Add(new ManagerOutgoingRecord(reference, row.Revision, false, null, data, NameOf(data), item.Parents));
             }
         }
 

@@ -34,9 +34,20 @@ internal sealed class ManagerSyncDb : IDbContextFactory<DevCraftDbContext>, IDis
 
     public DevCraftDbContext CreateDbContext() => new(_options);
 
-    public ManagerChangeScanner Scanner() => new(this, ManagerSyncGraph.Mapper(), Clock);
+    /// <summary>A scanner that moves the epoch marker in <see cref="DataFolder"/>, as the service's does.</summary>
+    public ManagerChangeScanner Scanner() => new(this, ManagerSyncGraph.Mapper(), Clock, new ManagerEpochMarkerFile(DataFolder));
 
     public ManagerSyncRecordStore Store() => new(this, Clock);
+
+    /// <summary>The outbox the pusher reads pending records from.</summary>
+    public ManagerOutbox Outbox() => new(this, ManagerSyncGraph.Mapper());
+
+    /// <summary>Acknowledges one record at <paramref name="revision"/>, as a Processed batch would; true when accepted.</summary>
+    public async Task<bool> AcknowledgeAsync(ManagerSyncEntityType type, Guid id, long revision) =>
+        await Store().MarkAcknowledgedAsync([(new ManagerSyncRef(type, id), revision)]) == 1;
+
+    /// <summary>Held records, read straight from the table.</summary>
+    public List<ManagerSyncRecord> Held() => [.. Records().Where(r => r.HeldReason is not null)];
 
     public void Write(Action<DevCraftDbContext> change)
     {

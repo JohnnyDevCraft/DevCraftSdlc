@@ -23,8 +23,8 @@ public class ManagerSyncValidatorTests
             Assert.Equal(ManagerSyncValidator.RemoteUrlRequired, db.Record(type, id).HeldReason);
         }
 
-        var pending = await db.Store().PendingAsync();
-        var pendingIds = pending.Select(r => r.SourceId).ToHashSet();
+        var pending = await db.Outbox().PendingAsync();
+        var pendingIds = pending.Select(r => r.Ref.SourceId).ToHashSet();
         Assert.DoesNotContain(local.Project.Id, pendingIds);
         Assert.All(local.Dependents, d => Assert.DoesNotContain(d.Id, pendingIds));
         Assert.Contains(remote.Project.Id, pendingIds);
@@ -33,14 +33,13 @@ public class ManagerSyncValidatorTests
 
         await using var context = db.CreateDbContext();
         var reader = new ManagerSyncReader(ManagerSyncGraph.Mapper());
-        foreach (var record in pending.Where(r => r.EntityType == ManagerSyncEntityType.Projects))
+        foreach (var record in pending.Where(r => r.Ref.EntityType == ManagerSyncEntityType.Projects))
         {
-            var item = await reader.ReadOneAsync(context, record.EntityType, record.SourceId);
+            var item = await reader.ReadOneAsync(context, record.Ref.EntityType, record.Ref.SourceId);
             Assert.False(string.IsNullOrWhiteSpace(((ProjectDto)item!.Dto).RemoteRepoUrl));
         }
 
-        var held = await db.Store().HeldAsync();
-        Assert.Equal(6, held.Count);
+        Assert.Equal(6, db.Held().Count);
     }
 
     [Fact]
@@ -55,12 +54,12 @@ public class ManagerSyncValidatorTests
         var result = await scanner.ScanAsync();
 
         Assert.Equal(6, result.Released);
-        Assert.Empty(await db.Store().HeldAsync());
-        var pending = await db.Store().PendingAsync();
-        Assert.Equal(local.Project.Id, pending[0].SourceId);
-        var ranks = pending.Select(r => ManagerSyncEntityTypes.Rank(r.EntityType)).ToList();
+        Assert.Empty(db.Held());
+        var pending = await db.Outbox().PendingAsync();
+        Assert.Equal(local.Project.Id, pending[0].Ref.SourceId);
+        var ranks = pending.Select(r => ManagerSyncEntityTypes.Rank(r.Ref.EntityType)).ToList();
         Assert.Equal(ranks.Order(), ranks);
-        Assert.All(local.Dependents, d => Assert.Contains(pending, r => r.SourceId == d.Id));
+        Assert.All(local.Dependents, d => Assert.Contains(pending, r => r.Ref.SourceId == d.Id));
     }
 
     [Fact]

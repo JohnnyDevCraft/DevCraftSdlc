@@ -4,7 +4,8 @@ namespace DevCraft.Core.ManagerSync.Dtos;
 
 /// <summary>
 /// What Manager receives for a Feature document of any type, <c>WorkItemDossier</c> included (R18). The contents travel
-/// byte for byte; <see cref="ContentHash"/> is the lowercase hex SHA-256 of their UTF-8 bytes, which Manager checks.
+/// byte for byte after secrets are masked; <see cref="ContentHash"/> is the lowercase hex SHA-256 of the UTF-8 bytes sent,
+/// which Manager checks.
 /// </summary>
 public sealed record FeatureDocDto(
     [property: JsonPropertyName("feature_source_id")] string FeatureSourceId,

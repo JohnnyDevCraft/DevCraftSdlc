@@ -183,7 +183,7 @@ public class ManagerSyncServiceTests
         var sent = api.Batches.Where(b => b.Processed).SelectMany(b => b.Batch.Records.Select(r => (b.Batch.EntityType, r.SourceId))).GroupBy(r => r).ToList();
         Assert.Equal(14, sent.Count);
         Assert.All(sent, g => Assert.Single(g));
-        Assert.Empty(await after.Engine.Store.PendingAsync());
+        Assert.Empty(await after.Engine.Outbox.PendingAsync());
 
         // Nothing is sent twice on the next cycle.
         var batches = api.Batches.Count;

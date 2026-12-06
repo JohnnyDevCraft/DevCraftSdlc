@@ -5,51 +5,15 @@ using Microsoft.EntityFrameworkCore;
 namespace DevCraft.Core.ManagerSync;
 
 /// <summary>
-/// Queries and updates on <c>ManagerSyncRecords</c> for the sync engine and status: what is waiting to be sent, what
-/// Manager acknowledged (R23), and what is held back with a reason (R22, R25a).
+/// Updates on <c>ManagerSyncRecords</c> for the sync engine: what Manager acknowledged (R23) and what is held back with a
+/// reason (R22, R25a). What is waiting to be sent is read by <see cref="ManagerOutbox"/>.
 /// </summary>
 public sealed class ManagerSyncRecordStore(IDbContextFactory<DevCraftDbContext> factory, IClock clock)
 {
-    /// <summary>Records whose revision Manager has not acknowledged and that are not held, in dependency order, then revision.</summary>
-    public async Task<IReadOnlyList<ManagerSyncRecord>> PendingAsync(CancellationToken cancellationToken = default)
-    {
-        await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var rows = await db.ManagerSyncRecords.AsNoTracking()
-            .Where(r => r.HeldReason == null && (r.AcknowledgedRevision == null || r.Revision > r.AcknowledgedRevision))
-            .ToListAsync(cancellationToken);
-        return InDependencyOrder(rows);
-    }
-
-    /// <summary>Held records with their reasons, for UI and CLI status.</summary>
-    public async Task<IReadOnlyList<ManagerSyncRecord>> HeldAsync(CancellationToken cancellationToken = default)
-    {
-        await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var rows = await db.ManagerSyncRecords.AsNoTracking().Where(r => r.HeldReason != null).ToListAsync(cancellationToken);
-        return InDependencyOrder(rows);
-    }
-
     /// <summary>
-    /// Records that Manager processed <paramref name="revision"/> (its batch came back <c>Processed</c>). A revision newer
-    /// than the record's, or older than one already acknowledged, is refused and returns false.
-    /// </summary>
-    public async Task<bool> MarkAcknowledgedAsync(ManagerSyncEntityType type, Guid id, long revision, CancellationToken cancellationToken = default)
-    {
-        await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var row = await db.ManagerSyncRecords.SingleOrDefaultAsync(r => r.EntityType == type && r.SourceId == id, cancellationToken);
-        if (row is null || revision > row.Revision || revision < (row.AcknowledgedRevision ?? long.MinValue))
-        {
-            return false;
-        }
-
-        row.AcknowledgedRevision = revision;
-        row.UpdatedAt = clock.UtcNow;
-        await db.SaveChangesAsync(cancellationToken);
-        return true;
-    }
-
-    /// <summary>
-    /// <see cref="MarkAcknowledgedAsync(ManagerSyncEntityType, Guid, long, CancellationToken)"/> for every record of one
-    /// processed batch, in one save. Returns how many were acknowledged.
+    /// Records that Manager processed every record of one batch (it came back <c>Processed</c>) at the revision sent, in one
+    /// save. A revision newer than the record's, or older than one already acknowledged, is refused. Returns how many were
+    /// acknowledged.
     /// </summary>
     public async Task<int> MarkAcknowledgedAsync(IReadOnlyList<(ManagerSyncRef Ref, long Revision)> sent, CancellationToken cancellationToken = default)
     {
@@ -92,7 +56,4 @@ public sealed class ManagerSyncRecordStore(IDbContextFactory<DevCraftDbContext> 
         await db.SaveChangesAsync(cancellationToken);
         return true;
     }
-
-    private static List<ManagerSyncRecord> InDependencyOrder(IEnumerable<ManagerSyncRecord> rows) =>
-        [.. rows.OrderBy(r => ManagerSyncEntityTypes.Rank(r.EntityType)).ThenBy(r => r.Revision)];
 }
