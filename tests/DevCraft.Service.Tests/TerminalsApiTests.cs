@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 
@@ -29,7 +30,38 @@ public class TerminalsApiTests : IClassFixture<ServiceFactory>
             Assert.False(string.IsNullOrEmpty(t!["id"]!.GetValue<string>()));
             Assert.False(string.IsNullOrEmpty(t["name"]!.GetValue<string>()));
             _ = t["available"]!.GetValue<bool>();
+            Assert.Contains(t["close"]!.GetValue<string>(), new[] { "OnExit", "ByHandle", "Limited" });
         });
         Assert.DoesNotContain(terminals, t => t!["id"]!.GetValue<string>() == "warp");
+    }
+
+    [Fact]
+    public async Task PutSettings_NewUndetectedTerminal_Returns400_AndSavesNothing()
+    {
+        var client = _factory.Authorized();
+        var settings = (await client.GetFromJsonAsync<JsonObject>("/api/settings"))!;
+        settings["terminal"]!["default"] = "no-such-terminal";
+        settings["automation"]!["loopIntervalSeconds"] = 77;
+
+        var response = await client.PutAsJsonAsync("/api/settings", settings);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var error = (await response.Content.ReadFromJsonAsync<JsonObject>())!["error"]!.GetValue<string>();
+        Assert.Contains("'no-such-terminal'", error);
+        var saved = (await client.GetFromJsonAsync<JsonObject>("/api/settings"))!;
+        Assert.NotEqual(77, saved["automation"]!["loopIntervalSeconds"]!.GetValue<int>());
+        Assert.True(saved["terminal"]!["default"] is null || saved["terminal"]!["default"]!.GetValue<string>() == "");
+    }
+
+    [Fact]
+    public async Task PutSettings_EmptyTerminal_IsAccepted()
+    {
+        var client = _factory.Authorized();
+        var settings = (await client.GetFromJsonAsync<JsonObject>("/api/settings"))!;
+        settings["terminal"]!["default"] = "";
+
+        var response = await client.PutAsJsonAsync("/api/settings", settings);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 }

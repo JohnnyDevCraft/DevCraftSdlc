@@ -113,8 +113,13 @@ public static class FeatureEndpoints
                 ? Task.FromResult(ApiResults.Bad("Content is required."))
                 : actions.Workflow(id, w => w.Comment(id, LogAuthor.Operator, body.Comment!)));
 
-        features.MapPost("/{id:guid}/run", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
+        features.MapPost("/{id:guid}/run", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator, AutomationOptions options) =>
         {
+            if (options.Stopping)
+            {
+                return ApiResults.From(WorkflowResult.Fail(RunMessages.Stopping));
+            }
+
             await using var db = await factory.CreateDbContextAsync();
             var feature = await db.Features.FirstOrDefaultAsync(f => f.Id == id);
             if (feature is null)

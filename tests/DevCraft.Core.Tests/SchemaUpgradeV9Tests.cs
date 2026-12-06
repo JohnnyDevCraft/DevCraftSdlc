@@ -40,8 +40,7 @@ public class SchemaUpgradeV9Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(9, DatabaseInitializer.CurrentSchemaVersion);
-            Assert.Equal(9, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             var entry = context.SALogEntries.Single();
             Assert.Equal(entryId, entry.Id);
             Assert.Equal("Met the platform team", entry.Contents);
@@ -60,7 +59,7 @@ public class SchemaUpgradeV9Tests
             };
             context.AgentSystems.Add(new AgentSystem { Name = "Claude Code", Executable = "claude", Arguments = "-p", ModelArg = "--model", Active = true });
             context.SaveChanges();
-            var engine = new AutomationEngine(context, options, new FakeClock(), new FakeAgentLauncher(), new FakeGitInspector(),
+            var engine = new AutomationEngine(context, options, new FakeClock(), new FakeAgentLauncher(), new FakeAgentLauncher(), new FakeGitInspector(),
                 new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(options));
 
             var weeklyRun = engine.StartSummary(SummaryType.Weekly, SituationSettings.Weeks, null);

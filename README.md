@@ -15,7 +15,7 @@ The installer creates `~/.DevCraft`, copies the DevCraft binary and profile seed
 By default, the installer chooses the highest published DevCraft SemVer release, including prereleases such as beta builds. To install a specific release, set `DEVCRAFT_VERSION`, for example:
 
 ```sh
-DEVCRAFT_VERSION="2.0.0-beta.12" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
+DEVCRAFT_VERSION="2.0.0-beta.13" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
 ```
 
 After installation, refresh your shell:
@@ -41,7 +41,7 @@ The command works in both Windows PowerShell 5.1 and PowerShell 7. Set `DEVCRAFT
 To install a specific release, set `DEVCRAFT_VERSION` before running the installer:
 
 ```powershell
-$env:DEVCRAFT_VERSION="2.0.0-beta.12"; $env:DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc"; iwr https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.ps1 -UseB | iex
+$env:DEVCRAFT_VERSION="2.0.0-beta.13"; $env:DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc"; iwr https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.ps1 -UseB | iex
 ```
 
 Open a new PowerShell window after installation, then run:
@@ -126,6 +126,11 @@ in `<data folder>/api-token`.
 
 The install scripts above install the CLI and the service together, register the service and start it (set
 `DEVCRAFT_NO_SERVICE=1` to skip that). An upgrade stops the service, replaces both binaries and starts it again.
+
+Every tracked agent run opens in a terminal window that DevCraft supervises: it starts the agent with its
+instructions, stops it when the run ends, and closes the window. Stopping the service stops the agents it owns first.
+See [Agent terminals](docs/terminals.md) for the supported terminals, the Default terminal setting, how runs end and
+the smoke runbook.
 
 ### Work Items, Projects and Repo Groups
 

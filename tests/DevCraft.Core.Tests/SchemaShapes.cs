@@ -37,6 +37,8 @@ internal static class SchemaShapes
         (8, "Repos", "CleanupFeatureId"),
         (9, "SALogEntries", "LegacySummarized"),
         (9, "LogSummaries", "LegacySummarized"),
+        .. from column in SchemaV10.AgentRunColumns
+           select (10, SchemaV10.Table, (string?)column.Name),
     ];
 
     /// <summary>Removes everything added after <paramref name="version"/> and records that version.</summary>
@@ -55,6 +57,38 @@ internal static class SchemaShapes
         context.Database.ExecuteSqlRaw(
             "INSERT INTO \"SchemaInfo\" (\"Id\", \"Version\", \"CreatedAt\") VALUES (1, {0}, '2026-12-01 00:00:00')",
             recordedVersion ?? version);
+    }
+
+    /// <summary>Each column of <paramref name="table"/> with its declared type and nullability, sorted by name.</summary>
+    public static string ColumnTypes(DevCraftDbContext context, string table)
+    {
+        var connection = context.Database.GetDbConnection();
+        var opened = connection.State != System.Data.ConnectionState.Open;
+        if (opened)
+        {
+            connection.Open();
+        }
+
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT name, type, \"notnull\" FROM pragma_table_info('{table}') ORDER BY name";
+            using var reader = command.ExecuteReader();
+            var columns = new List<string>();
+            while (reader.Read())
+            {
+                columns.Add($"{reader.GetString(0)}:{reader.GetString(1)}:{reader.GetInt64(2)}");
+            }
+
+            return string.Join(",", columns);
+        }
+        finally
+        {
+            if (opened)
+            {
+                connection.Close();
+            }
+        }
     }
 
     /// <summary>Every table and its columns, sorted, for comparing two databases.</summary>

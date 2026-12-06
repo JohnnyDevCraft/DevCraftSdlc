@@ -3,6 +3,7 @@ using DevCraft.Core.Domain;
 namespace DevCraft.Core.Automation;
 
 /// <summary>Everything needed to start one agent process.</summary>
+/// <param name="Title">The window title, for the operator only (never used for ownership).</param>
 public sealed record AgentLaunch(
     Guid RunId,
     AgentSystem System,
@@ -11,17 +12,19 @@ public sealed record AgentLaunch(
     string WorkingDirectory,
     string PromptFile,
     string LogFile,
-    bool Interactive = false);
+    string? Title = null);
 
-/// <summary>Starts agent processes in the operator's shell (RT-7) and watches them.</summary>
+/// <summary>
+/// Starts tracked agent runs, each in its own interactive terminal window (Spec R1). There is no headless launch: a
+/// launch that cannot open a terminal throws, and the run fails with that message.
+/// </summary>
 public interface IAgentLauncher
 {
-    /// <summary>Starts the agent and returns its process ID.</summary>
-    int Start(AgentLaunch launch);
-
-    bool IsAlive(int processId);
-
-    void Stop(int processId);
+    /// <summary>
+    /// Opens the run's terminal and waits for its supervisor script to record itself. The agent does not start until
+    /// <see cref="ISessionControl.Release"/>; on any failure the script is aborted and this throws.
+    /// </summary>
+    SessionIdentity Start(AgentLaunch launch);
 }
 
 public interface IGitInspector

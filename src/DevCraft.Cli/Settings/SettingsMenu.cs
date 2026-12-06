@@ -112,7 +112,7 @@ public sealed class SettingsMenu(SettingsDependencies dependencies) : ICliSectio
         List<TerminalInfo> available = [.. found.Terminals.Where(t => t.Available)];
         session.Console.WriteStatus(available.Count == 0
             ? $"No terminals found on {found.Platform}."
-            : $"Installed terminals on {found.Platform}: {string.Join(", ", available.Select(t => $"{t.Name} ({t.Id})"))}.");
+            : $"Installed terminals on {found.Platform}: {string.Join(", ", available.Select(TerminalLabel.For))}.");
         session.Console.WriteStatus($"Platform default: {found.Default ?? "(none)"}. Selected: {(string.IsNullOrWhiteSpace(found.Selected) ? "platform default" : found.Selected)}.");
     }
 }

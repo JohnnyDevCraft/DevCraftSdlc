@@ -86,7 +86,7 @@ public static class AssistEndpoints
             {
                 Directory.CreateDirectory(workingDirectory);
                 launcher.Launch(new AgentLaunch(launchId, system, model, level, workingDirectory, promptFile,
-                    Path.Combine(environment.DataFolder, "runs", $"assist-{launchId:N}.log"), Interactive: true));
+                    Path.Combine(environment.DataFolder, "runs", $"assist-{launchId:N}.log")));
             }
             catch (Exception exception)
             {

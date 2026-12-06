@@ -62,6 +62,7 @@ public class LaunchdServiceManagerTests
         Assert.Contains("<string>com.devcraft.service</string>", plist);
         Assert.Contains("<string>/home/u/.DevCraft/devcraft-service</string>", plist);
         Assert.Contains("<key>RunAtLoad</key>", plist);
+        Assert.Contains("<key>ExitTimeOut</key>\n  <integer>60</integer>", plist.Replace("\r\n", "\n")); // TASK-065 [unverified on macOS]
         Assert.Contains($"launchctl bootstrap gui/501 {manager.PlistPath}", runner.Calls);
     }
 
@@ -138,6 +139,9 @@ public class SystemdServiceManagerTests
         var unit = File.ReadAllText(manager.UnitPath);
         Assert.Contains("ExecStart=\"/opt/devcraft-service\"", unit);
         Assert.Contains("WantedBy=default.target", unit);
+        // systemd signals only the service on stop and waits for it to stop its agent sessions (TASK-065).
+        Assert.Contains("KillMode=mixed", unit);
+        Assert.Contains("TimeoutStopSec=60", unit);
         Assert.Equal(["systemctl --user daemon-reload", "systemctl --user enable --now devcraft.service"], runner.Calls);
     }
 
@@ -184,5 +188,55 @@ public class WindowsServiceManagerTests
 
         Assert.True(result.Ok);
         Assert.Equal([4242], runner.Killed);
+    }
+
+    private sealed class FakeGracefulStop(FakeCommandRunner runner, bool accepted, bool exits) : IGracefulStop
+    {
+        public int Requests { get; private set; }
+
+        public bool Request()
+        {
+            Requests++;
+            if (accepted && exits)
+            {
+                runner.Alive.Clear();
+            }
+
+            return accepted;
+        }
+    }
+
+    [Fact]
+    public void Stop_AsksTheServiceFirst_AndDoesNotKillWhenItExits()
+    {
+        using var directory = new TestDirectory();
+        var runner = new FakeCommandRunner();
+        var graceful = new FakeGracefulStop(runner, accepted: true, exits: true);
+        var manager = new WindowsServiceManager(runner, new ServicePaths("svc.exe", directory.Path, directory.Path), graceful, _ => { });
+        manager.Start();
+
+        Assert.True(manager.Stop().Ok);
+
+        Assert.Equal(1, graceful.Requests);
+        Assert.Empty(runner.Killed);
+        Assert.False(File.Exists(Path.Combine(directory.Path, "service.pid")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Stop_KillsOnlyAfterTheWait_WhenTheServiceDoesNotExit(bool accepted)
+    {
+        using var directory = new TestDirectory();
+        var runner = new FakeCommandRunner();
+        var graceful = new FakeGracefulStop(runner, accepted, exits: false);
+        var waited = TimeSpan.Zero;
+        var manager = new WindowsServiceManager(runner, new ServicePaths("svc.exe", directory.Path, directory.Path), graceful, by => waited += by);
+        manager.Start();
+
+        Assert.True(manager.Stop().Ok);
+
+        Assert.Equal([4242], runner.Killed);
+        Assert.Equal(accepted ? WindowsServiceManager.GracefulWait : TimeSpan.Zero, waited);
     }
 }

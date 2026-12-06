@@ -50,6 +50,9 @@ public class AutomationSettings
     public int MaxConcurrentAgents { get; set; } = 2;
     public int AgentTimeoutMinutes { get; set; } = 60;
     public int LoopIntervalSeconds { get; set; } = 60;
+
+    /// <summary>How long a stopping agent session gets to end by itself before DevCraft forces it (Spec R4.2).</summary>
+    public int StopGraceSeconds { get; set; } = 10;
 }
 
 /// <summary>System, model and thinking level used by Work Init and the tracker import (AG-7).</summary>

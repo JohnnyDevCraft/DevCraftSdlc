@@ -54,7 +54,7 @@ public static class V2Commands
     public static int Service(IReadOnlyList<string> args, TextWriter output)
     {
         var config = AppConfigStore.Load(DataFolders.AppConfigPath());
-        var manager = ServiceManagerFactory.Create(ServicePaths.Default(DataFolders.Resolve(config)));
+        var manager = ServiceManagerFactory.Create(ServicePaths.Default(DataFolders.Resolve(config), config.Api.Port));
         return Service(args, manager, output);
     }
 

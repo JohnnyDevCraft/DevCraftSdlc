@@ -10,18 +10,26 @@ public sealed record TerminalProbe(Func<string, bool> OnPath, Func<string, bool>
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
 }
 
-public sealed record TerminalLaunch(string File, string[] Arguments, string? Warning = null);
+/// <summary>
+/// The program and arguments that open a console window, with the catalog id of the terminal it uses and, when the
+/// operator's preferred terminal was missing or failed, that preferred id (Spec R3.5).
+/// </summary>
+public sealed record TerminalLaunch(string File, string[] Arguments, string? Warning = null, string? Id = null, string? FellBackFrom = null);
 
-/// <summary>One terminal DevCraft can open a script in (R12, research Topic 12).</summary>
+/// <summary>
+/// One terminal DevCraft can open a script in (R12, research Topic 12), and how DevCraft can close its windows
+/// (<paramref name="Close"/>, Spec R3.4, R5.4).
+/// </summary>
 public sealed record TerminalEntry(
     string Id,
     string Name,
     TerminalPlatform Platform,
     Func<TerminalProbe, bool> Detect,
-    Func<string, string, TerminalLaunch> Launcher)
+    Func<string, string, TerminalLaunch> Launcher,
+    TerminalClose Close)
 {
     /// <summary>The program and arguments that open <paramref name="script"/>; Windows entries run it in <paramref name="windowsShell"/>.</summary>
-    public TerminalLaunch Launch(string script, string windowsShell) => Launcher(script, windowsShell);
+    public TerminalLaunch Launch(string script, string windowsShell) => Launcher(script, windowsShell) with { Id = Id };
 }
 
 /// <summary>The terminals DevCraft knows per platform, and which are installed. Warp has no stable command interface and is left out.</summary>
@@ -31,18 +39,21 @@ public static class TerminalCatalog
 
     private static readonly TerminalEntry[] Mac =
     [
-        new("terminal", "Terminal", TerminalPlatform.MacOS, _ => true, (s, _) => new(Open, ["-a", "Terminal", s])),
-        MacApp("iterm2", "iTerm2", "iTerm", (s, _) => new(Open, ["-a", "iTerm", s])),
-        MacApp("ghostty", "Ghostty", "Ghostty", (s, _) => new(Open, ["-na", "Ghostty", "--args", "-e", "/bin/sh", s])),
-        MacApp("kitty", "kitty", "kitty", (s, _) => new(Open, ["-na", "kitty", "--args", "/bin/sh", s])),
-        MacApp("alacritty", "Alacritty", "Alacritty", (s, _) => new(Open, ["-na", "Alacritty", "--args", "-e", "/bin/sh", s])),
-        MacApp("wezterm", "WezTerm", "WezTerm", (s, _) => new(Open, ["-na", "WezTerm", "--args", "start", "--", "/bin/sh", s])),
+        // Terminal and iTerm2 keep a window after its script exits; DevCraft closes it by tty with AppleScript. Limited
+        // until the operator's macOS smoke run confirms the close (TASK-046); the close is attempted either way.
+        new("terminal", "Terminal", TerminalPlatform.MacOS, _ => true, (s, _) => new(Open, ["-a", "Terminal", s]), TerminalClose.Limited),
+        MacApp("iterm2", "iTerm2", "iTerm", (s, _) => new(Open, ["-a", "iTerm", s]), TerminalClose.Limited),
+        MacApp("ghostty", "Ghostty", "Ghostty", (s, _) => new(Open, ["-na", "Ghostty", "--args", "-e", "/bin/sh", s]), TerminalClose.OnExit),
+        MacApp("kitty", "kitty", "kitty", (s, _) => new(Open, ["-na", "kitty", "--args", "/bin/sh", s]), TerminalClose.OnExit),
+        MacApp("alacritty", "Alacritty", "Alacritty", (s, _) => new(Open, ["-na", "Alacritty", "--args", "-e", "/bin/sh", s]), TerminalClose.OnExit),
+        MacApp("wezterm", "WezTerm", "WezTerm", (s, _) => new(Open, ["-na", "WezTerm", "--args", "start", "--", "/bin/sh", s]), TerminalClose.OnExit),
     ];
 
     private static readonly TerminalEntry[] Linux =
     [
         LinuxApp("x-terminal-emulator", "System default (x-terminal-emulator)", ["-e"]),
         LinuxApp("gnome-terminal", "GNOME Terminal", ["--"]),
+        LinuxApp("ptyxis", "Ptyxis", ["--"]),
         LinuxApp("konsole", "Konsole", ["-e"]),
         LinuxApp("xfce4-terminal", "Xfce Terminal", ["-x"]),
         LinuxApp("tilix", "Tilix", ["-e"]),
@@ -57,10 +68,11 @@ public static class TerminalCatalog
     [
         new("windows-terminal", "Windows Terminal", TerminalPlatform.Windows,
             p => p.OnPath("wt.exe") || (p.LocalAppData is not null && p.FileExists(p.LocalAppData.TrimEnd('\\', '/') + @"\Microsoft\WindowsApps\wt.exe")),
-            (s, shell) => new("wt.exe", ["new-tab", "--title", "DevCraft", shell, .. PowerShellArgs(s)])),
-        new("pwsh", "PowerShell 7", TerminalPlatform.Windows, p => p.OnPath("pwsh.exe"), (s, _) => new("pwsh.exe", PowerShellArgs(s))),
-        new("powershell", "Windows PowerShell", TerminalPlatform.Windows, p => p.OnPath("powershell.exe"), (s, _) => new("powershell.exe", PowerShellArgs(s))),
-        new("cmd", "Command Prompt", TerminalPlatform.Windows, p => p.OnPath("cmd.exe"), (s, shell) => new("cmd.exe", ["/k", shell, .. PowerShellArgs(s)])),
+            (s, shell) => new("wt.exe", ["new-tab", "--title", "DevCraft", shell, .. PowerShellArgs(s)]), TerminalClose.OnExit),
+        new("pwsh", "PowerShell 7", TerminalPlatform.Windows, p => p.OnPath("pwsh.exe"), (s, _) => new("pwsh.exe", PowerShellArgs(s)), TerminalClose.OnExit),
+        new("powershell", "Windows PowerShell", TerminalPlatform.Windows, p => p.OnPath("powershell.exe"), (s, _) => new("powershell.exe", PowerShellArgs(s)), TerminalClose.OnExit),
+        // /c, not /k: the window closes when the script exits (Spec R3.6).
+        new("cmd", "Command Prompt", TerminalPlatform.Windows, p => p.OnPath("cmd.exe"), (s, shell) => new("cmd.exe", ["/c", shell, .. PowerShellArgs(s)]), TerminalClose.OnExit),
     ];
 
     public static IReadOnlyList<TerminalEntry> For(TerminalPlatform platform) => platform switch
@@ -78,13 +90,17 @@ public static class TerminalCatalog
 
     internal static string[] PowerShellArgs(string script) => ["-NoLogo", "-ExecutionPolicy", "Bypass", "-File", script];
 
-    private static TerminalEntry MacApp(string id, string name, string bundle, Func<string, string, TerminalLaunch> launch) =>
+    private static TerminalEntry MacApp(string id, string name, string bundle, Func<string, string, TerminalLaunch> launch, TerminalClose close) =>
         new(id, name, TerminalPlatform.MacOS,
             p => p.FileExists($"/Applications/{bundle}.app") || p.FileExists(Path.Combine(p.Home, "Applications", $"{bundle}.app").Replace('\\', '/')),
-            launch);
+            launch, close);
 
+    /// <summary>Linux terminals close their window when the script exits.</summary>
     private static TerminalEntry LinuxApp(string id, string name, string[] prefix) =>
-        new(id, name, TerminalPlatform.Linux, p => p.OnPath(id), (s, _) => new(id, [.. prefix, "/bin/sh", s]));
+        new(id, name, TerminalPlatform.Linux, p => p.OnPath(id), (s, _) => new(id, [.. prefix, "/bin/sh", s]), TerminalClose.OnExit);
+
+    /// <summary>The close capability of a terminal id on a platform; an unknown id is <see cref="TerminalClose.Limited"/>.</summary>
+    public static TerminalClose CloseOf(TerminalPlatform platform, string? id) => Find(platform, id)?.Close ?? TerminalClose.Limited;
 
     private static bool Safe(Func<bool> detect)
     {

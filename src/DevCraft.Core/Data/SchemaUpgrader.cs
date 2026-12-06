@@ -92,6 +92,8 @@ public static class SchemaUpgrader
             UpgradeData.ReleaseIdleCopies(context);
             UpgradeData.MovePlanProjects(context);
         },
+        // Version 10 (2.0.0-beta.13): runs that opened a terminal in beta.12 were the attended ones (Spec R1.6).
+        9 => context => context.AgentRuns.ExecuteUpdate(s => s.SetProperty(r => r.Attended, r => r.Interactive)),
         _ => _ => { },
     };
 
@@ -144,6 +146,8 @@ public static class SchemaUpgrader
             ("SALogEntries", "LegacySummarized", AddBoolColumn(provider, "SALogEntries", "LegacySummarized")),
             ("LogSummaries", "LegacySummarized", AddBoolColumn(provider, "LogSummaries", "LegacySummarized")),
         ],
+        // Version 10 (2.0.0-beta.13): attended flag, session identity and stop state of agent runs (Spec R1.6, R4.6, R5.1).
+        9 => SchemaV10.AgentRunColumns.Select(c => (SchemaV10.Table, c.Name, c.Add(provider, SchemaV10.Table, c.Name))),
         _ => [],
     };
 
@@ -232,7 +236,7 @@ public static class SchemaUpgrader
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NOT NULL DEFAULT '{defaultValue}'";
     }
 
-    private static string AddBoolColumn(string provider, string table, string column)
+    internal static string AddBoolColumn(string provider, string table, string column)
     {
         if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
         {
@@ -247,7 +251,7 @@ public static class SchemaUpgrader
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NOT NULL DEFAULT 0";
     }
 
-    private static string AddDateColumn(string provider, string table, string column)
+    internal static string AddDateColumn(string provider, string table, string column)
     {
         if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
         {
@@ -277,7 +281,7 @@ public static class SchemaUpgrader
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";
     }
 
-    private static string AddColumn(string provider, string table, string column)
+    internal static string AddColumn(string provider, string table, string column)
     {
         if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
         {
@@ -287,6 +291,37 @@ public static class SchemaUpgrader
         if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
         {
             return $"ALTER TABLE `{table}` ADD COLUMN `{column}` longtext NULL";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";
+    }
+
+    internal static string AddIntColumn(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] int NULL";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` int NULL";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NULL";
+    }
+
+    /// <summary>A nullable string column of at most 32 characters, as EF maps an enum stored as text.</summary>
+    internal static string AddShortTextColumn(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] nvarchar(32) NULL";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` varchar(32) NULL";
         }
 
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";

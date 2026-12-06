@@ -185,5 +185,5 @@ public interface IAssistLauncher
 /// <summary>Opens the session in the operator's chosen terminal through the shared launcher.</summary>
 public sealed class ShellAssistLauncher(ShellAgentLauncher launcher) : IAssistLauncher
 {
-    public void Launch(AgentLaunch launch) => launcher.Start(launch with { Interactive = true });
+    public void Launch(AgentLaunch launch) => launcher.StartAssist(launch);
 }
