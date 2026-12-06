@@ -32,8 +32,8 @@ public class ManagerHeartbeatTests
         {
             Assert.Equal(45, heartbeat.SyncIntervalSeconds);
             Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, heartbeat.SourceSchemaVersion);
-            Assert.Equal("2.0.0-beta.13", heartbeat.DevCraftVersion);
-            Assert.Equal("2.0.0-beta.13", heartbeat.ServiceVersion);
+            Assert.Equal("2.0.0-beta.14", heartbeat.DevCraftVersion);
+            Assert.Equal("2.0.0-beta.14", heartbeat.ServiceVersion);
             Assert.Equal("1", heartbeat.ProtocolVersion);
             Assert.Equal(1, heartbeat.ActiveWorkCount);
             Assert.Equal(1, heartbeat.ActiveAgentCount);

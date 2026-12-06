@@ -29,7 +29,7 @@ internal sealed class ManagerSyncCycleHarness
             Directives,
             Capabilities,
             new ManagerSyncActivityCounter(db),
-            new ManagerSyncClientInfo("2.0.0-beta.13", "2.0.0-beta.13"),
+            new ManagerSyncClientInfo("2.0.0-beta.14", "2.0.0-beta.14"),
             new ManagerErrorRedactor(ManagerSyncGraph.HomeFolder, ManagerSyncGraph.DataFolder),
             Notifier,
             Log,

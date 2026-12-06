@@ -1,4 +1,4 @@
-# DevCraft Manager setup (2.0.0-beta.13)
+# DevCraft Manager setup (2.0.0-beta.14)
 
 DevCraft can keep a copy of your work in **DevCraft Manager**, a website you can check from anywhere. Manager can
 also send work back: for example, a comment for a Feature, or a request to mark a Work Item ready. The DevCraft
@@ -8,7 +8,7 @@ The integration is **off until you connect**. Nothing leaves your machine before
 
 ## Prerequisites
 
-- DevCraft 2.0.0-beta.13 or later, with the DevCraft service running (`devcraft` reports the same version for the
+- DevCraft 2.0.0-beta.14 or later, with the DevCraft service running (`devcraft` reports the same version for the
   CLI, the service and the desktop app).
 - A DevCraft Manager account. The default server is `https://manage.xelseor.com`; you can also use your own Manager.
 - A desktop browser on the same machine as the service. Sign-in finishes on `http://127.0.0.1:53682/callback`, so
@@ -190,7 +190,7 @@ The first real connection to `https://manage.xelseor.com` needs two things on th
 | **Disconnected by Manager** or **Disabled by Manager** | The installation was disconnected or disabled on the Manager website. Re-enable it there, then press **Connect**. |
 | "A full sync is needed; this Manager does not support it yet (WI-129)" | Manager lost track of this installation's data (for example after a server restore). Affected types pause until the Manager publishes `safe-full-sync`. |
 | A record stays under **Held records** | Read the reason. Remote URL missing: add it to the Project. A Manager validation message: fix the field it names. "Manager server error on this record (WI-129)": a Manager defect; the rest of the sync continues. |
-| The status page says "This service does not support Manager" | The desktop app is newer than the service. Upgrade the service to beta.13. |
+| The status page says "This service does not support Manager" | The desktop app is newer than the service. Upgrade the service to beta.14. |
 
 ## Testing against a local Manager
 
@@ -226,7 +226,7 @@ nothing is carried to the new one. You must press **Connect** for the new Manage
 1. Stop the DevCraft service.
 2. Restore the backup: copy `devcraft.db.pre-v11-<timestamp>` over `devcraft.db` (SQLite), or restore your SQL Server
    or MySQL backup.
-3. Reinstall the previous DevCraft version with `DEVCRAFT_VERSION=2.0.0-beta.12` (see the README).
+3. Reinstall the previous DevCraft version with `DEVCRAFT_VERSION=2.0.0-beta.13` (see the README).
 
 If you later upgrade again and reconnect, DevCraft notices the restored database and starts a new sync **epoch**, so
 Manager never confuses old and new revisions.

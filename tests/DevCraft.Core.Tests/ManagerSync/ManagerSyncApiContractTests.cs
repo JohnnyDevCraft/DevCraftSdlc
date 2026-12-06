@@ -47,12 +47,12 @@ public sealed class ManagerSyncApiContractTests
         ["register"] = new(
             async api => (await api.RegisterAsync(Context, new ManagerSyncRegistration(
                 InstallationKey, "Mac", "mac.local", SyncIntervalSeconds: 60, Description: "Work laptop", OperatingSystem: "macOS 27",
-                DevCraftVersion: "2.0.0-beta.13", ServiceVersion: "2.0.0-beta.13", SourceSchemaVersion: 10, ProtocolVersion: "1"))).Succeeded,
+                DevCraftVersion: "2.0.0-beta.14", ServiceVersion: "2.0.0-beta.14", SourceSchemaVersion: 11, ProtocolVersion: "1"))).Succeeded,
             HttpStatusCode.Created, $$"""{"data":{{InstallationResource}}}""", "POST", "/api/v1/installations/register", Bearer: true, InstallationHeader: false, "application/json",
             JsonBody: """
                 {"installation_key":"8f14e45f-ceea-467f-a0e6-5b9a1d2c3b4a","name":"Mac","hostname":"mac.local","description":"Work laptop",
-                 "operating_system":"macOS 27","devcraft_version":"2.0.0-beta.13","service_version":"2.0.0-beta.13",
-                 "source_schema_version":10,"protocol_version":"1","sync_interval_seconds":60}
+                 "operating_system":"macOS 27","devcraft_version":"2.0.0-beta.14","service_version":"2.0.0-beta.14",
+                 "source_schema_version":11,"protocol_version":"1","sync_interval_seconds":60}
                 """),
         ["register-minimal-still-sends-interval"] = new(
             async api => (await api.RegisterAsync(Context, new ManagerSyncRegistration(InstallationKey, "Mac", "mac.local", SyncIntervalSeconds: 900))).Succeeded,
@@ -63,12 +63,12 @@ public sealed class ManagerSyncApiContractTests
             HttpStatusCode.OK, $$"""{"data":{{InstallationResource}}}""", "GET", "/api/v1/installations/current", Bearer: true, InstallationHeader: true, ContentType: null),
         ["heartbeat"] = new(
             async api => (await api.HeartbeatAsync(Context, new ManagerSyncHeartbeat(SyncIntervalSeconds: 60, ActiveWorkCount: 2, ActiveAgentCount: 1,
-                DevCraftVersion: "2.0.0-beta.13", ServiceVersion: "2.0.0-beta.13", SourceSchemaVersion: 10, ProtocolVersion: "1"))).Succeeded,
+                DevCraftVersion: "2.0.0-beta.14", ServiceVersion: "2.0.0-beta.14", SourceSchemaVersion: 11, ProtocolVersion: "1"))).Succeeded,
             HttpStatusCode.OK, """{"status":"Online","pending_directives":2,"server_time":"2026-12-05T10:00:00+00:00"}""",
             "POST", "/api/v1/installations/heartbeat", Bearer: true, InstallationHeader: true, "application/json",
             JsonBody: """
-                {"active_work_count":2,"active_agent_count":1,"devcraft_version":"2.0.0-beta.13","service_version":"2.0.0-beta.13",
-                 "source_schema_version":10,"protocol_version":"1","sync_interval_seconds":60}
+                {"active_work_count":2,"active_agent_count":1,"devcraft_version":"2.0.0-beta.14","service_version":"2.0.0-beta.14",
+                 "source_schema_version":11,"protocol_version":"1","sync_interval_seconds":60}
                 """),
         ["disconnect"] = new(
             async api => (await api.DisconnectAsync(Context)).Succeeded,
