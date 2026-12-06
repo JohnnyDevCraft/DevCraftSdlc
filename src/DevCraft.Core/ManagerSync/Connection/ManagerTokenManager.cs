@@ -47,8 +47,9 @@ public sealed class ManagerTokenManager(
         try
         {
             ForgetCore();
+            // Never the caller's token (S3): only the 60 s token timeout ends a sent token call, so its answer is never dropped.
             var result = await api.ExchangeCodeAsync(
-                new ManagerSyncCodeExchange(grant.TokenUrl, grant.ClientId, code, verifier, ManagerOAuthDefaults.RedirectUri), cancellationToken);
+                new ManagerSyncCodeExchange(grant.TokenUrl, grant.ClientId, code, verifier, ManagerOAuthDefaults.RedirectUri), CancellationToken.None);
             if (!result.Succeeded)
             {
                 return ManagerSyncResult<ManagerSyncCallContext>.Failure(result.Error!);
@@ -172,7 +173,9 @@ public sealed class ManagerTokenManager(
             var grant = _grant;
             hadGrant = true;
             var refreshToken = ReadRefreshToken(grant);
-            var result = await api.RefreshTokenAsync(new ManagerSyncTokenRefresh(grant.TokenUrl, grant.ClientId, refreshToken), cancellationToken);
+            // Never the caller's token (S3, R12): Passport revokes the old refresh token as soon as it reads the request, so
+            // dropping the answer on shutdown would lose the rotated one. The 60 s token timeout bounds the wait.
+            var result = await api.RefreshTokenAsync(new ManagerSyncTokenRefresh(grant.TokenUrl, grant.ClientId, refreshToken), CancellationToken.None);
             if (!result.Succeeded)
             {
                 throw result.Error!.Kind is ManagerSyncErrorKind.InvalidGrant or ManagerSyncErrorKind.OAuthRejected
@@ -192,7 +195,7 @@ public sealed class ManagerTokenManager(
             ForgetCore();
             if (hadGrant)
             {
-                await grants.MarkReconnectRequiredAsync(exception.Message, cancellationToken);
+                await grants.MarkReconnectRequiredAsync(exception.Message, CancellationToken.None);
             }
 
             throw;

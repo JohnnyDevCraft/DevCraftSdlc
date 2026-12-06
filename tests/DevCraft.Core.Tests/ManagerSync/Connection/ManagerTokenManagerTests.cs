@@ -168,6 +168,48 @@ public class ManagerTokenManagerTests
     }
 
     [Fact]
+    public async Task RotatedRefreshTokenIsSavedWhenTheCallerCancelsMidRefresh()
+    {
+        // S3 (R12): Passport revokes the old refresh token as soon as it reads the request, so the answer must not be dropped.
+        _secrets.Set(Name, "refresh-0");
+        var sent = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        _api.RefreshWithCancellation = async (_, cancellationToken) =>
+        {
+            sent.SetResult();
+            await release.Task.WaitAsync(cancellationToken);
+            return FakeManagerSyncApi.Tokens("access-1", "refresh-1");
+        };
+        var tokens = Create();
+        using var stopping = new CancellationTokenSource();
+
+        var refresh = tokens.GetAccessTokenAsync(stopping.Token);
+        await sent.Task;
+        await stopping.CancelAsync();
+        release.SetResult();
+        try
+        {
+            await refresh;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        Assert.Equal("refresh-1", _secrets.Get(Name));
+    }
+
+    [Fact]
+    public async Task CodeExchangeIsNotCancelledByTheCaller()
+    {
+        _api.Exchange = _ => FakeManagerSyncApi.Tokens("access-1", "refresh-1");
+        using var caller = new CancellationTokenSource();
+
+        await Create().ExchangeCodeAsync(Grant, "c", "v", caller.Token);
+
+        Assert.False(_api.ExchangeCancellations.Single().CanBeCanceled);
+    }
+
+    [Fact]
     public async Task NotConnectedAsksForReconnectionWithoutCallingManager()
     {
         var grants = new FakeGrantStore(null);
