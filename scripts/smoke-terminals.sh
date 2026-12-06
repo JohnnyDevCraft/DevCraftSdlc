@@ -321,7 +321,8 @@ case_5() {
   wait_for 90 "two Discovery runs" 'test -n "$(open_run_of_feature $first)" -a -n "$(open_run_of_feature $second)"'
   a=$(open_run_of_feature "$first"); b=$(open_run_of_feature "$second")
   sleep 3
-  "$terminal" -- sh -c 'exec sleep 607' >/dev/null 2>&1 &
+  # An operator's own window lives in its own scope, not in this script's cgroup; stopped again at the end of the case.
+  systemd-run --user --scope --quiet --collect --unit=devcraft-smoke-unrelated "$terminal" -- sh -c 'exec sleep 607' >/dev/null 2>&1 &
   sleep 3
   unrelated=$(pgrep -n -x -f 'sleep 607')
   echo "    unrelated terminal window: sleep PID ${unrelated:-not found}"
@@ -334,6 +335,7 @@ case_5() {
   expect "first outcome" "$(field "$a" outcome)" "Released"
   expect "second end reason" "$(field "$b" endReason)" "ServiceStop"
   [ -n "$unrelated" ] && kill "$unrelated" 2>/dev/null
+  systemctl --user stop devcraft-smoke-unrelated.scope 2>/dev/null || true
   stub_mode report
 }
 

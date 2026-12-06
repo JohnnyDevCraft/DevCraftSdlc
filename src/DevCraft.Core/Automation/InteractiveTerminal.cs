@@ -372,7 +372,28 @@ public sealed class ProcessTerminalOpener(
 
     private static void Start(TerminalPlatform platform, TerminalLaunch launch, string workingDirectory)
     {
-        var (file, arguments) = (launch.File, launch.Arguments);
+        if (platform == TerminalPlatform.Linux)
+        {
+            var scoped = TerminalScope.Wrap(launch, Environment.GetEnvironmentVariable, TerminalCommand.OnPath);
+            if (scoped.File != launch.File)
+            {
+                try
+                {
+                    Start(platform, scoped.File, scoped.Arguments, workingDirectory);
+                    return;
+                }
+                catch (InvalidOperationException)
+                {
+                    // No user bus for systemd-run, for example: open the window the old way rather than not at all.
+                }
+            }
+        }
+
+        Start(platform, launch.File, launch.Arguments, workingDirectory);
+    }
+
+    private static void Start(TerminalPlatform platform, string file, string[] arguments, string workingDirectory)
+    {
         var info = new ProcessStartInfo(file)
         {
             WorkingDirectory = workingDirectory,
