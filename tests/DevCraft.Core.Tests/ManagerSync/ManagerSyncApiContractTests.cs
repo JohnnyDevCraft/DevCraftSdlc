@@ -362,4 +362,25 @@ public sealed class ManagerSyncApiContractTests
         Assert.True(result.Succeeded, result.Error?.ToString());
         Assert.Null(result.Value!.RemoteDirectivesEnabled);
     }
+
+    /// <summary>
+    /// Integration defect D1, second site: a new sync session is answered with 201 before Manager reloads the model, so
+    /// the four record counts (database default 0) arrive as null. The client must still open the session.
+    /// </summary>
+    [Fact]
+    public async Task CreateSessionAcceptsNullRecordCounts()
+    {
+        var fresh = SessionResource
+            .Replace("\"records_received\":0", "\"records_received\":null")
+            .Replace("\"records_created\":0", "\"records_created\":null")
+            .Replace("\"records_updated\":0", "\"records_updated\":null")
+            .Replace("\"records_deleted\":0", "\"records_deleted\":null");
+        Assert.DoesNotContain("\"records_received\":0", fresh);
+        var api = new ManagerSyncApi(() => new HttpClient(ManagerSyncFakeHandler.Json(HttpStatusCode.Created, $$"""{"data":{{fresh}}}""")));
+
+        var result = await api.CreateSessionAsync(Context, new ManagerSyncSessionRequest(ClientRequestId, ManagerSyncType.Incremental, Epoch));
+
+        Assert.True(result.Succeeded, result.Error?.ToString());
+        Assert.Equal(ManagerSyncSessionStatus.Started, result.Value!.Status);
+    }
 }
