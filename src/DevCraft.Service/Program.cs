@@ -63,6 +63,12 @@ builder.Services.AddSingleton<DevCraft.Core.Watchers.ITrelloApiFactory>(sp =>
 builder.Services.AddSingleton(sp => new DevCraft.Core.Watchers.TrelloConnection(
     sp.GetRequiredService<DevCraft.Core.Secrets.ISecretStore>(), sp.GetRequiredService<DevCraft.Core.Watchers.ITrelloApiFactory>(), DevCraft.Core.SystemClock.Instance));
 builder.Services.AddSingleton<TrelloWatcherMonitor>();
+builder.Services.AddSingleton<DevCraft.Core.IClock>(DevCraft.Core.SystemClock.Instance);
+builder.Services.AddSingleton(_ => new DevCraft.Core.ManagerSync.ManagerErrorRedactor(
+    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), environment.DataFolder));
+builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerOriginChange>();
+builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerSyncSettingsStore>();
+builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerSyncStatusReader>();
 builder.Services.AddHostedService<LoopService>();
 builder.Services.AddHostedService<TrelloWatcherService>();
 builder.Services.AddHostedService<FirstRunService>();
@@ -152,6 +158,7 @@ WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
 TrelloEndpoints.Map(app);
 AssistEndpoints.Map(app);
+ManagerEndpoints.Map(app);
 
 // The API reference agents read (R2.7): once every endpoint is mapped, and again on each settings save.
 AssistEndpoints.WriteApiReference(endpointSources, environment, app.Services.GetRequiredService<IServiceActivityLog>());
