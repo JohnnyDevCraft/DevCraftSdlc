@@ -95,11 +95,11 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         switch (error.Kind)
         {
             case ManagerSyncErrorKind.Validation:
-                return await IsolateAsync(run, batch, record => ManagerSyncHoldReasons.Rejected(record, error.Message), isolatingServerErrors, cancellationToken);
+                return await IsolateAsync(run, batch, error, record => ManagerSyncHoldReasons.Rejected(record, error.Message), isolatingServerErrors, cancellationToken);
             case ManagerSyncErrorKind.PayloadTooLarge:
-                return await IsolateAsync(run, batch, ManagerSyncHoldReasons.TooLarge, isolatingServerErrors, cancellationToken);
+                return await IsolateAsync(run, batch, error, ManagerSyncHoldReasons.TooLarge, isolatingServerErrors, cancellationToken);
             case ManagerSyncErrorKind.ServerFailure when isolatingServerErrors:
-                return await IsolateAsync(run, batch, _ => ManagerSyncHoldReasons.ServerError, true, cancellationToken);
+                return await IsolateAsync(run, batch, error, _ => ManagerSyncHoldReasons.ServerError, true, cancellationToken);
             case ManagerSyncErrorKind.ServerFailure when plan.HeartbeatHealthy:
                 run.FailedHashes.Add(batch.PayloadHash);
                 if (tracker.RecordFailure(batch.PayloadHash) < ManagerBatchFailureTracker.Threshold)
@@ -108,7 +108,7 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
                 }
 
                 tracker.Clear(batch.PayloadHash);
-                return await IsolateAsync(run, batch, _ => ManagerSyncHoldReasons.ServerError, true, cancellationToken);
+                return await IsolateAsync(run, batch, error, _ => ManagerSyncHoldReasons.ServerError, true, cancellationToken);
             case ManagerSyncErrorKind.EpochConflict:
                 run.Conflicts.Add(batch.EntityType);
                 return error;
@@ -117,14 +117,23 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         }
     }
 
-    /// <summary>Holds a lone refused record, or bisects the batch and sends each half under new numbers.</summary>
+    /// <summary>
+    /// Holds a lone refused record, or bisects the batch and sends each half under new numbers. An empty batch (Full and
+    /// Reconciliation send one for a type with no records, R25) has nothing to hold or split, so its error stops the session.
+    /// </summary>
     private async Task<ManagerSyncError?> IsolateAsync(
         Run run,
         ManagerBuiltBatch batch,
+        ManagerSyncError error,
         Func<ManagerOutgoingRecord, string> reason,
         bool isolatingServerErrors,
         CancellationToken cancellationToken)
     {
+        if (batch.Records.Count == 0)
+        {
+            return error;
+        }
+
         if (batch.Records.Count == 1)
         {
             var record = batch.Records[0];

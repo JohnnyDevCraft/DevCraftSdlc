@@ -254,4 +254,34 @@ public class ManagerSessionRunnerTests
 
         Assert.Null(db.Record(ManagerSyncEntityType.Projects, project.Id).HeldReason);
     }
+
+    [Fact]
+    public async Task RefusedEmptyFullBatchStopsTheSession()
+    {
+        using var db = new ManagerSyncDb();
+        var engine = new ManagerSyncTestEngine(db);
+        engine.Api.OnPutBatch = call => call.Batch.Records.Count == 0
+            ? FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.Validation, 422, "The records field is required.")
+            : null;
+
+        var outcome = await engine.Runner.RunAsync(new ManagerSessionPlan(ManagerSyncTestEngine.Context, ManagerSyncTestEngine.Epoch, ManagerSyncType.Full, [], true));
+
+        Assert.Equal(ManagerSyncErrorKind.Validation, outcome.Error!.Kind);
+        Assert.Single(engine.Api.Batches);
+        Assert.Equal(ManagerSyncSessionStatus.Failed, outcome.CompletedAs);
+    }
+
+    [Fact]
+    public async Task EmptyFullBatchWithRepeated5xxStopsTheSession()
+    {
+        using var db = new ManagerSyncDb();
+        var engine = new ManagerSyncTestEngine(db);
+        engine.Api.OnPutBatch = _ => FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.ServerFailure, 500, "down");
+
+        for (var cycle = 0; cycle < ManagerBatchFailureTracker.Threshold; cycle++)
+        {
+            var push = await engine.ScanAndPushAsync(capabilities: [ManagerSyncCapabilities.SafeFullSync], reconcile: true);
+            Assert.Equal(ManagerSyncErrorKind.ServerFailure, push.Error!.Kind);
+        }
+    }
 }
