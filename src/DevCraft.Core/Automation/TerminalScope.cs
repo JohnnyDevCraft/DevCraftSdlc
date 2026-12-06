@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace DevCraft.Core.Automation;
 
 /// <summary>
@@ -19,4 +21,56 @@ public static class TerminalScope
 
         return ("systemd-run", ["--user", "--scope", "--quiet", "--collect", "--", launch.File, .. launch.Arguments]);
     }
+
+    /// <summary>
+    /// Opens the terminal through <see cref="Wrap"/>. The plain start is used only when systemd-run cannot create a user
+    /// scope at all (the probe, run once), never after a scoped start failed: <c>systemd-run --scope</c> passes the
+    /// terminal's own exit code through, so a failure there may come after the window opened, and a second start would
+    /// run the same script twice (code review #2).
+    /// </summary>
+    public static void Open(TerminalLaunch launch, Func<string, string?> environment, Func<string, bool> onPath, Func<bool> scopeWorks,
+        Action<string, string[]> start)
+    {
+        var (file, arguments) = Wrap(launch, environment, onPath);
+        if (file != launch.File && scopeWorks())
+        {
+            start(file, arguments);
+            return;
+        }
+
+        start(launch.File, launch.Arguments);
+    }
+
+    private static readonly Lazy<bool> Probe = new(() =>
+    {
+        try
+        {
+            var info = new ProcessStartInfo("systemd-run") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var argument in new[] { "--user", "--scope", "--quiet", "--collect", "--", "true" })
+            {
+                info.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(info);
+            if (process is null)
+            {
+                return false;
+            }
+
+            if (!process.WaitForExit(5000))
+            {
+                process.Kill();
+                return false;
+            }
+
+            return process.ExitCode == 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    });
+
+    /// <summary>Whether systemd-run can create a user scope here (no user bus, for example, means it cannot). Checked once.</summary>
+    public static bool ScopeWorks() => Probe.Value;
 }

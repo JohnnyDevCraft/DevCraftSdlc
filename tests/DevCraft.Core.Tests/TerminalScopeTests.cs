@@ -34,4 +34,40 @@ public class TerminalScopeTests
         Assert.Equal("ptyxis", file);
         Assert.Equal(Ptyxis.Arguments, arguments);
     }
+
+    [Fact]
+    public void ScopedStartFails_AfterTheWindowOpened_DoesNotOpenASecondWindow()
+    {
+        var started = new List<string>();
+
+        var error = Assert.Throws<InvalidOperationException>(() => TerminalScope.Open(Ptyxis, Env("4f1c"), _ => true, () => true,
+            (file, _) =>
+            {
+                started.Add(file);
+                throw new InvalidOperationException("ptyxis exited 1 within 10 s.");
+            }));
+
+        Assert.Equal(["systemd-run"], started);
+        Assert.Contains("exited 1", error.Message);
+    }
+
+    [Fact]
+    public void SystemdRunCannotCreateAScope_OpensTheTerminalAsIs_Once()
+    {
+        var started = new List<string>();
+
+        TerminalScope.Open(Ptyxis, Env("4f1c"), _ => true, () => false, (file, _) => started.Add(file));
+
+        Assert.Equal(["ptyxis"], started);
+    }
+
+    [Fact]
+    public void NotUnderSystemd_NeverProbes()
+    {
+        var started = new List<string>();
+
+        TerminalScope.Open(Ptyxis, Env(null), _ => true, () => throw new InvalidOperationException("probed"), (file, _) => started.Add(file));
+
+        Assert.Equal(["ptyxis"], started);
+    }
 }

@@ -65,6 +65,34 @@ public class TerminalScriptsTests
     }
 
     [Fact]
+    public void UnixTracked_AfterExit_WaitsForDevCraftBeforeSayingTheStepIsUnfinished()
+    {
+        var markers = Markers();
+
+        var script = TerminalScripts.UnixTracked(Zsh, "claude", "/work/repo", markers, RunId, "t");
+
+        var settle = script.IndexOf($"while [ \"$i\" -lt {TerminalScripts.ExitSettleSeconds} ] && [ ! -f '{markers.Stop}' ]", StringComparison.Ordinal);
+        Assert.True(settle > script.IndexOf(markers.Exit, StringComparison.Ordinal));
+        Assert.True(settle < script.IndexOf("has not reported", StringComparison.Ordinal));
+        Assert.DoesNotContain("without finishing", script);
+    }
+
+    [Fact]
+    public void WindowsTracked_Stop_TriesAGracefulTaskkillBeforeForcing()
+    {
+        var windows = new OperatorShell("pwsh", windows: true);
+        var markers = new SessionMarkers(@"C:\data\runs\" + RunId.ToString("N"));
+
+        var script = TerminalScripts.WindowsTracked(windows, @"C:\data\runs\a.agent.ps1", @"C:\work\repo", markers, RunId, "t");
+
+        var graceful = script.IndexOf("taskkill.exe /T /PID $agent.Id", StringComparison.Ordinal);
+        var forced = script.IndexOf("taskkill.exe /T /F /PID $agent.Id", StringComparison.Ordinal);
+        Assert.True(graceful >= 0 && forced > graceful, script);
+        Assert.Contains($"$agent.WaitForExit({TerminalScripts.ExitSettleSeconds * 1000})", script);
+        Assert.DoesNotContain("without finishing", script);
+    }
+
+    [Fact]
     public void MarkerNames_AreSharedConstants()
     {
         var markers = Markers();

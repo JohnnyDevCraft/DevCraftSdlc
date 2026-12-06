@@ -164,9 +164,28 @@ public sealed class TickCoordinator(
         }
     }
 
+    private CancellationTokenSource? _wake;
+
+    /// <summary>One replaceable wake timer (code review #5): a newer wake cancels the one before it.</summary>
     private async Task WakeAfterAsync(TimeSpan wake)
     {
-        await Task.Delay(wake);
+        var current = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _wake, current);
+        previous?.Cancel();
+        try
+        {
+            await Task.Delay(wake, current.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            // Not disposed: another wake may still cancel it, and a CancellationTokenSource without a timer holds nothing.
+            Interlocked.CompareExchange(ref _wake, null, current);
+        }
+
         Trigger();
     }
 

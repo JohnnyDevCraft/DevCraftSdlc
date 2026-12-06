@@ -236,9 +236,23 @@ public sealed class ShellAgentLauncher(
         });
     }
 
+    /// <summary>How many exited runs are remembered to raise <see cref="Exited"/> once each.</summary>
+    internal const int MaxRemembered = 256;
+
     private void OnExitMarker(string path)
     {
-        if (SessionMarkers.RunIdOf(path) is Guid runId && _exited.TryAdd(runId, 0))
+        if (SessionMarkers.RunIdOf(path) is not Guid runId)
+        {
+            return;
+        }
+
+        // Bounded (code review #5): a run raised again after a clear only costs one more coalesced tick.
+        if (_exited.Count >= MaxRemembered)
+        {
+            _exited.Clear();
+        }
+
+        if (_exited.TryAdd(runId, 0))
         {
             Exited?.Invoke(runId);
         }

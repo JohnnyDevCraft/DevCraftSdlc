@@ -141,6 +141,13 @@ public static class TerminalScripts
     /// <summary>How long a window stays at its review prompt after an unexpected agent exit.</summary>
     public static readonly TimeSpan ReviewWait = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// After the agent exits, how long the script waits for DevCraft's <c>.stop</c> before saying the step is unfinished
+    /// (longer than the 3 s report settle, so an agent that reported and quit never sees the message, code review #3);
+    /// on Windows also the wait between the graceful and the forced <c>taskkill</c> (code review #4).
+    /// </summary>
+    public const int ExitSettleSeconds = 5;
+
     public static string Unix(OperatorShell shell, string command, string workingDirectory, string pidFile, string exitFile) =>
         $"""
         #!/bin/sh
@@ -199,9 +206,11 @@ public static class TerminalScripts
             {q(shell.Executable)} -l -i -c {q(command)}
             code=$?
             echo "$code" > {q(markers.Exit)}
+            i=0
+            while [ "$i" -lt {ExitSettleSeconds} ] && [ ! -f {q(markers.Stop)} ]; do sleep 1; i=$((i + 1)); done
             if [ -f {q(markers.Stop)} ]; then exit 0; fi
             echo
-            echo "DevCraft: the agent exited ($code) without finishing the step. Press Enter to close this window; it closes by itself in {reviewSeconds / 60} minutes."
+            echo "DevCraft: the agent exited ($code) and has not reported finishing the step. Press Enter to close this window; it closes by itself in {reviewSeconds / 60} minutes."
             ( i=0; while [ "$i" -lt {reviewSeconds} ] && [ ! -f {q(markers.Stop)} ]; do sleep 1; i=$((i + 1)); done; kill -TERM $$ 2>/dev/null ) &
             watcher=$!
             trap 'kill "$watcher" 2>/dev/null; exit 0' TERM HUP
@@ -238,16 +247,19 @@ public static class TerminalScripts
             $agent = Start-Process -FilePath {{q(shell.Executable)}} -ArgumentList @('-NoLogo', '-ExecutionPolicy', 'Bypass', '-File', {{q(agentScript)}}) -NoNewWindow -PassThru
             while (-not $agent.WaitForExit(500)) {
               if (Test-Path -LiteralPath {{q(markers.Stop)}}) {
-                & taskkill.exe /T /F /PID $agent.Id | Out-Null
+                & taskkill.exe /T /PID $agent.Id 2>&1 | Out-Null
+                if (-not $agent.WaitForExit({{ExitSettleSeconds * 1000}})) { & taskkill.exe /T /F /PID $agent.Id 2>&1 | Out-Null }
                 'stopped' | Set-Content -LiteralPath {{q(markers.Exit)}}
                 exit 0
               }
             }
             $code = $agent.ExitCode
             "$code" | Set-Content -LiteralPath {{q(markers.Exit)}}
+            $settle = 0
+            while ((-not (Test-Path -LiteralPath {{q(markers.Stop)}})) -and ($settle -lt {{ExitSettleSeconds}})) { Start-Sleep -Seconds 1; $settle++ }
             if (Test-Path -LiteralPath {{q(markers.Stop)}}) { exit 0 }
             Write-Host ''
-            Write-Host "DevCraft: the agent exited ($code) without finishing the step. Press Enter to close this window; it closes by itself in {{reviewSeconds / 60}} minutes."
+            Write-Host "DevCraft: the agent exited ($code) and has not reported finishing the step. Press Enter to close this window; it closes by itself in {{reviewSeconds / 60}} minutes."
             $deadline = (Get-Date).AddSeconds({{reviewSeconds}})
             while ((Get-Date) -lt $deadline) {
               if (Test-Path -LiteralPath {{q(markers.Stop)}}) { exit 0 }
@@ -374,19 +386,9 @@ public sealed class ProcessTerminalOpener(
     {
         if (platform == TerminalPlatform.Linux)
         {
-            var scoped = TerminalScope.Wrap(launch, Environment.GetEnvironmentVariable, TerminalCommand.OnPath);
-            if (scoped.File != launch.File)
-            {
-                try
-                {
-                    Start(platform, scoped.File, scoped.Arguments, workingDirectory);
-                    return;
-                }
-                catch (InvalidOperationException)
-                {
-                    // No user bus for systemd-run, for example: open the window the old way rather than not at all.
-                }
-            }
+            TerminalScope.Open(launch, Environment.GetEnvironmentVariable, TerminalCommand.OnPath, TerminalScope.ScopeWorks,
+                (file, arguments) => Start(platform, file, arguments, workingDirectory));
+            return;
         }
 
         Start(platform, launch.File, launch.Arguments, workingDirectory);
