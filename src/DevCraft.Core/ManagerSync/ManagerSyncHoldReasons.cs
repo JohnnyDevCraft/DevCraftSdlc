@@ -1,0 +1,30 @@
+namespace DevCraft.Core.ManagerSync;
+
+/// <summary>
+/// Reasons for records Manager refused (R22, A11). Each starts with "Manager", so
+/// <see cref="ManagerSyncValidator.IsValidatorReason"/> never takes one for its own: the scanner keeps these holds until
+/// the record changes instead of clearing them on the next scan.
+/// </summary>
+public static class ManagerSyncHoldReasons
+{
+    /// <summary>A record that made Manager fail on 3 consecutive cycles while it was otherwise up (A11).</summary>
+    public const string ServerError = "Manager server error on this record (WI-129)";
+
+    private const int MessageLimit = 500;
+
+    /// <summary>A 422 for this record alone, with Manager's message.</summary>
+    public static string Rejected(ManagerOutgoingRecord record, string message)
+    {
+        var text = message.Length > MessageLimit ? message[..MessageLimit] + "..." : message;
+        return $"Manager rejected this {Describe(record)}: {text}";
+    }
+
+    /// <summary>A 413 for this record alone.</summary>
+    public static string TooLarge(ManagerOutgoingRecord record) => $"Manager refused this {Describe(record)} as too large (HTTP 413)";
+
+    private static string Describe(ManagerOutgoingRecord record)
+    {
+        var label = ManagerSyncEntityTypes.Label(record.Ref.EntityType);
+        return string.IsNullOrWhiteSpace(record.Name) ? label : $"{label} \"{record.Name}\"";
+    }
+}
