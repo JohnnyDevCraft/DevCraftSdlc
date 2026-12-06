@@ -70,4 +70,45 @@ public class TerminalScopeTests
 
         Assert.Equal(["ptyxis"], started);
     }
+
+    // Code review (round 2) nit 3: a probe that failed because the user bus was not ready yet must not disable scopes
+    // until the next restart.
+    [Fact]
+    public void Probe_CachesASuccess()
+    {
+        var calls = 0;
+        var now = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+        var probe = new ScopeProbe(() => { calls++; return true; }, () => now);
+
+        Assert.True(probe.Works());
+        now = now.AddHours(5);
+        Assert.True(probe.Works());
+
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void Probe_RetriesAFailure_AfterTheRetryInterval_AndLogsTheFallbackOnce()
+    {
+        var results = new Queue<bool>([false, false, true]);
+        var calls = 0;
+        var logged = new List<string>();
+        var now = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+        var probe = new ScopeProbe(() => { calls++; return results.Dequeue(); }, () => now, logged.Add);
+
+        Assert.False(probe.Works());
+        now += ScopeProbe.RetryAfter - TimeSpan.FromSeconds(1);
+        Assert.False(probe.Works());
+        Assert.Equal(1, calls);
+
+        now += TimeSpan.FromSeconds(2);
+        Assert.False(probe.Works());
+        Assert.Equal(2, calls);
+
+        now += ScopeProbe.RetryAfter;
+        Assert.True(probe.Works());
+        Assert.Equal(3, calls);
+        Assert.Single(logged);
+        Assert.Contains("without a scope", logged[0]);
+    }
 }

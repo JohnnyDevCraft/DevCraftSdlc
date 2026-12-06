@@ -41,7 +41,9 @@ public static class TerminalScope
         start(launch.File, launch.Arguments);
     }
 
-    private static readonly Lazy<bool> Probe = new(() =>
+    private static readonly ScopeProbe Probe = new(ProbeOnce, () => DateTime.UtcNow, message => Console.Error.WriteLine(message));
+
+    private static bool ProbeOnce()
     {
         try
         {
@@ -69,8 +71,54 @@ public static class TerminalScope
         {
             return false;
         }
-    });
+    }
 
-    /// <summary>Whether systemd-run can create a user scope here (no user bus, for example, means it cannot). Checked once.</summary>
-    public static bool ScopeWorks() => Probe.Value;
+    /// <summary>Whether systemd-run can create a user scope here (no user bus, for example, means it cannot); see <see cref="ScopeProbe"/>.</summary>
+    public static bool ScopeWorks() => Probe.Works();
+}
+
+/// <summary>
+/// Remembers whether systemd-run can create a user scope (code review round 2, nit 3). A success is kept for the life of
+/// the service; a failure only for <see cref="RetryAfter"/>, because a service that started before the user bus was
+/// ready would otherwise open every window without a scope until it restarted. The first fallback is logged once.
+/// </summary>
+public sealed class ScopeProbe(Func<bool> probe, Func<DateTime> now, Action<string>? log = null)
+{
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(2);
+
+    private readonly object _gate = new();
+    private bool _works;
+    private DateTime? _failedAt;
+    private bool _logged;
+
+    public bool Works()
+    {
+        lock (_gate)
+        {
+            if (_works)
+            {
+                return true;
+            }
+
+            if (_failedAt is { } failed && now() - failed < RetryAfter)
+            {
+                return false;
+            }
+
+            _works = probe();
+            if (_works)
+            {
+                return true;
+            }
+
+            _failedAt = now();
+            if (!_logged)
+            {
+                _logged = true;
+                log?.Invoke($"systemd-run could not create a user scope; terminals open without a scope (they stop with the service) until a check {RetryAfter.TotalMinutes:0} minutes from now succeeds.");
+            }
+
+            return false;
+        }
+    }
 }
