@@ -266,7 +266,7 @@ public class RepoUpdateApiTests : IClassFixture<GatedGitServiceFactory>, IDispos
     public async Task RefusesMissing()
     {
         var copy = SeedCopy();
-        Directory.Delete(copy.Path, recursive: true);
+        GitSandbox.Delete(copy.Path);
 
         var response = await Update(copy.RepoId);
 
