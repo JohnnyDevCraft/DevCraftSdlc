@@ -54,6 +54,10 @@ window's tty. macOS asks once whether the DevCraft service may control Terminal 
 Security > Automation). Until you allow it, the windows stay open. *[unverified]*: the AppleScript close is marked
 `Limited` until a macOS smoke run confirms it works.
 
+DevCraft closes a window by tty only while it knows the run still holds that tty: it must have seen the run's script
+alive during this stop. macOS gives a freed tty to the next window you open, so after a restart a run whose script is
+already gone has its window left alone rather than risk closing one of your own windows. Close such a window yourself.
+
 ### Windows
 
 | Terminal | Id | Window close |
@@ -65,7 +69,9 @@ Security > Automation). Until you allow it, the windows stay open. *[unverified]
 
 On Windows the run's processes are grouped in a Job Object (`DevCraft-<runId>`). DevCraft stops the agent by ending that
 job. *[unverified]*: the Windows supervisor script, the Job Object stop and the window close have not yet been run on
-Windows.
+Windows. When a step finishes, the supervisor script first runs `taskkill /T` without `/F`, then `/F` after 5 seconds.
+An agent running in the shared console owns no window, so the first `taskkill` probably does nothing and every Windows
+stop is in practice the forced one after 5 seconds.
 
 ## Choosing a terminal
 
@@ -148,6 +154,9 @@ An existing install gets these settings the next time you run `devcraft service 
 - Terminal profiles set to keep windows open after exit leave the window open (Linux, see above).
 - macOS Terminal and iTerm2 need Automation consent before DevCraft can close their windows. *[unverified]*
 - The Windows supervisor, Job Object and window close are *[unverified]*.
+- On Windows the "graceful" `taskkill /T` before the forced one may be a no-op (see above). *[unverified]*
+- A service stop forces sessions and closes their windows in parallel, so many sessions still fit in the stop budget;
+  each macOS window close can still take several seconds. *[unverified]* on macOS.
 - On the first upgrade from an earlier beta, windows opened by the old version are not closed by DevCraft. Close them
   yourself once.
 
@@ -193,6 +202,10 @@ cases by hand against a second DevCraft instance so the installed service is nev
    Quit or Task Manager's End task on the DevCraft.Service process, then start it again.
 4. Check that no process with the run's `DEVCRAFT_RUN_ID` is left (`ps eww` on macOS, Process Explorer on Windows) and
    that the terminal application itself is still running.
+   - Windows: in case 1, note whether the agent ends within a second of the report (the graceful `taskkill /T` worked)
+     or only after about 5 seconds (it was a no-op and `/F` ended it).
+   - macOS: in case 6, close the agent window while the service is down, open a new Terminal window, then start the
+     service: the new window must stay open.
 5. Record the results, or a waiver, in the release notes' smoke table.
 
 The script reads the instance's API token from its data folder when it calls the API, and never prints it.
