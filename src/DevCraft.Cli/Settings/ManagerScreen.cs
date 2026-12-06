@@ -42,7 +42,7 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
         "Changing the Manager URL disconnects the current Manager and nothing is carried over. You will need to Connect again.";
 
     public const string OriginChangedNotice =
-        "The Manager URL changed and the connection was reset. Select Connect to sign in to the new Manager.";
+        "The Manager URL changed and the connection was reset. Connect again to sign in to the new Manager.";
 
     public const string SyncRequested = "Sync requested; it runs in the background.";
     public const string InvalidInterval = "The interval must be between 15 and 86400 seconds.";

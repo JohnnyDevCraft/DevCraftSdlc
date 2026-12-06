@@ -395,4 +395,12 @@ public sealed class ManagerScreenTests
         Assert.Contains(SettingsMenu.Manager, SettingsMenu.Entries);
         Assert.True(Array.IndexOf([.. SettingsMenu.Entries], SettingsMenu.Manager) == Array.IndexOf([.. SettingsMenu.Entries], SettingsMenu.Trello) + 1);
     }
+
+    [Fact]
+    public void OriginChangedNoticeMatchesTheUiPanelWording()
+    {
+        Assert.Equal(
+            "The Manager URL changed and the connection was reset. Connect again to sign in to the new Manager.",
+            ManagerScreen.OriginChangedNotice);
+    }
 }
