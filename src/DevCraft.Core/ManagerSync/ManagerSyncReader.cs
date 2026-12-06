@@ -84,7 +84,7 @@ public sealed class ManagerSyncReader(ManagerSyncMapper mapper)
         foreach (var row in rows)
         {
             var dto = map(row);
-            items.Add(new ManagerSyncItem(new ManagerSyncRef(type, idOf(row)), dto, ManagerSyncJson.Hash(dto), parentsOf(row)));
+            items.Add(new ManagerSyncItem(new ManagerSyncRef(type, idOf(row)), dto, ManagerSyncCanonicalJson.Hash(dto), parentsOf(row)));
         }
 
         return items;

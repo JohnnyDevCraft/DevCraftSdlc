@@ -51,7 +51,7 @@ public class ManagerDtoAllowlistTests
 
         foreach (var (type, dto) in actual)
         {
-            using var json = JsonDocument.Parse(ManagerSyncJson.Serialize(dto));
+            using var json = JsonDocument.Parse(ManagerSyncCanonicalJson.Serialize(dto));
             var names = json.RootElement.EnumerateObject().Select(p => p.Name).ToArray();
             Assert.True(
                 Expected[type].SequenceEqual(names),

@@ -124,11 +124,11 @@ public class ManagerDtoFieldRuleTests
     [Fact]
     public void HashIgnoresExcludedFieldsOnly()
     {
-        var first = ManagerSyncJson.Hash(_mapper.Map(_graph.WorkItem));
+        var first = ManagerSyncCanonicalJson.Hash(_mapper.Map(_graph.WorkItem));
         _graph.WorkItem.Dossier = "changed";
-        var second = ManagerSyncJson.Hash(_mapper.Map(_graph.WorkItem));
+        var second = ManagerSyncCanonicalJson.Hash(_mapper.Map(_graph.WorkItem));
         _graph.WorkItem.Name = "Renamed";
-        var third = ManagerSyncJson.Hash(_mapper.Map(_graph.WorkItem));
+        var third = ManagerSyncCanonicalJson.Hash(_mapper.Map(_graph.WorkItem));
 
         Assert.Equal(first, second);
         Assert.NotEqual(first, third);
@@ -137,12 +137,12 @@ public class ManagerDtoFieldRuleTests
 
     private string AllJson() => string.Join(
         "\n",
-        ManagerSyncJson.Serialize(_mapper.Map(_graph.Project)),
-        ManagerSyncJson.Serialize(_mapper.Map(_graph.RepoGroup)),
-        ManagerSyncJson.Serialize(_mapper.Map(_graph.Repo)),
-        ManagerSyncJson.Serialize(_mapper.Map(_graph.WorkItem)),
-        ManagerSyncJson.Serialize(_mapper.Map(_graph.Link)),
-        ManagerSyncJson.Serialize(_mapper.Map(_graph.Feature)),
-        ManagerSyncJson.Serialize(_mapper.Map(_graph.Doc)),
-        ManagerSyncJson.Serialize(_mapper.Map(_graph.Log)));
+        ManagerSyncCanonicalJson.Serialize(_mapper.Map(_graph.Project)),
+        ManagerSyncCanonicalJson.Serialize(_mapper.Map(_graph.RepoGroup)),
+        ManagerSyncCanonicalJson.Serialize(_mapper.Map(_graph.Repo)),
+        ManagerSyncCanonicalJson.Serialize(_mapper.Map(_graph.WorkItem)),
+        ManagerSyncCanonicalJson.Serialize(_mapper.Map(_graph.Link)),
+        ManagerSyncCanonicalJson.Serialize(_mapper.Map(_graph.Feature)),
+        ManagerSyncCanonicalJson.Serialize(_mapper.Map(_graph.Doc)),
+        ManagerSyncCanonicalJson.Serialize(_mapper.Map(_graph.Log)));
 }

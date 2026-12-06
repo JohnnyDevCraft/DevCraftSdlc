@@ -42,9 +42,9 @@ public class ManagerExcludedDataTests
                 ["source_id"] = ManagerSyncMapper.Id(record.SourceId),
                 ["source_revision"] = record.Revision,
                 ["deleted"] = record.Deleted,
-                ["data"] = item is null ? null : JsonSerializer.Deserialize<JsonElement>(ManagerSyncJson.Serialize(item.Dto)),
+                ["data"] = item is null ? null : JsonSerializer.Deserialize<JsonElement>(ManagerSyncCanonicalJson.Serialize(item.Dto)),
             };
-            body.AppendLine(JsonSerializer.Serialize(envelope, ManagerSyncJson.Options));
+            body.AppendLine(JsonSerializer.Serialize(envelope, ManagerSyncCanonicalJson.Options));
         }
 
         return body.ToString();

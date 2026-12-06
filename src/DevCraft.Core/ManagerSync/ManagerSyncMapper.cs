@@ -82,7 +82,7 @@ public sealed class ManagerSyncMapper(ManagerErrorRedactor redactor)
         doc.Type.ToString(),
         doc.FileName,
         doc.Contents,
-        ManagerSyncJson.ContentHash(doc.Contents));
+        ManagerSyncCanonicalJson.ContentHash(doc.Contents));
 
     public FeatureLogDto Map(FeatureLog log) => new(
         Id(log.FeatureId),

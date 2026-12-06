@@ -9,7 +9,7 @@ namespace DevCraft.Core.ManagerSync;
 /// The one JSON form of a Manager DTO, used both for the wire and for change detection: properties in declaration order,
 /// nulls written, no indentation. Serializing the same DTO always gives the same bytes, so its hash is canonical (D5).
 /// </summary>
-public static class ManagerSyncJson
+public static class ManagerSyncCanonicalJson
 {
     public static readonly JsonSerializerOptions Options = new()
     {
