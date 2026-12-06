@@ -2,6 +2,7 @@ using DevCraft.Core.Domain;
 using DevCraft.Core.Domain.ManagerSync;
 using DevCraft.Core.ManagerSync;
 using DevCraft.Core.ManagerSync.Api;
+using DevCraft.Core.ManagerSync.Connection;
 using DevCraft.Core.ManagerSync.Directives;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,9 +16,11 @@ public class DirectiveOptInTests(DirectiveServiceFactory factory) : IClassFixtur
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(false, false)]
-    public async Task OptInOff_NothingAcknowledged_WaitingCountInStatus(bool localOptIn, bool serverEnabled)
+    public async Task OptInOff_NothingAcknowledged_WaitingCountLeftToTheHeartbeat(bool localOptIn, bool serverEnabled)
     {
         var harness = new DirectiveHarness(factory, localOptIn);
+        // The waiting count has one owner, the cycle's heartbeat record (review N3); the executor must not overwrite it.
+        await harness.Services.GetRequiredService<ManagerSyncStateStore>().UpdateAsync(s => s.PendingDirectiveCount = 5);
         var featureId = harness.SeedFeature(FeatureStatus.Planning);
         harness.Api.Pending.Add(FakeDirectives.Feature(ManagerDirectiveTypes.AddFeatureComment, featureId, "remote note"));
         harness.Api.Pending.Add(FakeDirectives.Feature(ManagerDirectiveTypes.RunFeature, featureId));
@@ -30,7 +33,7 @@ public class DirectiveOptInTests(DirectiveServiceFactory factory) : IClassFixtur
         Assert.False(harness.FeatureOf(featureId).RunRequested);
         Assert.Null(harness.Journal(harness.Api.Pending[0].Id));
         var status = await harness.Services.GetRequiredService<ManagerSyncStatusReader>().ReadAsync();
-        Assert.Equal(2, status.PendingDirectiveCount);
+        Assert.Equal(5, status.PendingDirectiveCount);
     }
 
     [Theory]

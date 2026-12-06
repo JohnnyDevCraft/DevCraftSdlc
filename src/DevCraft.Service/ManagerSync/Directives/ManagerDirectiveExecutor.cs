@@ -13,7 +13,7 @@ namespace DevCraft.Service.ManagerSync.Directives;
 
 /// <summary>
 /// Runs Manager's directives exactly once each (TASK-121, TASK-123; R26 to R33a). Nothing is acknowledged or run unless
-/// both opt-ins are on (only the waiting count is recorded). Each directive goes through the journal: Received, then
+/// both opt-ins are on (the waiting count comes from the heartbeat). Each directive goes through the journal: Received, then
 /// acknowledged and continued only when Manager answers <c>Acknowledged</c>; Started with an InProgress event; the R28
 /// pre-checks; the shared operation with the Manager author, engine serialization and the journal's Applied write in the
 /// same transaction; then one final event, after which the entry is Reported. Entries of the current origin left
@@ -27,7 +27,6 @@ public sealed class ManagerDirectiveExecutor(
     ManagerDirectivePreCheck preCheck,
     ManagerDirectiveRules rules,
     ManagerSyncSettingsStore settingsStore,
-    ManagerSyncStateStore stateStore,
     IServiceActivityLog log,
     IClock clock) : IManagerDirectiveProcessor
 {
@@ -47,8 +46,8 @@ public sealed class ManagerDirectiveExecutor(
         var settings = await settingsStore.GetAsync(cancellationToken);
         if (!settings.DirectivesEnabled || !context.ServerDirectivesEnabled)
         {
-            // R26, R7: nothing is acknowledged or run; the operator sees how many wait.
-            await stateStore.UpdateAsync(s => s.PendingDirectiveCount = delivered.Count, cancellationToken);
+            // R26, R7: nothing is acknowledged or run. The waiting count the operator sees has one owner, the cycle's
+            // heartbeat record (ManagerSyncCycle), so it is not written here.
             return;
         }
 
