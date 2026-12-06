@@ -9,10 +9,14 @@ internal sealed class RecordingDirectiveProcessor(List<string> calls) : IManager
 
     public List<ManagerDirectiveCycleContext> Flushed { get; } = [];
 
+    /// <summary>Optional work done as if a directive ran in this step (for example a status change).</summary>
+    public Action? OnProcess { get; set; }
+
     public Task ProcessAsync(ManagerDirectiveCycleContext context, CancellationToken cancellationToken)
     {
         calls.Add("directives:process");
         Processed.Add(context);
+        OnProcess?.Invoke();
         return Task.CompletedTask;
     }
 

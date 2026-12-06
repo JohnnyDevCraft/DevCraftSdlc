@@ -152,7 +152,12 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
               @for (l of d.logs; track l.id) {
                 <li class="log-entry">
                   <header>
-                    <strong class="accent">{{ l.author }}</strong>
+                    <strong
+                      class="accent"
+                      [class.remote]="l.origin === 'Manager'"
+                      [attr.title]="l.origin === 'Manager' ? 'Queued on DevCraft Manager' : null"
+                      >{{ l.author }}</strong
+                    >
                     <span class="badge">{{ l.type }}</span>
                     <span class="badge">{{ l.status }}</span>
                     <span class="muted small">{{ l.logDate | date: 'medium' }}</span>

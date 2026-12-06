@@ -1,0 +1,60 @@
+using DevCraft.Core.Domain;
+using DevCraft.Core.Domain.ManagerSync;
+using DevCraft.Core.ManagerSync;
+using DevCraft.Core.ManagerSync.Api;
+using DevCraft.Core.ManagerSync.Directives;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DevCraft.Service.Tests.ManagerSync.Directives;
+
+/// <summary>Nothing runs unless both opt-ins are on, and only an acknowledgement answered Acknowledged runs (WI-128 TEST-120, TEST-121; R26, R7).</summary>
+[Collection("Service")]
+public class DirectiveOptInTests(DirectiveServiceFactory factory) : IClassFixture<DirectiveServiceFactory>
+{
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task OptInOff_NothingAcknowledged_WaitingCountInStatus(bool localOptIn, bool serverEnabled)
+    {
+        var harness = new DirectiveHarness(factory, localOptIn);
+        var featureId = harness.SeedFeature(FeatureStatus.Planning);
+        harness.Api.Pending.Add(FakeDirectives.Feature(ManagerDirectiveTypes.AddFeatureComment, featureId, "remote note"));
+        harness.Api.Pending.Add(FakeDirectives.Feature(ManagerDirectiveTypes.RunFeature, featureId));
+
+        await harness.Executor().ProcessAsync(harness.Context(serverEnabled: serverEnabled), CancellationToken.None);
+
+        Assert.Empty(harness.Api.Acknowledged);
+        Assert.Empty(harness.Api.Events);
+        Assert.Empty(harness.LogsOf(featureId));
+        Assert.False(harness.FeatureOf(featureId).RunRequested);
+        Assert.Null(harness.Journal(harness.Api.Pending[0].Id));
+        var status = await harness.Services.GetRequiredService<ManagerSyncStatusReader>().ReadAsync();
+        Assert.Equal(2, status.PendingDirectiveCount);
+    }
+
+    [Theory]
+    [InlineData(ManagerSyncDirectiveStatus.Expired)]
+    [InlineData(ManagerSyncDirectiveStatus.Canceled)]
+    [InlineData(ManagerSyncDirectiveStatus.Completed)]
+    public async Task RunsOnlyWhenAcknowledged(ManagerSyncDirectiveStatus answer)
+    {
+        var harness = new DirectiveHarness(factory);
+        var featureId = harness.SeedFeature(FeatureStatus.Planning);
+        var directive = FakeDirectives.Feature(ManagerDirectiveTypes.AddFeatureComment, featureId, "should not land");
+        harness.Api.AcknowledgeAnswers[directive.Id] = answer;
+
+        await harness.RunAsync(directive);
+
+        Assert.Empty(harness.LogsOf(featureId));
+        Assert.Empty(harness.Api.Events);
+        var entry = harness.Journal(directive.Id);
+        Assert.Equal(ManagerDirectiveState.Reported, entry!.State);
+        Assert.Contains(answer.ToString(), entry.Message);
+
+        // Closed: a later delivery neither acknowledges nor runs it again.
+        await harness.RunAsync(directive);
+        Assert.Single(harness.Api.Acknowledged);
+        Assert.Empty(harness.LogsOf(featureId));
+    }
+}

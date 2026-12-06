@@ -6,7 +6,7 @@ import { ApiService } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
 import { FeatureActionsService } from '../board/feature-actions.service';
-import { FeatureDetail, FeatureDoc } from '../../core/models';
+import { FeatureDetail, FeatureDoc, FeatureLogEntry } from '../../core/models';
 
 function detail(docs: FeatureDoc[]): FeatureDetail {
   return {
@@ -41,9 +41,9 @@ const spec: FeatureDoc = { id: 'd1', type: 'Spec', fileName: null, contents: '# 
 const attachmentA: FeatureDoc = { id: 'a1', type: 'Attachment', fileName: 'notes/device-checklist.md', contents: '# Device checklist' };
 const attachmentB: FeatureDoc = { id: 'a2', type: 'Attachment', fileName: 'research/vendors.md', contents: '# Vendors' };
 
-async function render(docs: FeatureDoc[]) {
+async function render(docs: FeatureDoc[], logs: FeatureLogEntry[] = []) {
   const api = {
-    feature: vi.fn().mockResolvedValue(detail(docs)),
+    feature: vi.fn().mockResolvedValue({ ...detail(docs), logs }),
     saveDoc: vi.fn().mockResolvedValue(spec),
   };
   await TestBed.configureTestingModule({
@@ -228,3 +228,27 @@ describe('FeatureDetail repo group and branch', () => {
   });
 });
 
+
+describe('FeatureDetail remote log entries (WI-128 R33)', () => {
+  const entry = (content: string, author: string, origin: string | null): FeatureLogEntry => ({
+    id: content,
+    type: 'Comment',
+    status: 'Implementation',
+    content,
+    logDate: '2026-12-05T12:00:00Z',
+    agentProcessId: null,
+    author,
+    agentId: null,
+    reviewAgentId: null,
+    origin,
+  });
+
+  it('marks entries queued on DevCraft Manager as remote', async () => {
+    const { element } = await render([spec], [entry('typed here', 'Operator', null), entry('queued on Manager', 'Manager (remote)', 'Manager')]);
+
+    const authors = Array.from(element.querySelectorAll<HTMLElement>('.log-entry header strong'));
+    expect(authors.map((a) => a.textContent?.trim())).toEqual(['Operator', 'Manager (remote)']);
+    expect(authors.map((a) => a.classList.contains('remote'))).toEqual([false, true]);
+    expect(authors[1].getAttribute('title')).toBe('Queued on DevCraft Manager');
+  });
+});

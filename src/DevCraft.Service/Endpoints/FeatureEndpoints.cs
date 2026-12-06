@@ -249,9 +249,10 @@ public static class FeatureEndpoints
             l.Content,
             l.LogDate,
             l.AgentProcessId,
-            l.Agent?.Name ?? l.ReviewAgent?.Name ?? "Operator",
+            l.Origin == LogAuthor.ManagerOrigin ? LogAuthor.Manager.DisplayName : l.Agent?.Name ?? l.ReviewAgent?.Name ?? "Operator",
             l.AgentId,
-            l.ReviewAgentId)).ToList();
+            l.ReviewAgentId,
+            l.Origin)).ToList();
 
     private static Task<Feature?> LoadFull(DevCraftDbContext db, Guid id) =>
         db.Features.AsNoTracking()
