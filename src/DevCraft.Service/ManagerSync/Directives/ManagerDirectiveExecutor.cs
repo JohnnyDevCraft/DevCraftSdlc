@@ -56,8 +56,10 @@ public sealed class ManagerDirectiveExecutor(
         foreach (var directive in delivered)
         {
             seen.Add(directive.Id);
-            var entry = await journal.ReceiveAsync(context.Origin, directive, cancellationToken);
-            await HandleAsync(context, entry, directive, delivered: true, serverClock, cancellationToken);
+            if (await ReceiveAsync(context, directive, cancellationToken) is { } entry)
+            {
+                await HandleAsync(context, entry, directive, delivered: true, serverClock, cancellationToken);
+            }
         }
 
         // Manager does not deliver InProgress directives again (R31): resume what the journal left unfinished.
@@ -79,6 +81,24 @@ public sealed class ManagerDirectiveExecutor(
             {
                 await ReportAsync(context, entry, serverClock, cancellationToken);
             }
+        }
+    }
+
+    /// <summary>
+    /// Journals one delivered directive, or null when it cannot be (a malformed directive, for example): the failure is
+    /// logged and never stops the other directives or the resume pass (review N1).
+    /// </summary>
+    private async Task<ManagerDirectiveJournalEntry?> ReceiveAsync(ManagerDirectiveCycleContext context, ManagerSyncDirective directive, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await journal.ReceiveAsync(context.Origin, directive, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            log.Log(LogLevel.Error, Category, "directive-failed",
+                $"Directive {directive.Type} {directive.Id} could not be recorded ({exception.GetType().Name}); it is retried next cycle.", exception);
+            return null;
         }
     }
 
@@ -120,7 +140,10 @@ public sealed class ManagerDirectiveExecutor(
         }
     }
 
-    /// <summary>Acknowledges; true only when Manager answers Acknowledged (or InProgress, already ours). Any other answer ends the entry.</summary>
+    /// <summary>
+    /// Acknowledges; true only when Manager answers Acknowledged (R26). Any other answer ends the entry, InProgress too:
+    /// it means this journal lost its state (a restored database, say), and running again would break exactly-once.
+    /// </summary>
     private async Task<bool> AcknowledgeAsync(ManagerDirectiveCycleContext context, ManagerDirectiveJournalEntry entry, CancellationToken cancellationToken)
     {
         var directiveId = Guid.Parse(entry.DirectiveId);
@@ -133,7 +156,7 @@ public sealed class ManagerDirectiveExecutor(
         }
 
         var status = answer.Value!.Status;
-        if (status is not (ManagerSyncDirectiveStatus.Acknowledged or ManagerSyncDirectiveStatus.InProgress))
+        if (status != ManagerSyncDirectiveStatus.Acknowledged)
         {
             var message = ManagerDirectiveMessages.NotRun(status.ToString());
             await journal.EndAsync(entry.Id, message, cancellationToken);

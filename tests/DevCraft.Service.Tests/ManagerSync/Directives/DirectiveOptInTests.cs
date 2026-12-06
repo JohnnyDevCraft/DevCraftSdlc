@@ -40,6 +40,8 @@ public class DirectiveOptInTests(DirectiveServiceFactory factory) : IClassFixtur
     [InlineData(ManagerSyncDirectiveStatus.Expired)]
     [InlineData(ManagerSyncDirectiveStatus.Canceled)]
     [InlineData(ManagerSyncDirectiveStatus.Completed)]
+    // Review N2: InProgress means the journal lost its state (a restored database); running again would break exactly-once.
+    [InlineData(ManagerSyncDirectiveStatus.InProgress)]
     public async Task RunsOnlyWhenAcknowledged(ManagerSyncDirectiveStatus answer)
     {
         var harness = new DirectiveHarness(factory);
