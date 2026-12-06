@@ -127,6 +127,11 @@ in `<data folder>/api-token`.
 The install scripts above install the CLI and the service together, register the service and start it (set
 `DEVCRAFT_NO_SERVICE=1` to skip that). An upgrade stops the service, replaces both binaries and starts it again.
 
+Every tracked agent run opens in a terminal window that DevCraft supervises: it starts the agent with its
+instructions, stops it when the run ends, and closes the window. Stopping the service stops the agents it owns first.
+See [Agent terminals](docs/terminals.md) for the supported terminals, the Default terminal setting, how runs end and
+the smoke runbook.
+
 ### Work Items, Projects and Repo Groups
 
 Each Work Item has a Project list, shown in the left column of the Work Item and editable on the New and Edit form.
