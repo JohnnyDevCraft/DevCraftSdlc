@@ -101,6 +101,38 @@ async function render() {
       ],
       errors: ['bad.md: no front matter'],
     }),
+    managerSettings: vi.fn().mockResolvedValue({
+      useDefaultOrigin: true,
+      defaultOrigin: 'https://manage.xelseor.com',
+      customOrigin: null,
+      effectiveOrigin: 'https://manage.xelseor.com',
+      clientIdOverride: null,
+      intervalSeconds: 60,
+      directivesEnabled: false,
+      installationKey: '33333333-3333-3333-3333-333333333333',
+      installationName: 'Mac Studio',
+      updatedAt: '2026-12-05T09:00:00Z',
+    }),
+    managerStatus: vi.fn().mockResolvedValue({
+      status: 'NotConnected',
+      account: null,
+      installationName: 'Mac Studio',
+      installationKey: '33333333-3333-3333-3333-333333333333',
+      effectiveOrigin: 'https://manage.xelseor.com',
+      useDefaultOrigin: true,
+      lastPushAt: null,
+      lastPullAt: null,
+      nextAttemptAt: null,
+      pendingDirectiveCount: 0,
+      heldRecords: [],
+      heldRecordCount: 0,
+      lastError: null,
+      lastErrorAt: null,
+      capabilities: [],
+      capabilityWarning: null,
+      directivesEnabled: false,
+      serverDirectivesEnabled: false,
+    }),
     importSituationV1: vi.fn().mockResolvedValue({
       profileFolder: '/Users/someone/.DevCraft',
       peopleAdded: 4,
@@ -409,5 +441,13 @@ describe('Settings', () => {
   it('links to the Desktop Agent Instructions page', async () => {
     const { element } = await render();
     expect(element.querySelector('a[data-agent-instructions]')?.getAttribute('href')).toBe('/settings/agent-instructions');
+  });
+
+  it('shows the DevCraft Manager panel', async () => {
+    const { element, api } = await render();
+    const panel = element.querySelector('[data-panel="manager"]') as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(api.managerStatus).toHaveBeenCalled();
+    expect(panel.querySelector('[data-default-origin]')?.textContent).toContain('https://manage.xelseor.com');
   });
 });

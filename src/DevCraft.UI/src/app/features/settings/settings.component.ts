@@ -21,12 +21,13 @@ import {
 } from '../../core/models';
 import { activeLevels, activeModels, activeSystems } from '../../shared/agent-choice';
 import { FolderInputComponent } from '../../shared/folder-input.component';
+import { ManagerPanelComponent } from './manager-panel/manager-panel.component';
 import { ServiceLogModalComponent } from './service-log-modal.component';
 import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component';
 
 @Component({
   selector: 'dc-settings',
-  imports: [FormsModule, DatePipe, RouterLink, TrelloWatcherWizardComponent, FolderInputComponent, ServiceLogModalComponent],
+  imports: [FormsModule, DatePipe, RouterLink, TrelloWatcherWizardComponent, FolderInputComponent, ServiceLogModalComponent, ManagerPanelComponent],
   template: `
     <header class="page-head">
       <div>
@@ -420,6 +421,8 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
         </table>
       </div>
     </section>
+
+    <dc-manager-panel />
 
     @if (logOpen()) {
       <dc-service-log-modal (closed)="logOpen.set(false)" />
