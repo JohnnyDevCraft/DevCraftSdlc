@@ -86,6 +86,34 @@ public sealed class ManagerScreenTests
     }
 
     [Fact]
+    public void CustomOriginIsFlaggedInTheStatus()
+    {
+        var custom = Status() with { EffectiveOrigin = "https://other.example", UseDefaultOrigin = false, IsCustomOrigin = true };
+        var api = new FakeApi()
+            .On("GET", "/api/manager/status", custom)
+            .On("GET", "/api/manager/settings", Settings(false, "https://other.example"));
+        var (screen, console, _, _) = Create(api, [ManagerScreen.Back]);
+
+        screen.Run();
+
+        string text = string.Join(Environment.NewLine, console.StatusMessages);
+        Assert.Contains($"Warning: {ManagerScreen.CustomOriginWarning}", text);
+    }
+
+    [Fact]
+    public void DefaultOriginHasNoCustomOriginWarning()
+    {
+        var api = new FakeApi()
+            .On("GET", "/api/manager/status", Status())
+            .On("GET", "/api/manager/settings", Settings());
+        var (screen, console, _, _) = Create(api, [ManagerScreen.Back]);
+
+        screen.Run();
+
+        Assert.DoesNotContain(ManagerScreen.CustomOriginWarning, string.Join(Environment.NewLine, console.StatusMessages));
+    }
+
+    [Fact]
     public void OlderServiceSaysManagerIsNotSupported()
     {
         var api = new FakeApi().On("GET", "/api/manager/status", new { error = "Not found." }, HttpStatusCode.NotFound);

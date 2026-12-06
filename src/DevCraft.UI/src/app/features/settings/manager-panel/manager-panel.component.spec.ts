@@ -5,6 +5,7 @@ import { ApiError, ApiService } from '../../../core/api.service';
 import { DialogService } from '../../../core/dialog.service';
 import { EventsService, ServiceEvent } from '../../../core/events.service';
 import { ManagerSettings, ManagerStatus } from '../../../core/models';
+import { CUSTOM_ORIGIN_WARNING } from './manager-status.component';
 
 const DEFAULT_ORIGIN = 'https://manage.xelseor.com';
 const HELD_REASON = 'Manager requires a remote repo URL (WI-129)';
@@ -45,6 +46,7 @@ function status(overrides: Partial<ManagerStatus> = {}): ManagerStatus {
     capabilityWarning: null,
     directivesEnabled: false,
     serverDirectivesEnabled: true,
+    isCustomOrigin: false,
     ...overrides,
   };
 }
@@ -332,6 +334,18 @@ describe('ManagerPanel status', () => {
     expect(held[0].textContent).toContain('Projects');
     expect(held[0].querySelector('[data-held-name]')?.textContent).toContain('Shop');
     expect(block.querySelector('[data-last-error]')?.textContent).toContain('Manager answered 503; retrying.');
+  });
+
+  it('flags a custom Manager origin', async () => {
+    const { element } = await render({
+      status: status({ effectiveOrigin: 'https://other.example', useDefaultOrigin: false, isCustomOrigin: true }),
+    });
+    expect(element.querySelector('[data-custom-origin]')?.textContent).toContain(CUSTOM_ORIGIN_WARNING);
+  });
+
+  it('shows no custom origin warning for the default Manager', async () => {
+    const { element } = await render();
+    expect(element.querySelector('[data-custom-origin]')).toBeNull();
   });
 
   it('never shows token-like text', async () => {

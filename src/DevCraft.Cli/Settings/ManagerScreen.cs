@@ -13,6 +13,10 @@ namespace DevCraft.Cli.Settings;
 /// </summary>
 public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, SignInWait wait)
 {
+    /// <summary>Shown whenever sync goes to a Manager other than the default; the UI uses the same sentence.</summary>
+    public const string CustomOriginWarning =
+        "Your data syncs to a custom Manager server, not the default DevCraft Manager. Make sure you set this server yourself.";
+
     public const string ConnectChoice = "Connect";
     public const string DisconnectChoice = "Disconnect";
     public const string SyncNowChoice = "Sync now";
@@ -115,6 +119,11 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
             $"Remote directives: {OnOff(status.DirectivesEnabled)} here, {OnOff(status.ServerDirectivesEnabled)} in Manager",
             status.Capabilities.Contains(SafeFullSyncCapability) ? "Reconcile: available" : $"Reconcile: {ReconcileUnavailable}",
         ];
+
+        if (status.IsCustomOrigin)
+        {
+            lines.Add($"Warning: {CustomOriginWarning}");
+        }
 
         if (status.HeldRecordCount > 0)
         {

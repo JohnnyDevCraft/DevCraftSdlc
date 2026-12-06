@@ -870,6 +870,8 @@ export interface ManagerStatus {
   capabilityWarning: string | null;
   directivesEnabled: boolean;
   serverDirectivesEnabled: boolean;
+  /** True when the effective origin is not the default DevCraft Manager (security review finding 2). */
+  isCustomOrigin: boolean;
 }
 
 export interface ManagerDisconnectResponse {

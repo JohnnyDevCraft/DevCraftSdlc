@@ -12,6 +12,10 @@ const STATUS_LABELS: Record<ManagerConnectionStatus, string> = {
   Error: 'Error',
 };
 
+/** Shown whenever sync goes to a Manager other than the default; the CLI uses the same sentence. */
+export const CUSTOM_ORIGIN_WARNING =
+  'Your data syncs to a custom Manager server, not the default DevCraft Manager. Make sure you set this server yourself.';
+
 export function managerStatusLabel(status: ManagerConnectionStatus): string {
   return STATUS_LABELS[status] ?? status;
 }
@@ -41,6 +45,12 @@ export function managerStatusLabel(status: ManagerConnectionStatus): string {
       <dd data-pending-directives>{{ s.pendingDirectiveCount }}</dd>
       <dt class="label">Remote directives</dt>
       <dd>{{ s.directivesEnabled ? 'On' : 'Off' }} here, {{ s.serverDirectivesEnabled ? 'on' : 'off' }} in Manager</dd>
+      @if (s.isCustomOrigin) {
+        <div class="kv-pair">
+          <dt class="label">Custom server</dt>
+          <dd class="warn-text" data-custom-origin>{{ customOriginWarning }}</dd>
+        </div>
+      }
       @if (s.capabilityWarning) {
         <div class="kv-pair">
           <dt class="label">Warning</dt>
@@ -81,5 +91,6 @@ export function managerStatusLabel(status: ManagerConnectionStatus): string {
 export class ManagerStatusComponent {
   readonly status = input.required<ManagerStatus>();
   protected readonly label = computed(() => managerStatusLabel(this.status().status));
+  protected readonly customOriginWarning = CUSTOM_ORIGIN_WARNING;
   protected readonly more = computed(() => this.status().heldRecordCount - this.status().heldRecords.length);
 }

@@ -132,6 +132,7 @@ async function render() {
       capabilityWarning: null,
       directivesEnabled: false,
       serverDirectivesEnabled: false,
+      isCustomOrigin: false,
     }),
     importSituationV1: vi.fn().mockResolvedValue({
       profileFolder: '/Users/someone/.DevCraft',
