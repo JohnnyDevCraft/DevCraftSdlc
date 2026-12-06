@@ -30,4 +30,4 @@ public sealed record ManagerStatusView(
     string? CapabilityWarning,
     bool DirectivesEnabled,
     bool ServerDirectivesEnabled,
-    bool IsCustomOrigin);
+    bool IsCustomOrigin = false);
