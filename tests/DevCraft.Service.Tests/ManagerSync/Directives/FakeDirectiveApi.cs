@@ -27,6 +27,9 @@ public sealed class FakeDirectiveApi : IManagerSyncApi
     /// <summary>When true, every event fails as if Manager were down.</summary>
     public bool EventsFail { get; set; }
 
+    /// <summary>When true, every final event fails (the response is lost); InProgress events still go through.</summary>
+    public bool FinalEventsFail { get; set; }
+
     /// <summary>When set, the next final event throws this (a crash after the effect committed), once.</summary>
     public Exception? CrashOnNextFinalEvent { get; set; }
 
@@ -42,7 +45,7 @@ public sealed class FakeDirectiveApi : IManagerSyncApi
     public Task<ManagerSyncResult<ManagerSyncDirective>> AcknowledgeDirectiveAsync(ManagerSyncCallContext context, Guid directiveId, CancellationToken cancellationToken = default)
     {
         Acknowledged.Enqueue(directiveId);
-        var directive = Pending.First(d => d.Id == directiveId);
+        var directive = Pending.FirstOrDefault(d => d.Id == directiveId) ?? FakeDirectives.Bare(directiveId);
         var status = AcknowledgeAnswers.GetValueOrDefault(directiveId, ManagerSyncDirectiveStatus.Acknowledged);
         return Task.FromResult(ManagerSyncResult<ManagerSyncDirective>.Success(directive with { Status = status }, 200));
     }
@@ -56,8 +59,9 @@ public sealed class FakeDirectiveApi : IManagerSyncApi
             throw crash;
         }
 
-        Events.Enqueue((directiveId, directiveEvent, !EventsFail));
-        if (EventsFail)
+        var fails = EventsFail || (FinalEventsFail && directiveEvent.NewStatus != ManagerSyncDirectiveStatus.InProgress);
+        Events.Enqueue((directiveId, directiveEvent, !fails));
+        if (fails)
         {
             return Task.FromResult(ManagerSyncResult<ManagerSyncDirectiveEventResult>.Failure(Down));
         }
