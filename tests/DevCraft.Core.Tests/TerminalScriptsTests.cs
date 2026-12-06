@@ -270,7 +270,8 @@ public class TerminalScriptsTests
 
         process.StandardInput.WriteLine();
 
-        Assert.True(process.WaitForExit(5000));
+        // The script first gives DevCraft ExitSettleSeconds to write .stop, then reads the Enter.
+        Assert.True(process.WaitForExit((TerminalScripts.ExitSettleSeconds + 5) * 1000));
     }
 
     [Fact]
@@ -286,7 +287,7 @@ public class TerminalScriptsTests
         Assert.True(run.WaitFor(run.Markers.Pid));
         File.WriteAllText(run.Markers.Go, "");
 
-        Assert.True(process.WaitForExit(8000));
+        Assert.True(process.WaitForExit((TerminalScripts.ExitSettleSeconds + 8) * 1000));
         Assert.Equal(0, process.ExitCode);
     }
 
