@@ -16,7 +16,7 @@ public class ManagerEpochGuardTests
         var tree = db.AddTree("Shop", "https://github.com/o/shop.git", 1);
         var first = await guard.EnsureAsync();
         await db.Scanner().ScanAsync();
-        await db.Store().MarkAcknowledgedAsync(ManagerSyncEntityType.Projects, tree.Project.Id, db.Record(ManagerSyncEntityType.Projects, tree.Project.Id).Revision);
+        await db.AcknowledgeAsync(ManagerSyncEntityType.Projects, tree.Project.Id, db.Record(ManagerSyncEntityType.Projects, tree.Project.Id).Revision);
         var backup = markerFolder.File("backup.db");
         File.Copy(db.DatabaseFile, backup);
 
@@ -39,7 +39,7 @@ public class ManagerEpochGuardTests
 
         await db.Scanner().ScanAsync();
         Assert.All(db.Records(), r => Assert.True(r.Revision > oldHighest, $"{r.EntityType} kept old revision {r.Revision}"));
-        Assert.Equal(7, (await db.Store().PendingAsync()).Count);
+        Assert.Equal(7, (await db.Outbox().PendingAsync()).Count);
     }
 
     [Fact]

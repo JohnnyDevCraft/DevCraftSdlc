@@ -33,13 +33,13 @@ public class ManagerExcludedDataTests
         var reader = new ManagerSyncReader(ManagerSyncGraph.Mapper());
         await using var context = db.CreateDbContext();
         var body = new StringBuilder();
-        foreach (var record in await db.Store().PendingAsync())
+        foreach (var record in await db.Outbox().PendingAsync())
         {
-            var item = await reader.ReadOneAsync(context, record.EntityType, record.SourceId);
+            var item = await reader.ReadOneAsync(context, record.Ref.EntityType, record.Ref.SourceId);
             var envelope = new Dictionary<string, object?>
             {
-                ["entity_type"] = ManagerSyncEntityTypes.WireName(record.EntityType),
-                ["source_id"] = ManagerSyncMapper.Id(record.SourceId),
+                ["entity_type"] = ManagerSyncEntityTypes.WireName(record.Ref.EntityType),
+                ["source_id"] = ManagerSyncMapper.Id(record.Ref.SourceId),
                 ["source_revision"] = record.Revision,
                 ["deleted"] = record.Deleted,
                 ["data"] = item is null ? null : JsonSerializer.Deserialize<JsonElement>(ManagerSyncCanonicalJson.Serialize(item.Dto)),
