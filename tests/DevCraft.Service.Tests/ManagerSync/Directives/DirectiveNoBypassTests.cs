@@ -38,4 +38,32 @@ public class DirectiveNoBypassTests(DirectiveServiceFactory factory) : IClassFix
         Assert.Empty(_h.LogsOf(id));
         Assert.False(_h.FeatureOf(id).RunRequested);
     }
+
+    /// <summary>Security review finding 1: remote text is capped at 8 KB (UTF-8) before it can reach a Feature log.</summary>
+    [Theory]
+    [InlineData(ManagerDirectiveTypes.AddFeatureComment)]
+    [InlineData(ManagerDirectiveTypes.ProvideInstructions)]
+    [InlineData(ManagerDirectiveTypes.UnblockFeature)]
+    public async Task OversizedInstructions_RejectedAndNothingLogged(string type)
+    {
+        var id = _h.SeedFeature(FeatureStatus.Planning);
+        var directive = FakeDirectives.Feature(type, id, new string('x', ManagerDirectivePreCheck.MaxInstructionsBytes + 1));
+
+        await _h.RunAsync(directive);
+
+        var final = _h.Final(directive.Id)!;
+        Assert.Equal((ManagerSyncDirectiveStatus.Rejected, ManagerDirectiveMessages.InstructionsTooLong), (final.NewStatus, final.Message));
+        Assert.Empty(_h.LogsOf(id));
+    }
+
+    [Fact]
+    public async Task InstructionsAtTheCap_Accepted()
+    {
+        var id = _h.SeedFeature(FeatureStatus.Planning);
+        var directive = FakeDirectives.Feature(ManagerDirectiveTypes.AddFeatureComment, id, new string('x', ManagerDirectivePreCheck.MaxInstructionsBytes));
+
+        await _h.RunAsync(directive);
+
+        Assert.Equal(ManagerSyncDirectiveStatus.Completed, _h.Final(directive.Id)!.NewStatus);
+    }
 }

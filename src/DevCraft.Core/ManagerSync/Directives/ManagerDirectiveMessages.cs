@@ -9,6 +9,9 @@ public static class ManagerDirectiveMessages
     public const string PayloadNotAccepted =
         "DevCraft does not accept directive payloads; parameters must travel in instructions and target_status.";
 
+    public const string InstructionsTooLong =
+        "The directive's instructions are longer than 8 KB; DevCraft accepts at most 8 KB of remote text per directive.";
+
     public const string Expired = "The directive expired before DevCraft could run it.";
 
     public const string ReturnTransition = "ReturnFeature only returns a Feature from Approval to Implementation.";

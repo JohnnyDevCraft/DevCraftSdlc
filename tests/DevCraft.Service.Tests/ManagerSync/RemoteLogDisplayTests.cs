@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using DevCraft.Core.Automation;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Workflow;
 
@@ -32,10 +33,10 @@ public sealed class RemoteLogDisplayTests : IClassFixture<ServiceFactory>
         return feature.Id;
     });
 
-    private static void AssertAuthors(JsonNode logs)
+    private static void AssertAuthors(JsonNode logs, string remoteContent = "queued on Manager")
     {
         var local = logs.AsArray().Single(l => l!["content"]!.GetValue<string>() == "typed here")!;
-        var remote = logs.AsArray().Single(l => l!["content"]!.GetValue<string>() == "queued on Manager")!;
+        var remote = logs.AsArray().Single(l => l!["content"]!.GetValue<string>() == remoteContent)!;
         Assert.Equal(("Operator", null), (local["author"]!.GetValue<string>(), local["origin"]?.GetValue<string>()));
         Assert.Equal(("Manager (remote)", "Manager"), (remote["author"]!.GetValue<string>(), remote["origin"]?.GetValue<string>()));
     }
@@ -57,6 +58,8 @@ public sealed class RemoteLogDisplayTests : IClassFixture<ServiceFactory>
 
         var context = JsonNode.Parse(await _factory.Authorized().GetStringAsync($"/api/features/{id}/context"))!;
 
-        AssertAuthors(context["logs"]!);
+        // Security review finding 1: agents get remote text inside an untrusted-input delimiter; local text is unchanged.
+        AssertAuthors(context["logs"]!, RemoteInstructionText.Wrap("queued on Manager"));
+        Assert.StartsWith(RemoteInstructionText.Opening, RemoteInstructionText.Wrap("queued on Manager"));
     }
 }

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using DevCraft.Core.Data;
 using DevCraft.Core.ManagerSync.Api;
@@ -12,6 +13,12 @@ namespace DevCraft.Core.ManagerSync.Directives;
 /// </summary>
 public sealed class ManagerDirectivePreCheck(IDbContextFactory<DevCraftDbContext> factory, ManagerChangeScanner scanner, IClock clock)
 {
+    /// <summary>
+    /// The most remote text (instructions, which are also a comment's text) a directive may carry, in UTF-8 bytes: remote
+    /// text reaches the Feature log that unattended agents read (security review finding 1).
+    /// </summary>
+    public const int MaxInstructionsBytes = 8 * 1024;
+
     /// <summary>Why the directive must not run, in plain words; null when it may run.</summary>
     public async Task<string?> RejectionAsync(ManagerSyncDirective directive, ManagerServerClock serverClock, CancellationToken cancellationToken = default)
     {
@@ -23,6 +30,11 @@ public sealed class ManagerDirectivePreCheck(IDbContextFactory<DevCraftDbContext
         if (directive.Payload is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) })
         {
             return ManagerDirectiveMessages.PayloadNotAccepted;
+        }
+
+        if (directive.Instructions is { } instructions && Encoding.UTF8.GetByteCount(instructions) > MaxInstructionsBytes)
+        {
+            return ManagerDirectiveMessages.InstructionsTooLong;
         }
 
         if (serverClock.HasExpired(directive.ExpiresAt, clock.UtcNow))

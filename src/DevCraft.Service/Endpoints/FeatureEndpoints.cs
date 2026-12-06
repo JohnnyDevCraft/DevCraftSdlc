@@ -254,6 +254,13 @@ public static class FeatureEndpoints
             l.ReviewAgentId,
             l.Origin)).ToList();
 
+    /// <summary>
+    /// The log as agents read it: remote text from DevCraft Manager is wrapped in the untrusted-input delimiter the prompt
+    /// explains (security review finding 1). The UI and CLI keep the plain text.
+    /// </summary>
+    private static List<FeatureLogView> AgentLogs(Feature feature) =>
+        Logs(feature).Select(l => l.Origin == LogAuthor.ManagerOrigin ? l with { Content = RemoteInstructionText.Wrap(l.Content) } : l).ToList();
+
     private static Task<Feature?> LoadFull(DevCraftDbContext db, Guid id) =>
         db.Features.AsNoTracking()
             .Include(f => f.Project).Include(f => f.WorkItem).Include(f => f.Repo).ThenInclude(r => r!.RepoGroup)
@@ -318,7 +325,7 @@ public static class FeatureEndpoints
                 project.Governance,
             },
             docs = feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new { d.Type, d.FileName, d.Contents }),
-            logs = Logs(feature),
+            logs = AgentLogs(feature),
             standards,
             architectures,
             governance = projectGovernance.Concat(agentGovernance).DistinctBy(g => g.Name),
