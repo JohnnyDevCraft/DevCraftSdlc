@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using DevCraft.Core.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -23,16 +24,21 @@ public sealed class UnixSessionControl(
     private readonly IServiceActivityLog _log = log ?? NullServiceActivityLog.Instance;
     private readonly Action<TimeSpan> _sleep = sleep ?? Thread.Sleep;
 
+    /// <summary>
+    /// Runs whose verified leader this service saw alive, so their tty still belonged to them (security review round 2
+    /// #1). macOS hands a freed tty to the next window, so a tty is closed only for these runs, once.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, byte> _heldTty = new();
+
     private SessionMarkers Markers(SessionIdentity identity) => SessionMarkers.For(runLogFolder, identity.RunId);
 
     public void Release(SessionIdentity identity) => SessionMarkers.Touch(Markers(identity).Go);
 
     public void Abort(SessionIdentity identity) => SessionMarkers.Touch(Markers(identity).Abort);
 
-    public bool IsAlive(SessionIdentity identity) =>
-        !File.Exists(Markers(identity).Exit) && SessionOwnership.VerifiedLeader(identity, table) is not null;
+    public bool IsAlive(SessionIdentity identity) => !File.Exists(Markers(identity).Exit) && LeaderAlive(identity);
 
-    public bool LeaderAlive(SessionIdentity identity) => SessionOwnership.VerifiedLeader(identity, table) is not null;
+    public bool LeaderAlive(SessionIdentity identity) => Leader(identity) is not null;
 
     public bool ExitRecorded(SessionIdentity identity) => File.Exists(Markers(identity).Exit);
 
@@ -41,12 +47,14 @@ public sealed class UnixSessionControl(
 
     public void RequestStop(SessionIdentity identity)
     {
+        Leader(identity);
         SessionMarkers.Touch(Markers(identity).Stop);
         SignalAll(identity, Members(identity), UnixSignals.Terminate);
     }
 
     public void ForceStop(SessionIdentity identity)
     {
+        Leader(identity);
         SessionMarkers.Touch(Markers(identity).Stop);
         SignalAll(identity, Members(identity), UnixSignals.Kill);
         if (!WaitForLeader(identity, LeaderWait))
@@ -63,6 +71,7 @@ public sealed class UnixSessionControl(
 
     public void StopMembers(SessionIdentity identity)
     {
+        Leader(identity);
         SignalAll(identity, Members(identity), UnixSignals.Terminate);
         var waited = TimeSpan.Zero;
         while (Members(identity).Count > 0 && waited < grace)
@@ -89,6 +98,15 @@ public sealed class UnixSessionControl(
             return;
         }
 
+        // A run whose leader this service never saw alive may have lost its tty to one of the operator's own windows.
+        var held = Leader(identity) is not null;
+        if (!_heldTty.TryRemove(identity.RunId, out _) && !held)
+        {
+            _log.Log(LogLevel.Information, "Session", "close-window",
+                $"Not closing window {identity.WindowHandle} of run {identity.RunId}: its script was already gone, so the tty may now belong to another window.");
+            return;
+        }
+
         // Closing a window whose process still runs would make the terminal ask the operator; wait for the script first.
         WaitForLeader(identity, TimeSpan.FromSeconds(3));
         try
@@ -105,6 +123,18 @@ public sealed class UnixSessionControl(
 
     public bool IsLegacyScriptAlive(Guid runId, int processId) =>
         table.Get(processId) is not null && SessionMarkers.IsScriptOf(table.CommandLine(processId), runId);
+
+    /// <summary>The verified leader, noting that the run still holds its tty while it is alive.</summary>
+    private ProcessEntry? Leader(SessionIdentity identity)
+    {
+        var leader = SessionOwnership.VerifiedLeader(identity, table);
+        if (leader is not null && windowCloser is not null)
+        {
+            _heldTty.TryAdd(identity.RunId, 0);
+        }
+
+        return leader;
+    }
 
     /// <summary>True while the verified leader is still alive after waiting up to <paramref name="limit"/>.</summary>
     private bool WaitForLeader(SessionIdentity identity, TimeSpan limit)

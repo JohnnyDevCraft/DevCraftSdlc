@@ -97,6 +97,96 @@ public class UnixSessionControlTests
         Assert.DoesNotContain((501, UnixSignals.Kill), w.Table.Signals);
     }
 
+    private sealed class RecordingCloser : IWindowCloser
+    {
+        public List<SessionIdentity> Closed { get; } = [];
+
+        public void Close(SessionIdentity identity) => Closed.Add(identity);
+    }
+
+    private static (UnixSessionControl Sessions, RecordingCloser Closer, SessionIdentity Identity) MacRun(World w)
+    {
+        var closer = new RecordingCloser();
+        var sessions = new UnixSessionControl(w.Directory.Path, w.Table, TimeSpan.FromSeconds(2), log: w.Log, sleep: _ => { }, windowCloser: closer);
+        return (sessions, closer, w.RunA with { TerminalId = "terminal", WindowHandle = "/dev/ttys004" });
+    }
+
+    [Fact]
+    public void CloseWindow_LeaderGoneAndNeverSeen_DoesNotCloseByTty()
+    {
+        // Security review (round 2) #1: after a restart the run's window may be long gone and macOS may have handed its
+        // tty to one of the operator's own windows. A tty this service never saw the run hold is not closed.
+        using var w = new World();
+        var (sessions, closer, identity) = MacRun(w);
+        w.Table.Processes.Remove(500);
+
+        sessions.CloseWindow(identity);
+
+        Assert.Empty(closer.Closed);
+        Assert.Contains(w.Log.Entries, e => e.Message.Contains("not closing", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void CloseWindow_LeaderAlive_ClosesItsWindow()
+    {
+        using var w = new World();
+        var (sessions, closer, identity) = MacRun(w);
+
+        sessions.CloseWindow(identity);
+
+        Assert.Equal([identity], closer.Closed);
+    }
+
+    [Fact]
+    public void CloseWindow_AfterTheStopSawTheLeader_ClosesEvenOnceTheScriptExited()
+    {
+        using var w = new World();
+        var (sessions, closer, identity) = MacRun(w);
+        w.Table.IgnoreTerm.Add(500);
+
+        sessions.ForceStop(identity);
+        Assert.DoesNotContain(500, w.Table.Processes.Keys);
+        sessions.CloseWindow(identity);
+
+        Assert.Equal([identity], closer.Closed);
+    }
+
+    [Fact]
+    public void CloseWindow_IsOneShot_PerRun()
+    {
+        using var w = new World();
+        var (sessions, closer, identity) = MacRun(w);
+        sessions.RequestStop(identity);
+        w.Table.Processes.Remove(500);
+
+        sessions.CloseWindow(identity);
+        sessions.CloseWindow(identity);
+
+        Assert.Single(closer.Closed);
+    }
+
+    [Theory]
+    [InlineData("/dev/ttys004", true)]
+    [InlineData("/dev/tty12", true)]
+    [InlineData(" /dev/ttys004\n", false)]
+    [InlineData("/dev/ttys004\" then quit", false)]
+    [InlineData("/dev/pts/3", false)]
+    [InlineData("", false)]
+    public void MacWindowCloser_AcceptsOnlyATtyPath(string handle, bool valid)
+    {
+        Assert.Equal(valid, MacWindowCloser.IsTty(handle));
+    }
+
+    [Fact]
+    public void MacWindowCloser_RejectsABadHandle_BeforeRunningAnyScript()
+    {
+        var identity = new SessionIdentity(Guid.NewGuid(), 1, null, null, "terminal", "/dev/ttys1\" then quit");
+
+        var error = Assert.Throws<InvalidOperationException>(() => new MacWindowCloser().Close(identity));
+
+        Assert.Contains("not a tty", error.Message);
+    }
+
     [Fact]
     public void LegacyScript_IsRecognisedByItsCommandLine()
     {

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 namespace DevCraft.Core.Automation;
 
@@ -9,9 +10,21 @@ namespace DevCraft.Core.Automation;
 /// </summary>
 public sealed class MacWindowCloser : IWindowCloser
 {
+    private static readonly Regex Tty = new(@"^/dev/ttys?[0-9]+$", RegexOptions.CultureInvariant);
+
+    /// <summary>Whether a saved window handle is a plain macOS tty path, the only thing put into the AppleScript.</summary>
+    public static bool IsTty(string? handle) => handle is not null && Tty.IsMatch(handle);
+
     public void Close(SessionIdentity identity)
     {
-        var tty = identity.WindowHandle!.Trim().Replace("\"", "", StringComparison.Ordinal);
+        // Hardening (security review round 2 #1): the handle comes from a 0700 folder, but nothing that is not a tty path
+        // ever reaches osascript.
+        var tty = identity.WindowHandle;
+        if (!IsTty(tty))
+        {
+            throw new InvalidOperationException($"The saved window handle of run {identity.RunId} is not a tty path; the window was left open.");
+        }
+
         var script = identity.TerminalId switch
         {
             "iterm2" => $"tell application \"iTerm2\" to repeat with w in windows\n repeat with t in tabs of w\n repeat with s in sessions of t\n if tty of s is \"{tty}\" then close w\n end repeat\n end repeat\n end repeat",
