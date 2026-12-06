@@ -118,25 +118,39 @@ internal sealed class GitSandbox : IDisposable
         return (process.ExitCode, output.Result + error.Result);
     }
 
-    /// <summary>Local settings, so git run by the code under test (with the machine's config) behaves the same.</summary>
+    /// <summary>
+    /// Local settings, so git run by the code under test (with the machine's config) behaves the same. Line-ending
+    /// conversion is turned off locally because the sandbox's own git ignores the system config: otherwise, on a machine
+    /// with a system <c>core.autocrlf=true</c> (the Windows runners), the code under test checks files out with CRLF
+    /// and the sandbox's git then reports them as modified.
+    /// </summary>
     private void Configure(string path)
     {
         Must(path, "config", "user.name", "DevCraft Test");
         Must(path, "config", "user.email", "test@devcraft.invalid");
         Must(path, "config", "commit.gpgsign", "false");
         Must(path, "config", "pull.rebase", "false");
+        Must(path, "config", "core.autocrlf", "false");
+    }
+
+    /// <summary>
+    /// Deletes a folder recursively. Git marks object files read-only, which blocks a plain recursive delete on Windows.
+    /// </summary>
+    public static void Delete(string path)
+    {
+        foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+
+        Directory.Delete(path, recursive: true);
     }
 
     public void Dispose()
     {
         try
         {
-            foreach (var file in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories))
-            {
-                File.SetAttributes(file, FileAttributes.Normal);
-            }
-
-            Directory.Delete(Root, recursive: true);
+            Delete(Root);
         }
         catch (IOException)
         {
