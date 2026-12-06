@@ -78,6 +78,29 @@ public sealed partial class AutomationEngine
         db.SaveChanges();
     }
 
+    /// <summary>
+    /// How long until the soonest open run's settle or grace period ends, plus a second, so the stop sequence moves on
+    /// time instead of on the loop's next pass (TASK-051). Null when no run is waiting on either.
+    /// </summary>
+    private TimeSpan? NextStopStep()
+    {
+        var now = clock.UtcNow;
+        TimeSpan? soonest = null;
+        foreach (var run in db.AgentRuns.Local.Where(r => r.EndedAt == null && r.ProcessStartedAt != null))
+        {
+            DateTime? due = run.StopRequestedAt is { } requested
+                ? run.StopForcedAt is null ? requested + options.StopGrace : null
+                : run.Reported ? (run.ReportedAt ?? now) + options.ReportSettle : null;
+            if (due is { } at)
+            {
+                var wait = (at > now ? at - now : TimeSpan.Zero) + TimeSpan.FromSeconds(1);
+                soonest = soonest is null || wait < soonest ? wait : soonest;
+            }
+        }
+
+        return soonest;
+    }
+
     private void Housekeeping(bool startup)
     {
         var open = db.AgentRuns.Where(r => r.EndedAt == null).ToList();

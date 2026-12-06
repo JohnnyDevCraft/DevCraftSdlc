@@ -56,6 +56,7 @@ builder.Services.AddSingleton<DevCraft.Core.Library.ILibraryRepoFetcher>(sp => n
 builder.Services.AddSingleton<PullRequestService>();
 builder.Services.AddSingleton<EventHub>();
 builder.Services.AddSingleton<TickCoordinator>();
+builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = ServiceShutdown.HostTimeout);
 builder.Services.AddSingleton<RunEndpoints.Reporter>();
 builder.Services.AddSingleton<FeatureEndpoints.Actions>();
 builder.Services.AddHttpClient("trello", client => client.Timeout = TimeSpan.FromSeconds(30));
@@ -85,6 +86,9 @@ using (var scope = app.Services.CreateScope())
 var launcher = app.Services.GetRequiredService<ShellAgentLauncher>();
 var coordinator = app.Services.GetRequiredService<TickCoordinator>();
 launcher.Exited += _ => coordinator.Trigger();
+// Every stop (systemd, launchd, the Windows service manager, Ctrl+C, POST /api/service/stop) stops the agent sessions
+// DevCraft owns before the process exits (Spec R6.1). The callback blocks the shutdown until it returns.
+app.Lifetime.ApplicationStopping.Register(() => coordinator.StopForShutdownAsync(ServiceShutdown.Budget).GetAwaiter().GetResult());
 
 app.UseCors();
 // API data changes all the time (statuses, runs); the UI must never get a cached copy.
@@ -145,6 +149,16 @@ app.MapGet("/api/terminals", (ServiceEnvironment env) =>
         selected = env.Config.Terminal.Default ?? "",
         terminals = discovered.Select(t => new { id = t.Entry.Id, name = t.Entry.Name, available = t.Available }),
     });
+});
+app.MapPost("/api/service/stop", (HttpContext context, IHostApplicationLifetime lifetime) =>
+{
+    // The stop starts once the 202 is sent, so the caller always gets its answer (TASK-063).
+    context.Response.OnCompleted(() =>
+    {
+        lifetime.StopApplication();
+        return Task.CompletedTask;
+    });
+    return Results.Accepted(value: new { stopping = true });
 });
 app.MapPost("/api/loop/tick", async (TickCoordinator tick) => Results.Ok(await tick.TickAsync(false, CancellationToken.None)));
 

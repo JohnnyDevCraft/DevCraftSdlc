@@ -47,6 +47,7 @@ public sealed partial class AutomationEngine(
     {
         var report = new TickReport { At = clock.UtcNow };
         Housekeeping(startup);
+        report.WakeAfter = NextStopStep();
         new RepoAvailability(db, git, options.BaseBranch, clock).ResetReleasedCopies(report);
         LogCleanupChanges(report);
         AssignInitPlans(report);
@@ -80,6 +81,11 @@ public sealed partial class AutomationEngine(
     /// <summary>Starts an import run for a tracker Work Item (WI-7, CL-027). Counts against the agent limit.</summary>
     public WorkflowResult StartImport(Guid workItemId, string reference)
     {
+        if (options.Stopping)
+        {
+            return WorkflowResult.Fail(RunMessages.Stopping);
+        }
+
         var item = db.WorkItems.FirstOrDefault(w => w.Id == workItemId);
         if (item is null)
         {
@@ -118,6 +124,11 @@ public sealed partial class AutomationEngine(
     /// </summary>
     public ImportStartResult StartImportFromUrl(WorkItemSystem system, string url, Guid agentSystemId, Guid modelId, Guid? thinkingLevelId)
     {
+        if (options.Stopping)
+        {
+            return ImportStartResult.Fail(RunMessages.Stopping);
+        }
+
         if (system is not (WorkItemSystem.ADO or WorkItemSystem.Jira or WorkItemSystem.Trello))
         {
             return ImportStartResult.Fail("Choose ADO, Jira or Trello.");
@@ -469,6 +480,11 @@ public sealed partial class AutomationEngine(
     /// </summary>
     public WorkflowResult StartWorkInitInteractive(Guid workItemId)
     {
+        if (options.Stopping)
+        {
+            return WorkflowResult.Fail(RunMessages.Stopping);
+        }
+
         var item = db.WorkItems.FirstOrDefault(w => w.Id == workItemId);
         if (item is null)
         {
@@ -697,6 +713,11 @@ public sealed partial class AutomationEngine(
         Feature? feature,
         LogAuthor? author)
     {
+        if (options.Stopping)
+        {
+            return false; // StopForShutdown has run: nothing new opens (R6.1)
+        }
+
         Directory.CreateDirectory(options.PromptFolder);
         Directory.CreateDirectory(options.RunLogFolder);
         var promptFile = Path.Combine(options.PromptFolder, $"{run.Id:N}.md");
@@ -822,6 +843,11 @@ public sealed partial class AutomationEngine(
     /// </summary>
     public SummaryStartResult StartSummary(SummaryType level, string? scale, BuiltInAgentChoice? summaryAgent)
     {
+        if (options.Stopping)
+        {
+            return new SummaryStartResult(SummaryStartStatus.Failed, Error: RunMessages.Stopping);
+        }
+
         scale = Configuration.SituationSettings.NormalizeScale(scale);
         if (!SummaryLevels.IsValid(level, scale))
         {

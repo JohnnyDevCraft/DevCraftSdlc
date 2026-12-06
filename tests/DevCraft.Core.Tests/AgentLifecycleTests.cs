@@ -473,4 +473,21 @@ public class AgentLifecycleTests
         Assert.DoesNotContain(h.Context.FeatureLogs.ToList(), l => l.FeatureId == feature.Id && l.Type == LogType.Block);
         Assert.Equal(1, h.Context.FeatureLogs.Count(l => l.FeatureId == feature.Id && l.Type == LogType.Complete));
     }
+
+    [Fact]
+    public async Task Tick_AsksToWakeWhenTheNextStopStepIsDue()
+    {
+        using var h = Harness();
+        var (_, run, identity) = await RunningAsync(h);
+        h.Launcher.IgnoreStop.Add(identity.LeaderPid);
+        Assert.Null((await h.Engine().TickAsync()).WakeAfter);
+
+        Assert.True(new AgentRunReporter(h.Context, h.Clock).Complete(run.Id, "done").Ok);
+        Assert.Equal(h.Options.ReportSettle + TimeSpan.FromSeconds(1), (await h.Engine().TickAsync()).WakeAfter);
+
+        h.Clock.Advance(h.Options.ReportSettle);
+        var requested = await h.Engine().TickAsync();
+        Assert.NotNull(Reload(h, run.Id).StopRequestedAt);
+        Assert.Equal(h.Options.StopGrace + TimeSpan.FromSeconds(1), requested.WakeAfter);
+    }
 }

@@ -145,6 +145,11 @@ public sealed class TickCoordinator(
             }
 
             LastReport = report;
+            if (report.WakeAfter is { } wake)
+            {
+                _ = WakeAfterAsync(wake);
+            }
+
             events.Publish("tick");
             return LastReport;
         }
@@ -152,6 +157,50 @@ public sealed class TickCoordinator(
         {
             logger.LogError(exception, "Automation pass failed.");
             return null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task WakeAfterAsync(TimeSpan wake)
+    {
+        await Task.Delay(wake);
+        Trigger();
+    }
+
+    /// <summary>
+    /// The service is stopping (Spec R6.1, TASK-062): refuses new launches at once, waits for the loop lock no longer than
+    /// the budget, then stops every owned session and releases its run. Returns false when the lock did not come free in
+    /// time; the startup reconcile then settles those runs.
+    /// </summary>
+    public async Task<bool> StopForShutdownAsync(TimeSpan budget)
+    {
+        options.Stopping = true;
+        using var timeout = new CancellationTokenSource(budget);
+        try
+        {
+            await _gate.WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            log.Log(LogLevel.Warning, "Automation", "shutdown", $"The service stopped before the automation loop came free within {budget.TotalSeconds:0} s; open runs are settled at the next start.");
+            return false;
+        }
+
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(CancellationToken.None);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
+            engine.StopForShutdown();
+            log.Log(LogLevel.Information, "Automation", "shutdown", "Service stopping: agent sessions stopped and their runs released.");
+            return true;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Stopping agent sessions for the service stop failed.");
+            return false;
         }
         finally
         {
