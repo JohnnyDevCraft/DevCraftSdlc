@@ -315,4 +315,32 @@ public class ManagerSessionRunnerTests
         Assert.All(db.Records(), r => Assert.Null(r.HeldReason));
         Assert.All(db.Records(), r => Assert.Equal(r.Revision, r.AcknowledgedRevision));
     }
+
+    [Fact]
+    public async Task Persistent5xxIsIsolatedWhileOtherRecordsKeepChanging()
+    {
+        using var db = new ManagerSyncDb();
+        var items = Enumerable.Range(1, 40).Select(i => new WorkItem { Number = i, Name = $"Item {i}", DateCreated = ManagerSyncDb.Start }).ToList();
+        db.Write(context => context.WorkItems.AddRange(items));
+        var bad = items[17];
+        var engine = new ManagerSyncTestEngine(db);
+        engine.Api.OnPutBatch = call => call.Contains(bad.Id)
+            ? FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.ServerFailure, 500, "Manager could not be reached or failed (HTTP 500).")
+            : null;
+
+        // Agents keep writing, so every cycle's work item batch has different content.
+        for (var cycle = 0; cycle < ManagerBatchFailureTracker.Threshold - 1; cycle++)
+        {
+            db.AddWorkItem(100 + cycle);
+            var failing = await engine.ScanAndPushAsync();
+            Assert.Equal(ManagerSyncErrorKind.ServerFailure, failing.Error!.Kind);
+        }
+
+        db.AddWorkItem(200);
+        var third = await engine.ScanAndPushAsync();
+
+        Assert.Null(third.Error);
+        Assert.Equal(ManagerSyncHoldReasons.ServerError, db.Record(ManagerSyncEntityType.WorkItems, bad.Id).HeldReason);
+        Assert.Single(db.Records(), r => r.HeldReason is not null);
+    }
 }

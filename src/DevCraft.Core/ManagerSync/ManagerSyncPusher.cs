@@ -69,7 +69,7 @@ public sealed class ManagerSyncPusher(ManagerOutbox outbox, ManagerSessionRunner
         {
             if (request.HeartbeatHealthy)
             {
-                tracker.KeepOnly([.. sessions.SelectMany(s => s.FailedPayloadHashes)]);
+                tracker.KeepOnly([.. sessions.SelectMany(s => s.FailedEntityTypes)]);
             }
         }
 

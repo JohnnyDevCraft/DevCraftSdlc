@@ -8,7 +8,7 @@ namespace DevCraft.Core.ManagerSync;
 /// checked on return, because Manager hands back an existing session as it is. Batch numbers rise and are never reused.
 /// Only a batch whose body says <c>Processed</c> acknowledges its records, at the revision sent. A 422 or 413 is bisected
 /// under new numbers until the refused record is alone, and that record is held with Manager's reason; the same is done
-/// for content that got a 5xx on <see cref="ManagerBatchFailureTracker.Threshold"/> healthy cycles (A11). Any other
+/// for a type that got a 5xx on <see cref="ManagerBatchFailureTracker.Threshold"/> consecutive healthy cycles (A11). Any other
 /// failure stops the session. It completes as <c>Completed</c> only when every batch was processed. Nothing is resumed:
 /// an interrupted session is simply replaced by the next one, which sends whatever is still unacknowledged.
 /// </summary>
@@ -19,7 +19,7 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
 
     public async Task<ManagerSessionOutcome> RunAsync(ManagerSessionPlan plan, CancellationToken cancellationToken = default)
     {
-        var failed = new List<string>();
+        var failed = new List<ManagerSyncEntityType>();
         if (plan.SyncType == ManagerSyncType.Incremental && plan.Records.Count == 0)
         {
             // Nothing changed: no session at all (R21). Full and Reconciliation always send every type.
@@ -118,7 +118,6 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         var result = await api.PutBatchAsync(plan.Context, run.SessionId, run.NextBatchNumber++, batch.Batch, cancellationToken);
         if (result.Succeeded && result.Value!.IsProcessed)
         {
-            tracker.Clear(batch.PayloadHash);
             run.Processed += await store.MarkAcknowledgedAsync([.. batch.Records.Select(r => (r.Ref, r.Revision))], cancellationToken);
             return null;
         }
@@ -140,13 +139,18 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
             case ManagerSyncErrorKind.ServerFailure when isolatingServerErrors:
                 return await IsolateAsync(run, batch, error, _ => ManagerSyncHoldReasons.ServerError, true, cancellationToken);
             case ManagerSyncErrorKind.ServerFailure when plan.HeartbeatHealthy:
-                run.FailedHashes.Add(batch.PayloadHash);
-                if (tracker.RecordFailure(batch.PayloadHash) < ManagerBatchFailureTracker.Threshold)
+                if (run.FailedTypes.Contains(batch.EntityType))
                 {
                     return error;
                 }
 
-                tracker.Clear(batch.PayloadHash);
+                run.FailedTypes.Add(batch.EntityType);
+                if (tracker.RecordFailure(batch.EntityType) < ManagerBatchFailureTracker.Threshold)
+                {
+                    return error;
+                }
+
+                tracker.Clear(batch.EntityType);
                 return await IsolateAsync(run, batch, error, _ => ManagerSyncHoldReasons.ServerError, true, cancellationToken);
             case ManagerSyncErrorKind.EpochConflict:
                 run.Conflicts.Add(batch.EntityType);
@@ -196,13 +200,14 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         return null;
     }
 
-    private sealed class Run(ManagerSessionPlan plan, Guid sessionId, List<string> failedHashes)
+    private sealed class Run(ManagerSessionPlan plan, Guid sessionId, List<ManagerSyncEntityType> failedTypes)
     {
         public ManagerSessionPlan Plan { get; } = plan;
 
         public Guid SessionId { get; } = sessionId;
 
-        public List<string> FailedHashes { get; } = failedHashes;
+        /// <summary>Types that got a 5xx on a healthy cycle in this session; each counts once toward isolation.</summary>
+        public List<ManagerSyncEntityType> FailedTypes { get; } = failedTypes;
 
         public List<ManagerSyncEntityType> Conflicts { get; } = [];
 
