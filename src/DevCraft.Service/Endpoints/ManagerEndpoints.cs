@@ -70,8 +70,16 @@ public static class ManagerEndpoints
         });
 
         // Sync Now (TASK-105): wakes the background loop and returns at once; a running cycle finishes first, never two at a time.
-        manager.MapPost("/sync", (ManagerSyncWakeup wakeup) =>
+        // Refused like Reconcile when no cycle would run, so the operator is not told a sync was requested (review S5).
+        manager.MapPost("/sync", async (ManagerSyncSettingsStore settingsStore, ManagerSyncStateStore stateStore, ManagerSyncWakeup wakeup, CancellationToken cancellationToken) =>
         {
+            var settings = await settingsStore.GetAsync(cancellationToken);
+            var state = await stateStore.GetAsync(cancellationToken);
+            if (!SyncCanRun(state, ManagerSyncSettingsStore.EffectiveOrigin(settings)))
+            {
+                return Results.Conflict(new { ok = false, error = ManagerSyncMessages.NotConnected });
+            }
+
             wakeup.Wake();
             return Results.Accepted(value: new { ok = true });
         });

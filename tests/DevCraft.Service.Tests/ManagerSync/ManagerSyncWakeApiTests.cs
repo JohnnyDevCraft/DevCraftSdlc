@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using DevCraft.Core.Domain.ManagerSync;
+using DevCraft.Core.ManagerSync;
 
 namespace DevCraft.Service.Tests.ManagerSync;
 
@@ -13,6 +15,7 @@ public class ManagerSyncWakeApiTests
     {
         using var factory = new ServiceFactory();
         var client = factory.Authorized();
+        ManagerReconcileApiTests.Seed(factory, ManagerSyncConnectionStatus.Connected, "[]");
         Assert.False(await ManagerSyncWakeProbe.WokenAsync(factory));
 
         var response = await client.PostAsync("/api/manager/sync", null);
@@ -21,6 +24,22 @@ public class ManagerSyncWakeApiTests
         Assert.True((await response.Content.ReadFromJsonAsync<JsonObject>())!["ok"]!.GetValue<bool>());
         Assert.True(await ManagerSyncWakeProbe.WokenAsync(factory));
         Assert.False(ManagerSyncWakeProbe.Wakeup(factory).TakeReconcile());
+    }
+
+    /// <summary>Review S5: Sync Now is refused like Reconcile when no cycle would run, instead of answering "ok".</summary>
+    [Fact]
+    public async Task SyncNowWhenNotConnectedIsRefused()
+    {
+        using var factory = new ServiceFactory();
+        var client = factory.Authorized();
+
+        var response = await client.PostAsync("/api/manager/sync", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.False(body!["ok"]!.GetValue<bool>());
+        Assert.Equal(ManagerSyncMessages.NotConnected, body["error"]!.GetValue<string>());
+        Assert.False(await ManagerSyncWakeProbe.WokenAsync(factory));
     }
 
     [Fact]
