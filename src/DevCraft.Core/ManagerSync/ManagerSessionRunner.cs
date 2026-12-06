@@ -33,8 +33,13 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         }
 
         var run = new Run(plan, open.Session!.Id, failed);
-        foreach (var batch in builder.Build(plan.Records, plan.SyncType))
+        foreach (var built in builder.Build(plan.Records, plan.SyncType))
         {
+            if (WithoutChildrenOfHeld(run, built) is not { } batch)
+            {
+                continue;
+            }
+
             if (await SendAsync(run, batch, isolatingServerErrors: false, cancellationToken) is { } stop)
             {
                 run.Error = stop;
@@ -70,6 +75,40 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         }
 
         return (null, new ManagerSyncError(ManagerSyncErrorKind.Conflict, 200, "Manager did not open a new sync session."));
+    }
+
+    /// <summary>
+    /// The batch without records whose parent this session held or skipped: they would be refused for a missing parent and
+    /// held for good, while left unsent the next scan holds them as waiting for the parent and releases them with it (R22,
+    /// R25a). Returns null when nothing is left to send.
+    /// </summary>
+    private static ManagerBuiltBatch? WithoutChildrenOfHeld(Run run, ManagerBuiltBatch batch)
+    {
+        if (run.Blocked.Count == 0)
+        {
+            return batch;
+        }
+
+        var kept = new List<ManagerOutgoingRecord>(batch.Records.Count);
+        foreach (var record in batch.Records)
+        {
+            if (record.Parents?.Any(run.Blocked.Contains) == true)
+            {
+                run.Blocked.Add(record.Ref);
+            }
+            else
+            {
+                kept.Add(record);
+            }
+        }
+
+        if (kept.Count == batch.Records.Count)
+        {
+            return batch;
+        }
+
+        run.AllProcessed = false;
+        return kept.Count == 0 ? null : ManagerBatchBuilder.Create(batch.EntityType, kept);
     }
 
     /// <summary>Sends one batch; returns the error that stops the session, or null when the batch is done (processed or isolated).</summary>
@@ -137,6 +176,7 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         if (batch.Records.Count == 1)
         {
             var record = batch.Records[0];
+            run.Blocked.Add(record.Ref);
             if (await store.SetHeldAsync(record.Ref.EntityType, record.Ref.SourceId, reason(record), cancellationToken))
             {
                 run.Held++;
@@ -165,6 +205,9 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         public List<string> FailedHashes { get; } = failedHashes;
 
         public List<ManagerSyncEntityType> Conflicts { get; } = [];
+
+        /// <summary>Records held in this session, and their children that were therefore not sent.</summary>
+        public HashSet<ManagerSyncRef> Blocked { get; } = [];
 
         public int NextBatchNumber { get; set; } = 1;
 

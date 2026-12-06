@@ -284,4 +284,35 @@ public class ManagerSessionRunnerTests
             Assert.Equal(ManagerSyncErrorKind.ServerFailure, push.Error!.Kind);
         }
     }
+
+    [Fact]
+    public async Task ChildOfARecordHeldInTheSessionIsNotSent()
+    {
+        using var db = new ManagerSyncDb();
+        var tree = db.AddTree("Shop", "https://github.com/o/shop.git", 1);
+        var engine = new ManagerSyncTestEngine(db);
+        var projectFixed = false;
+        engine.Api.OnPutBatch = call => call.Batch.EntityType switch
+        {
+            "projects" when !projectFixed => FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.Validation, 422, "The data.name is invalid."),
+            "repos" or "work_item_projects" or "features" when !projectFixed =>
+                FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.Validation, 422, "The parent project does not exist."),
+            _ => null,
+        };
+
+        var first = await engine.ScanAndRunAsync();
+
+        Assert.Equal(1, first.Held);
+        Assert.DoesNotContain(engine.Api.Batches, b => b.Contains(tree.Repo.Id) || b.Contains(tree.Feature.Id) || b.Contains(tree.Doc.Id));
+        Assert.Null(db.Record(ManagerSyncEntityType.Repos, tree.Repo.Id).HeldReason);
+        Assert.NotEqual(ManagerSyncSessionStatus.Completed, first.CompletedAs);
+
+        // The operator fixes the project; its children were never refused, so they follow it up.
+        projectFixed = true;
+        db.Write(context => context.Projects.Single().Name = "Shop fixed");
+        await engine.ScanAndRunAsync();
+
+        Assert.All(db.Records(), r => Assert.Null(r.HeldReason));
+        Assert.All(db.Records(), r => Assert.Equal(r.Revision, r.AcknowledgedRevision));
+    }
 }
