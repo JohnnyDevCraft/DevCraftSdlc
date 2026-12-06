@@ -1,14 +1,14 @@
 using System.Globalization;
 using DevCraft.Core.Domain;
 using DevCraft.Core.ManagerSync.Dtos;
-using DevCraft.Core.Secrets;
 using DevCraft.Core.Workflow;
 
 namespace DevCraft.Core.ManagerSync;
 
 /// <summary>
-/// Projects local entities to the allowlisted Manager DTOs (R17, R18): URL credentials stripped, <c>LastError</c> and
-/// <c>CleanupError</c> redacted, timestamps stamped UTC with <c>Z</c>, GUIDs lowercase, enums by name.
+/// Projects local entities to the allowlisted Manager DTOs (R17, R18): URL credentials and token query parameters stripped,
+/// <c>LastError</c> and <c>CleanupError</c> redacted, secrets masked in log content and document contents, timestamps
+/// stamped UTC with <c>Z</c>, GUIDs lowercase, enums by name.
 /// </summary>
 public sealed class ManagerSyncMapper(ManagerErrorRedactor redactor)
 {
@@ -17,7 +17,7 @@ public sealed class ManagerSyncMapper(ManagerErrorRedactor redactor)
     public ProjectDto Map(Project project) => new(
         project.Name,
         project.Description,
-        UrlCredentials.StripFromUrl(project.RemoteRepoUrl),
+        ManagerSyncContentRedactor.CleanUrl(project.RemoteRepoUrl),
         project.Architecture,
         project.Discovery,
         project.Theme,
@@ -46,7 +46,7 @@ public sealed class ManagerSyncMapper(ManagerErrorRedactor redactor)
         item.AcceptanceCriteria,
         item.System.ToString(),
         item.ExternalId,
-        UrlCredentials.StripFromUrl(item.ExternalUrl),
+        ManagerSyncContentRedactor.CleanUrl(item.ExternalUrl),
         Timestamp(item.DateCreated),
         item.Status.ToString(),
         Timestamp(item.DateCompleted),
@@ -74,21 +74,21 @@ public sealed class ManagerSyncMapper(ManagerErrorRedactor redactor)
         Id(feature.WorkItemId),
         feature.IsActive,
         feature.RunRequested,
-        UrlCredentials.StripFromUrl(feature.PullRequestUrl),
+        ManagerSyncContentRedactor.CleanUrl(feature.PullRequestUrl),
         Timestamp(feature.StatusChangedAt));
 
-    public FeatureDocDto Map(FeatureDoc doc) => new(
-        Id(doc.FeatureId),
-        doc.Type.ToString(),
-        doc.FileName,
-        doc.Contents,
-        ManagerSyncCanonicalJson.ContentHash(doc.Contents));
+    /// <summary>The contents are redacted, and <c>content_hash</c> is taken over the redacted text that is sent.</summary>
+    public FeatureDocDto Map(FeatureDoc doc)
+    {
+        var contents = ManagerSyncContentRedactor.RedactText(doc.Contents) ?? "";
+        return new(Id(doc.FeatureId), doc.Type.ToString(), doc.FileName, contents, ManagerSyncCanonicalJson.ContentHash(contents));
+    }
 
     public FeatureLogDto Map(FeatureLog log) => new(
         Id(log.FeatureId),
         log.Type.ToString(),
         log.Status.ToString(),
-        log.Content,
+        ManagerSyncContentRedactor.RedactText(log.Content),
         Timestamp(log.LogDate),
         AuthorName: "",
         AuthorType(log));
