@@ -3,7 +3,7 @@ import { Subject } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SettingsComponent } from './settings.component';
-import { ApiService } from '../../core/api.service';
+import { ApiError, ApiService } from '../../core/api.service';
 import { ConnectionService } from '../../core/connection.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService, ServiceEvent } from '../../core/events.service';
@@ -81,9 +81,9 @@ async function render() {
       default: 'konsole',
       selected: '',
       terminals: [
-        { id: 'gnome-terminal', name: 'GNOME Terminal', available: false },
-        { id: 'konsole', name: 'Konsole', available: true },
-        { id: 'kitty', name: 'kitty', available: true },
+        { id: 'gnome-terminal', name: 'GNOME Terminal', available: false, close: 'OnExit' },
+        { id: 'konsole', name: 'Konsole', available: true, close: 'OnExit' },
+        { id: 'kitty', name: 'kitty', available: true, close: 'Limited' },
       ],
     }),
     scanAgentSystems: vi.fn().mockResolvedValue({ found: ['Claude Code'], missing: ['Codex'] }),
@@ -429,6 +429,35 @@ describe('Settings', () => {
     Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
     await settle(fixture);
     expect(api.saveSettings.mock.calls[0][0].terminal).toEqual({ default: 'kitty' });
+  });
+
+  it('labels terminals whose window may stay open, and explains the chosen one', async () => {
+    const { fixture, element } = await render();
+    const select = element.querySelector('select[name="terminal"]') as HTMLSelectElement;
+    const labels = Array.from(select.options).map((o) => o.textContent?.trim());
+    expect(labels).toContain('Konsole');
+    expect(labels).toContain('kitty (window may stay open)');
+    select.value = 'kitty';
+    select.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    expect(element.querySelector('[data-terminal-close]')?.textContent).toContain('may stay open after the run ends');
+    select.value = 'konsole';
+    select.dispatchEvent(new Event('change'));
+    await settle(fixture);
+    expect(element.querySelector('[data-terminal-close]')?.textContent).toContain('closes by itself');
+  });
+
+  it('shows the service message when a terminal choice is refused, and does not mark the settings saved', async () => {
+    const { fixture, element, api, dialogs } = await render();
+    const refusal = "Terminal 'kitty' is not detected on this computer, so it was not saved. Detected terminals: konsole.";
+    api.saveSettings.mockRejectedValueOnce(new ApiError(400, refusal, null));
+    const select = element.querySelector('select[name="terminal"]') as HTMLSelectElement;
+    select.value = 'kitty';
+    select.dispatchEvent(new Event('change'));
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
+    await settle(fixture);
+    expect(dialogs.error).toHaveBeenCalledWith(refusal);
+    expect(dialogs.info).not.toHaveBeenCalledWith('Settings saved. Restart the service to apply.');
   });
 
   it('rescan reloads the terminal list', async () => {

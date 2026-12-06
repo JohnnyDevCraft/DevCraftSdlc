@@ -1,0 +1,18 @@
+namespace DevCraft.Core.Automation;
+
+/// <summary>The Feature and Work Item log texts for run endings DevCraft writes itself (Spec R3.5, R10). One place per text.</summary>
+public static class RunMessages
+{
+    public const string ExitedWithoutReport = "The agent exited without completing the step.";
+    public const string WindowClosed = "The agent's terminal window was closed before the agent completed the step.";
+    public const string Canceled = "The run was canceled; DevCraft stopped its agent and closed its terminal window.";
+    public const string ServiceStopped = "The run was stopped because the DevCraft service stopped. It starts again under the stage rules when the service is back.";
+    public const string ServiceRestarted = "The run was stopped because the DevCraft service restarted. It starts again under the stage rules.";
+    public const string ReleasedAfterRestart = "The run was released after the service restarted: its agent process no longer exists.";
+    public const string Stopping = "The DevCraft service is stopping; no new agent runs can start. Try again after it restarts.";
+
+    public static string TimedOut(TimeSpan timeout) => $"The agent was stopped after the {timeout.TotalMinutes:0}-minute timeout.";
+
+    public static string TerminalFellBack(string preferred, string? used) =>
+        $"The preferred terminal '{preferred}' is not available on this machine, so the run opened in '{used ?? "the platform default"}'. Choose an installed terminal in Settings.";
+}

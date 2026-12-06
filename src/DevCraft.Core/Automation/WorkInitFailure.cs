@@ -30,6 +30,6 @@ public sealed record WorkInitFailure(Guid RunId, bool AuthRequired, bool Interac
             return null;
         }
 
-        return new WorkInitFailure(last.Id, last.Payload == AuthRequiredPayload, last.Interactive);
+        return new WorkInitFailure(last.Id, last.Payload == AuthRequiredPayload, last.Attended);
     }
 }

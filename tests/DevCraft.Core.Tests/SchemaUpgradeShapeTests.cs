@@ -161,7 +161,7 @@ public class SchemaUpgradeShapeTests
             Assert.Equal(4, failure.FromVersion);
             Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, failure.TargetVersion);
             Assert.Equal("data for version 5", failure.Step);
-            Assert.StartsWith("Database upgrade from schema version 4 to 10 failed at data for version 5:", failure.Message);
+            Assert.StartsWith("Database upgrade from schema version 4 to 11 failed at data for version 5:", failure.Message);
         }
 
         using (var context = directory.CreateContext())
@@ -228,13 +228,13 @@ public class SchemaUpgradeShapeTests
     [Theory]
     [InlineData("SqlServer")]
     [InlineData("MySql")]
-    public void Version10_PlannedSql_MatchesModelPerProvider(string provider)
+    public void Version11_PlannedSql_MatchesModelPerProvider(string provider)
     {
         using var context = SchemaShapes.ProviderContext(provider);
         var model = context.GetService<IDesignTimeModel>().Model.GetRelationalModel();
         var sql = context.GetService<ISqlGenerationHelper>();
 
-        var planned = SchemaUpgrader.PlannedSql(context, 9);
+        var planned = SchemaUpgrader.PlannedSql(context, 10);
 
         foreach (var name in new[] { "ManagerSyncSettings", "ManagerSyncStates", "ManagerSyncRecords", "ManagerDirectiveJournal" })
         {

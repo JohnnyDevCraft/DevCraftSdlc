@@ -47,6 +47,7 @@ public class TerminalCatalogTests
         { TerminalPlatform.MacOS, "wezterm", "/usr/bin/open", ["-na", "WezTerm", "--args", "start", "--", "/bin/sh", "/d/a.command"] },
         { TerminalPlatform.Linux, "x-terminal-emulator", "x-terminal-emulator", ["-e", "/bin/sh", "/d/a.sh"] },
         { TerminalPlatform.Linux, "gnome-terminal", "gnome-terminal", ["--", "/bin/sh", "/d/a.sh"] },
+        { TerminalPlatform.Linux, "ptyxis", "ptyxis", ["--", "/bin/sh", "/d/a.sh"] },
         { TerminalPlatform.Linux, "konsole", "konsole", ["-e", "/bin/sh", "/d/a.sh"] },
         { TerminalPlatform.Linux, "xfce4-terminal", "xfce4-terminal", ["-x", "/bin/sh", "/d/a.sh"] },
         { TerminalPlatform.Linux, "tilix", "tilix", ["-e", "/bin/sh", "/d/a.sh"] },
@@ -58,7 +59,7 @@ public class TerminalCatalogTests
         { TerminalPlatform.Windows, "windows-terminal", "wt.exe", ["new-tab", "--title", "DevCraft", "pwsh", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", @"C:\d\a.ps1"] },
         { TerminalPlatform.Windows, "pwsh", "pwsh.exe", ["-NoLogo", "-ExecutionPolicy", "Bypass", "-File", @"C:\d\a.ps1"] },
         { TerminalPlatform.Windows, "powershell", "powershell.exe", ["-NoLogo", "-ExecutionPolicy", "Bypass", "-File", @"C:\d\a.ps1"] },
-        { TerminalPlatform.Windows, "cmd", "cmd.exe", ["/k", "pwsh", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", @"C:\d\a.ps1"] },
+        { TerminalPlatform.Windows, "cmd", "cmd.exe", ["/c", "pwsh", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", @"C:\d\a.ps1"] },
     };
 
     [Theory]
@@ -72,6 +73,70 @@ public class TerminalCatalogTests
 
         Assert.Equal(file, launch.File);
         Assert.Equal(arguments, launch.Arguments);
+    }
+
+    /// <summary>How DevCraft can close each terminal's window (Spec R3.4, R5.4). Every entry is listed on purpose.</summary>
+    public static TheoryData<TerminalPlatform, string, TerminalClose> Closes => new()
+    {
+        { TerminalPlatform.MacOS, "terminal", TerminalClose.Limited },
+        { TerminalPlatform.MacOS, "iterm2", TerminalClose.Limited },
+        { TerminalPlatform.MacOS, "ghostty", TerminalClose.OnExit },
+        { TerminalPlatform.MacOS, "kitty", TerminalClose.OnExit },
+        { TerminalPlatform.MacOS, "alacritty", TerminalClose.OnExit },
+        { TerminalPlatform.MacOS, "wezterm", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "x-terminal-emulator", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "gnome-terminal", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "ptyxis", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "konsole", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "xfce4-terminal", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "tilix", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "kitty", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "alacritty", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "wezterm", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "ghostty", TerminalClose.OnExit },
+        { TerminalPlatform.Linux, "xterm", TerminalClose.OnExit },
+        { TerminalPlatform.Windows, "windows-terminal", TerminalClose.OnExit },
+        { TerminalPlatform.Windows, "pwsh", TerminalClose.OnExit },
+        { TerminalPlatform.Windows, "powershell", TerminalClose.OnExit },
+        { TerminalPlatform.Windows, "cmd", TerminalClose.OnExit },
+    };
+
+    [Fact]
+    public void EveryEntry_HasCloseCapability_PerPlatform()
+    {
+        var expected = Closes.Select(row => ((TerminalPlatform)row[0], (string)row[1], (TerminalClose)row[2])).ToList();
+
+        var actual = Enum.GetValues<TerminalPlatform>().SelectMany(p => TerminalCatalog.For(p).Select(t => (p, t.Id, t.Close))).ToList();
+
+        Assert.Equal(expected.OrderBy(e => e.ToString()), actual.OrderBy(a => a.ToString()));
+    }
+
+    [Fact]
+    public void Linux_IncludesPtyxis_WithScriptArgv()
+    {
+        var entry = TerminalCatalog.Find(TerminalPlatform.Linux, "ptyxis");
+
+        Assert.NotNull(entry);
+        Assert.Equal("Ptyxis", entry.Name);
+        Assert.True(entry.Detect(new TerminalProbe(n => n == "ptyxis", _ => false, "/home/me", null)));
+        var (file, arguments) = TerminalCommand.For(TerminalPlatform.Linux, "/d/a.sh", "pwsh", n => n == "ptyxis");
+        Assert.Equal("ptyxis", file);
+        Assert.Equal(["--", "/bin/sh", "/d/a.sh"], arguments);
+    }
+
+    [Fact]
+    public void WindowsCmd_UsesSlashC()
+    {
+        var launch = TerminalCatalog.Find(TerminalPlatform.Windows, "cmd")!.Launch(@"C:\d\a.ps1", "pwsh");
+
+        Assert.Equal("/c", launch.Arguments[0]);
+        Assert.DoesNotContain("/k", launch.Arguments);
+    }
+
+    [Fact]
+    public void Launch_CarriesTheCatalogId()
+    {
+        Assert.Equal("ptyxis", TerminalCatalog.Find(TerminalPlatform.Linux, "ptyxis")!.Launch("/d/a.sh", "pwsh").Id);
     }
 
     [Fact]
@@ -116,6 +181,8 @@ public class TerminalCommandTests
 
         Assert.Equal("xterm", launch.File);
         Assert.Contains(selected, launch.Warning);
+        Assert.Equal("xterm", launch.Id);
+        Assert.Equal(selected, launch.FellBackFrom);
     }
 
     [Fact]

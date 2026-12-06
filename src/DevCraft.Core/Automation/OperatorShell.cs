@@ -22,8 +22,28 @@ public sealed class OperatorShell(string? configuredExecutable = null, bool? win
         : ["-l", "-i", "-c", commandLine];
 
     public string Quote(string value) => _windows
-        ? "'" + value.Replace("'", "''") + "'"
+        ? "'" + QuotePowerShellContent(value) + "'"
         : "'" + value.Replace("'", "'\\''") + "'";
+
+    /// <summary>
+    /// PowerShell treats the typographic single quotes (U+2018, U+2019, U+201A, U+201B) as delimiters too, so each
+    /// one is doubled like the ASCII apostrophe, as <c>CodeGeneration.EscapeSingleQuotedStringContent</c> does.
+    /// </summary>
+    private static string QuotePowerShellContent(string value)
+    {
+        var builder = new StringBuilder(value.Length + 2);
+        foreach (var c in value)
+        {
+            if (c is '\'' or '\u2018' or '\u2019' or '\u201A' or '\u201B')
+            {
+                builder.Append(c);
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
+    }
 
     public ProcessStartInfo CreateStartInfo(string commandLine, string workingDirectory)
     {

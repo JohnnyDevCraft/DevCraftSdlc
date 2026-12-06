@@ -3,12 +3,15 @@ using DevCraft.Core.Data;
 namespace DevCraft.Core.Tests.ManagerSync;
 
 /// <summary>
-/// Schema version 10 adds the Manager sync tables and <c>FeatureLogs.Origin</c> (R34, D9, D10). The live Mac database is
-/// at version 8, so the upgrade is tested from 8 as well as from 9.
+/// Schema version 11 (2.0.0-beta.14) adds the Manager sync tables and <c>FeatureLogs.Origin</c> (R34, D9, D10). Released
+/// beta.13 installs are at version 10; the live Mac database is at version 8, so the upgrade is tested from 8, 9 and 10.
 /// </summary>
-public class SchemaUpgradeV10Tests
+public class SchemaUpgradeV11Tests
 {
     private static readonly string[] NewTables = ["ManagerSyncSettings", "ManagerSyncStates", "ManagerSyncRecords", "ManagerDirectiveJournal"];
+
+    [Fact]
+    public void UpgradesFromV10KeepingData() => UpgradesKeepingData(10);
 
     [Fact]
     public void UpgradesFromV9KeepingData() => UpgradesKeepingData(9);
@@ -36,7 +39,7 @@ public class SchemaUpgradeV10Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(10, context.SchemaInfo.Select(s => s.Version).Single());
+            Assert.Equal(11, context.SchemaInfo.Select(s => s.Version).Single());
             var shapeAfter = SchemaShapes.Describe(context);
             foreach (var table in NewTables)
             {

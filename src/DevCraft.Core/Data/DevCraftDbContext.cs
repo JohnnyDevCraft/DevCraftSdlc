@@ -58,6 +58,7 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
         configurationBuilder.Properties<AutomationLevel>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<AgentRunKind>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<AgentRunOutcome>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<AgentRunEndReason>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<RepoCleanupStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ProjectLinkSource>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ManagerSyncConnectionStatus>().HaveConversion<string>().HaveMaxLength(32);

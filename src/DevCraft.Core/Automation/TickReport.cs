@@ -25,6 +25,9 @@ public sealed class TickReport
     /// <summary>The built-in agent did not resolve; the service should rescan agent systems (R10, TASK-018).</summary>
     public bool RescanAgents { get; set; }
 
+    /// <summary>When the next stop step falls due (a settle or grace period ending), so the loop does not wait its full interval (TASK-051).</summary>
+    public TimeSpan? WakeAfter { get; set; }
+
     /// <summary>Why each waiting Work Item found no Repo Group, per needed Project and group checked (AFC-5).</summary>
     public Dictionary<Guid, List<CopyBlock>> WaitReasons { get; } = [];
 

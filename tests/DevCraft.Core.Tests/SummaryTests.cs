@@ -56,7 +56,7 @@ public class SummaryTests
         public FakeAgentLauncher Launcher { get; } = new();
 
         public AutomationEngine Engine() =>
-            new(Context, Options, Clock, Launcher, new FakeGitInspector(), new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(Options));
+            new(Context, Options, Clock, Launcher, Launcher, new FakeGitInspector(), new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(Options));
 
         public SummaryStartResult Start(SummaryType level, string scale = SituationSettings.Weeks, BuiltInAgentChoice? agent = null) =>
             Engine().StartSummary(level, scale, agent);

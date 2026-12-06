@@ -2,20 +2,12 @@ using System.Diagnostics;
 
 namespace DevCraft.Cli.Tests.Beta13;
 
-/// <summary>The release version is 2.0.0-beta.13 everywhere it is current (WI-128 R36, TEST-151).</summary>
+/// <summary>
+/// The release version is 2.0.0-beta.13 everywhere it is current (Spec R12.2, TEST-070). It replaces the Beta 12
+/// version test, so only one current-version test is active.
+/// </summary>
 public sealed class CurrentVersionTests
 {
-    private static string RepoRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "DevCraft.slnx")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-    }
-
     [Fact]
     public void CurrentVersionIsBeta13()
     {
@@ -27,34 +19,39 @@ public sealed class CurrentVersionTests
     [InlineData("src/DevCraft.UI/package.json")]
     [InlineData("src/DevCraft.UI/package-lock.json")]
     [InlineData("README.md")]
-    [InlineData("docs/parity-inventory.md")]
     public void VersionFilesSayBeta13AndNotBeta12(string relative)
     {
-        var text = File.ReadAllText(Path.Combine(RepoRoot(), relative));
+        var text = RepoFiles.Read(relative);
 
         Assert.Contains("2.0.0-beta.13", text);
         Assert.DoesNotContain("2.0.0-beta.12", text);
     }
 
+    [Fact]
+    public void ReadmeHasBothInstallerExamplesOnBeta13()
+    {
+        var readme = RepoFiles.Read("README.md");
+
+        Assert.Contains("DEVCRAFT_VERSION=\"2.0.0-beta.13\"", readme);
+        Assert.Contains("$env:DEVCRAFT_VERSION=\"2.0.0-beta.13\"", readme);
+    }
+
     /// <summary>
-    /// The tracked files that may still name the previous version: feature history in <c>.devcraft/AGENT.md</c> and the
-    /// tests that check it, the schema history comment, the Beta 12 test folder, this test, the Manager rollback steps and
-    /// release notes.
+    /// Tracked files that may still name the previous version: feature history in <c>.devcraft/AGENT.md</c> (and the
+    /// test that pins it), the schema history comment, the parity inventory written for beta.12, this test, and release notes.
     /// </summary>
     private static readonly string[] HistoricalBeta12Files =
     [
         ".devcraft/AGENT.md",
-        "src/DevCraft.Core/Data/SchemaUpgrader.cs",
         "tests/DevCraft.Cli.Tests/ShippedProfileDocsTests.cs",
+        "src/DevCraft.Core/Data/SchemaUpgrader.cs",
         "tests/DevCraft.Cli.Tests/Beta13/CurrentVersionTests.cs",
-        // The rollback steps name the previous version on purpose.
-        "MANAGER-SETUP.md",
     ];
 
     [Fact]
     public async Task GitGrepFindsBeta12OnlyInHistoryAndReleaseNotes()
     {
-        ProcessStartInfo info = new("git") { WorkingDirectory = RepoRoot(), RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        ProcessStartInfo info = new("git") { WorkingDirectory = RepoFiles.Root(), RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (string argument in new[] { "grep", "-l", "--fixed-strings", "2.0.0-beta.12" })
         {
             info.ArgumentList.Add(argument);
@@ -71,9 +68,7 @@ public sealed class CurrentVersionTests
         Assert.True(git.ExitCode <= 1, $"git grep failed ({git.ExitCode}): {failure}");
         string[] files = found.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         Assert.All(files, file => Assert.True(
-            HistoricalBeta12Files.Contains(file)
-                || file.StartsWith("tests/DevCraft.Cli.Tests/Beta12/", StringComparison.Ordinal)
-                || file.Contains("release-notes", StringComparison.OrdinalIgnoreCase),
+            HistoricalBeta12Files.Contains(file) || file.Contains("release-notes", StringComparison.OrdinalIgnoreCase),
             $"{file} names 2.0.0-beta.12 but is not history or release notes"));
     }
 }

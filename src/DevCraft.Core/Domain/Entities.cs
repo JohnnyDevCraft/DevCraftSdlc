@@ -466,8 +466,38 @@ public class AgentRun
     /// <summary>Set when the agent reported completion or a block through the API.</summary>
     public bool Reported { get; set; }
 
-    /// <summary>The run opened in an interactive console window for the operator (RT-12).</summary>
+    /// <summary>
+    /// The run opened in an interactive console window (RT-12). Since 2.0.0-beta.13 every tracked run does (Spec R1.1);
+    /// the flag stays for older rows and the API.
+    /// </summary>
     public bool Interactive { get; set; }
+
+    /// <summary>
+    /// The operator started or is expected to watch this run (Spec R1.6): automation None, a Gated step the operator ran,
+    /// or "Run Init interactively". Attended runs have no agent timeout; unattended runs keep the beta.12 timeout.
+    /// </summary>
+    public bool Attended { get; set; }
+
+    /// <summary>UTC start time of the supervisor script (<see cref="ProcessId"/>), so a reused PID is never mistaken for it.</summary>
+    public DateTime? ProcessStartedAt { get; set; }
+
+    /// <summary>The Unix session id of the run's terminal session; null on Windows and for runs before 2.0.0-beta.13.</summary>
+    public int? SessionId { get; set; }
+
+    /// <summary>The catalog id of the terminal the run actually opened in, after any fallback.</summary>
+    public string? TerminalId { get; set; }
+
+    /// <summary>A window id or tty the terminal exposes for closing just this window, when it has one.</summary>
+    public string? WindowHandle { get; set; }
+
+    /// <summary>When DevCraft asked the session to stop; set together with <see cref="EndReason"/> (Spec R4.6).</summary>
+    public DateTime? StopRequestedAt { get; set; }
+
+    /// <summary>When DevCraft force-stopped a session that did not end within the grace period.</summary>
+    public DateTime? StopForcedAt { get; set; }
+
+    /// <summary>Why the run ended or is stopping (Spec R10).</summary>
+    public AgentRunEndReason? EndReason { get; set; }
 
     public DateTime? ReportedAt { get; set; }
 

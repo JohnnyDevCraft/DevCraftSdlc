@@ -45,6 +45,6 @@ public sealed class ManagerSetupDocTests
         string notes = File.ReadAllText(Path.Combine(RepoRoot(), "docs", "release-notes", "v2.0.0-beta.13.md"));
 
         Assert.Contains("WI-129", notes);
-        Assert.Contains("schema version 10", notes, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("schema version 11", notes, StringComparison.OrdinalIgnoreCase);
     }
 }

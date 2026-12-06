@@ -147,7 +147,7 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     /// How to handle a tracker that needs an interactive sign-in. An unattended run fails at once with
     /// <c>authRequired</c> so the operator can rerun it interactively; an interactive run asks the operator.
     /// </summary>
-    public static string TrackerSignIn(AgentRun run) => run.Interactive
+    public static string TrackerSignIn(AgentRun run) => run.Attended
         ? "The operator is in this session with you. If the tracker or one of its tools needs a sign-in (a browser login, a device code, a prompt), ask the operator to complete it here, then continue."
         : $$"""
           You are running unattended: no one can answer prompts or complete a browser sign-in. Prefer command-line tools and REST calls that use existing credentials over tools that open a login. If reading the tracker needs an interactive sign-in, do not wait for it: call `POST /api/runs/{{run.Id}}/fail` at once with `{ "reason": "...", "authRequired": true }`, naming the tool and the sign-in it asked for. The operator can then rerun Init interactively.
@@ -227,7 +227,7 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     /// Who is in the session (WI-4 R3.8): an interactive run has the operator in its terminal; an unattended run has
     /// nobody. Either way the run reports through the API.
     /// </summary>
-    public static string SessionLine(AgentRun run) => run.Interactive
+    public static string SessionLine(AgentRun run) => run.Attended
         ? "- You run with full access in a terminal window. The operator is watching this terminal and may answer you here; ask when you need a decision. You still report through the DevCraft API."
         : "- You run unattended with full access. Nobody is watching this session; talk to DevCraft only through its API.";
 

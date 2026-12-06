@@ -17,7 +17,8 @@ public sealed class FeatureOperations(
     OperationRunner runner,
     PullRequestService pullRequests,
     TickCoordinator coordinator,
-    EventHub events)
+    EventHub events,
+    AutomationOptions options)
 {
     private const string Subject = "Feature";
 
@@ -31,9 +32,11 @@ public sealed class FeatureOperations(
         return await Workflow(featureId, context, (w, _) => w.Comment(featureId, context.Author, content), cancellationToken);
     }
 
-    /// <summary>Asks the loop to run the Feature's current step (UI-9, UI-16).</summary>
+    /// <summary>Asks the loop to run the Feature's current step (UI-9, UI-16); refused while the service stops (Spec R6.1).</summary>
     public Task<OperationResult> RunAsync(Guid featureId, OperationContext context, CancellationToken cancellationToken = default) =>
-        Workflow(featureId, context, (w, db) =>
+        options.Stopping
+            ? Task.FromResult(new OperationResult(WorkflowResult.Fail(RunMessages.Stopping)))
+            : Workflow(featureId, context, (w, db) =>
         {
             var allowed = w.CanRun(featureId);
             if (allowed.Ok)

@@ -53,7 +53,7 @@ public class SchemaUpgradeV9Tests
             system.ModelArg = "--model";
             system.Active = true;
             context.SaveChanges();
-            var engine = new AutomationEngine(context, options, new FakeClock(), new FakeAgentLauncher(), new FakeGitInspector(),
+            var engine = new AutomationEngine(context, options, new FakeClock(), new FakeAgentLauncher(), new FakeAgentLauncher(), new FakeGitInspector(),
                 new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(options));
 
             var weeklyRun = engine.StartSummary(SummaryType.Weekly, SituationSettings.Weeks, null);

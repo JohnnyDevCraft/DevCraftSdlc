@@ -40,13 +40,13 @@ public sealed class ServiceControlScreenTests
     public void HealthShown()
     {
         var console = new FakeConsoleInteraction([], [ServiceControlScreen.Status, ServiceControlScreen.Back]);
-        var api = new FakeApi().On("GET", "/api/health", new { status = "running", version = "2.0.0-beta.12", dataFolder = "/data/dc", appConfig = "/bin/AppConfig.json" });
+        var api = new FakeApi().On("GET", "/api/health", new { status = "running", version = "2.0.0-beta.13", dataFolder = "/data/dc", appConfig = "/bin/AppConfig.json" });
 
         new ServiceControlScreen(CliSessions.Create(api, console), () => new RecordingServiceManager()).Run();
 
         Assert.Single(api.Sent("GET", "/api/health"));
         Assert.Contains(console.StatusMessages, m => m == "DevCraft service: running");
-        Assert.Contains(console.StatusMessages, m => m.StartsWith("Health: running v2.0.0-beta.12", StringComparison.Ordinal) && m.Contains("/data/dc"));
+        Assert.Contains(console.StatusMessages, m => m.StartsWith("Health: running v2.0.0-beta.13", StringComparison.Ordinal) && m.Contains("/data/dc"));
     }
 
     [Fact]

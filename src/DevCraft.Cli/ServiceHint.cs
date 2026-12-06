@@ -28,7 +28,7 @@ public static class ServiceHint
         try
         {
             var config = AppConfigStore.Load(DataFolders.AppConfigPath());
-            return For(ServiceManagerFactory.Create(ServicePaths.Default(DataFolders.Resolve(config))));
+            return For(ServiceManagerFactory.Create(ServicePaths.Default(DataFolders.Resolve(config), config.Api.Port)));
         }
         catch (Exception)
         {

@@ -104,6 +104,7 @@ public sealed class TickCoordinator(
     IDbContextFactory<DevCraftDbContext> dbFactory,
     AutomationOptions options,
     IAgentLauncher launcher,
+    ISessionControl sessions,
     IGitInspector git,
     PullRequestService pullRequests,
     EventHub events,
@@ -132,7 +133,7 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options), log);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
             var report = await engine.TickAsync(startup, cancellationToken);
             log.Log(report.LogLevel, "Automation", "tick", report.Summary());
             if (report.RescanAgents && DateTime.UtcNow - _lastRescan >= RescanInterval)
@@ -144,6 +145,11 @@ public sealed class TickCoordinator(
             }
 
             LastReport = report;
+            if (report.WakeAfter is { } wake)
+            {
+                _ = WakeAfterAsync(wake);
+            }
+
             events.Publish("tick");
             return LastReport;
         }
@@ -151,6 +157,71 @@ public sealed class TickCoordinator(
         {
             logger.LogError(exception, "Automation pass failed.");
             return null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private CancellationTokenSource? _wake;
+
+    /// <summary>One replaceable wake timer (code review #5): a newer wake cancels the one before it.</summary>
+    private async Task WakeAfterAsync(TimeSpan wake)
+    {
+        var current = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _wake, current);
+        previous?.Cancel();
+        try
+        {
+            await Task.Delay(wake, current.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            // Not disposed: another wake may still cancel it, and a CancellationTokenSource without a timer holds nothing.
+            Interlocked.CompareExchange(ref _wake, null, current);
+        }
+
+        Trigger();
+    }
+
+    /// <summary>
+    /// The service is stopping (Spec R6.1, TASK-062): refuses new launches at once, waits for the loop lock no longer than
+    /// the budget minus the force reserve, then stops every owned session and releases its run with whatever grace still
+    /// fits before the deadline (code review #1). Returns false when the lock did not come free in time; the startup
+    /// reconcile then settles those runs.
+    /// </summary>
+    public async Task<bool> StopForShutdownAsync(TimeSpan budget)
+    {
+        options.Stopping = true;
+        var deadline = DateTime.UtcNow + budget;
+        using var timeout = new CancellationTokenSource(ServiceShutdown.LockWait(budget));
+        try
+        {
+            await _gate.WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            log.Log(LogLevel.Warning, "Automation", "shutdown", $"The service stopped before the automation loop came free within {ServiceShutdown.LockWait(budget).TotalSeconds:0} s; open runs are settled at the next start.");
+            return false;
+        }
+
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(CancellationToken.None);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
+            engine.StopForShutdown(ServiceShutdown.GraceLeft(deadline - DateTime.UtcNow, options.StopGrace));
+            log.Log(LogLevel.Information, "Automation", "shutdown", "Service stopping: agent sessions stopped and their runs released.");
+            return true;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Stopping agent sessions for the service stop failed.");
+            return false;
         }
         finally
         {
@@ -167,7 +238,7 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options), log);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
             return action(engine, db);
         }
         finally
@@ -186,7 +257,7 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options), log);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
             return await action(engine, db);
         }
         finally

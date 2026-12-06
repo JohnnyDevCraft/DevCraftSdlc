@@ -7,7 +7,7 @@ namespace DevCraft.Core.Tests.ManagerSync;
 public class SqliteUpgradeBackupTests
 {
     /// <summary>The backup name for <see cref="FakeClock"/>'s start time.</summary>
-    private const string BackupName = "devcraft.db.pre-v10-20261201T120000Z";
+    private const string BackupName = "devcraft.db.pre-v11-20261201T120000Z";
 
     [Fact]
     public void WritesBackupBeforeUpgrade()
@@ -18,7 +18,7 @@ public class SqliteUpgradeBackupTests
         using (var context = directory.CreateContext())
         {
             Assert.Equal(0, DatabaseStartup.Initialize(context, new StringWriter(), new RecordingServiceLog(), new FakeClock()));
-            Assert.Equal(10, context.SchemaInfo.Select(s => s.Version).Single());
+            Assert.Equal(11, context.SchemaInfo.Select(s => s.Version).Single());
         }
 
         var backup = directory.File(BackupName);
@@ -43,7 +43,7 @@ public class SqliteUpgradeBackupTests
             Assert.Equal(1, DatabaseStartup.Initialize(context, error, new RecordingServiceLog(), new FakeClock()));
         }
 
-        Assert.StartsWith("Database upgrade from schema version 9 to 10 failed at backup before upgrade:", error.ToString());
+        Assert.StartsWith("Database upgrade from schema version 9 to 11 failed at backup before upgrade:", error.ToString());
         using (var context = directory.CreateContext())
         {
             Assert.Equal(9, context.SchemaInfo.Select(s => s.Version).Single());
@@ -63,7 +63,7 @@ public class SqliteUpgradeBackupTests
         using (var context = directory.CreateContext())
         {
             Assert.Equal(0, DatabaseStartup.Initialize(context, new StringWriter(), null, new FakeClock()));
-            Assert.Equal(10, context.SchemaInfo.Select(s => s.Version).Single());
+            Assert.Equal(11, context.SchemaInfo.Select(s => s.Version).Single());
         }
 
         Assert.Empty(Directory.GetFileSystemEntries(directory.Path, "*.pre-v*"));

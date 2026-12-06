@@ -538,6 +538,12 @@ public static class CatalogEndpoints
             }
 
             system.Name = body.Name;
+            if (!string.Equals(system.Executable, body.Executable, StringComparison.Ordinal))
+            {
+                // The scan resolved the old executable; runs must start the new one (beta.13 smoke, Issues).
+                system.ResolvedPath = null;
+            }
+
             system.Executable = body.Executable;
             system.Arguments = body.Arguments;
             system.InteractiveArguments = body.InteractiveArguments ?? "";

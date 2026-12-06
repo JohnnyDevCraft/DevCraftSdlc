@@ -3,82 +3,12 @@ using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Workflow;
 
+using Harness = DevCraft.Core.Tests.EngineHarness;
+
 namespace DevCraft.Core.Tests;
 
 public class AutomationEngineTests
 {
-    private sealed class Harness : IDisposable
-    {
-        public Harness(int maxAgents = 2)
-        {
-            Context = Directory.CreateContext();
-            Options = new AutomationOptions
-            {
-                DataFolder = Directory.Path,
-                MaxConcurrentAgents = maxAgents,
-                AgentTimeout = TimeSpan.FromMinutes(60),
-                ApiBaseUrl = "http://127.0.0.1:5517",
-                ApiToken = "token",
-            };
-            System = new AgentSystem { Name = "Claude Code", Executable = "claude", Arguments = "-p", ModelArg = "--model", ThinkingLevelArg = "--effort" };
-            Model = new AgentSystemModel { Name = "opus", Value = "opus", AgentSystem = System };
-            Context.AgentSystems.Add(System);
-            Context.SaveChanges();
-            Group = new RepoGroup { Name = "A", Path = Path.Combine(Directory.Path, "groupA"), SortOrder = 1 };
-            Context.RepoGroups.Add(Group);
-            Context.SaveChanges();
-        }
-
-        public TestDirectory Directory { get; } = new();
-        public DevCraftDbContext Context { get; }
-        public AutomationOptions Options { get; }
-        public FakeClock Clock { get; } = new();
-        public FakeAgentLauncher Launcher { get; } = new();
-        public FakeGitInspector Git { get; } = new();
-        public FakeShellRunner Shell { get; } = new();
-        public RecordingServiceLog Log { get; } = new();
-        public AgentSystem System { get; }
-        public AgentSystemModel Model { get; }
-        public RepoGroup Group { get; }
-
-        public AutomationEngine Engine() =>
-            new(Context, Options, Clock, Launcher, Git, new PullRequestService(Shell), new AgentPromptBuilder(Options), Log);
-
-        public Agent AddAgent(FeatureStatus status, bool gated = false, Project? project = null)
-        {
-            var agent = new Agent { Name = status + " agent", System = System, Model = Model, Status = status, Gated = gated, Project = project };
-            Context.Agents.Add(agent);
-            Context.SaveChanges();
-            return agent;
-        }
-
-        public Repo AddRepo(Project project, RepoGroup group, string folder = "repo")
-        {
-            var repo = new Repo { Project = project, RepoGroup = group, FolderName = folder };
-            Context.Repos.Add(repo);
-            Context.SaveChanges();
-            return repo;
-        }
-
-        public Feature AddFeature(FeatureStatus status, AutomationLevel automation, bool withRepo = true)
-        {
-            var (project, _, feature) = Seed.Feature(Context, status, automation);
-            if (withRepo)
-            {
-                feature.Repo = AddRepo(project, Group, project.Name);
-                Context.SaveChanges();
-            }
-
-            return feature;
-        }
-
-        public void Dispose()
-        {
-            Context.Dispose();
-            Directory.Dispose();
-        }
-    }
-
     [Fact]
     public async Task Tick_FullAutomation_StartsStepAgentAndLogsStart()
     {
@@ -158,12 +88,13 @@ public class AutomationEngineTests
 
         await h.Engine().TickAsync();
 
-        Assert.True(Assert.Single(h.Launcher.Launches).Interactive);
+        Assert.Single(h.Launcher.Launches);
         Assert.True(h.Context.AgentRuns.Single().Interactive);
+        Assert.True(h.Context.AgentRuns.Single().Attended);
     }
 
     [Fact]
-    public async Task Tick_FullRunRequested_StaysInBackground()
+    public async Task Tick_FullRunRequested_OpensTerminal_Unattended()
     {
         using var h = new Harness();
         h.AddAgent(FeatureStatus.Research);
@@ -173,8 +104,9 @@ public class AutomationEngineTests
 
         await h.Engine().TickAsync();
 
-        Assert.False(Assert.Single(h.Launcher.Launches).Interactive);
-        Assert.False(h.Context.AgentRuns.Single().Interactive);
+        Assert.Single(h.Launcher.Launches);
+        Assert.True(h.Context.AgentRuns.Single().Interactive);
+        Assert.False(h.Context.AgentRuns.Single().Attended);
     }
 
     [Fact]
@@ -188,13 +120,14 @@ public class AutomationEngineTests
 
         await h.Engine().TickAsync();
 
-        Assert.True(Assert.Single(h.Launcher.Launches).Interactive);
+        Assert.Single(h.Launcher.Launches);
         Assert.True(h.Context.AgentRuns.Single().Interactive);
+        Assert.True(h.Context.AgentRuns.Single().Attended);
         Assert.False(h.Context.Features.Single().RunRequested);
     }
 
     [Fact]
-    public async Task Tick_GatedUngatedAgent_RunsAutomaticallyInBackground()
+    public async Task Tick_GatedUngatedAgent_RunsAutomatically_InATerminal_Unattended()
     {
         using var h = new Harness();
         h.AddAgent(FeatureStatus.Research);
@@ -203,12 +136,12 @@ public class AutomationEngineTests
         await h.Engine().TickAsync();
 
         Assert.Single(h.Launcher.Launches);
-        Assert.All(h.Launcher.Launches, l => Assert.False(l.Interactive));
-        Assert.All(h.Context.AgentRuns.ToList(), r => Assert.False(r.Interactive));
+        Assert.All(h.Context.AgentRuns.ToList(), r => Assert.True(r.Interactive));
+        Assert.All(h.Context.AgentRuns.ToList(), r => Assert.False(r.Attended));
     }
 
     [Fact]
-    public async Task Tick_FullAutomatic_RunsInBackground()
+    public async Task Tick_FullAutomatic_RunsInATerminal_Unattended()
     {
         using var h = new Harness();
         h.AddAgent(FeatureStatus.Research);
@@ -217,12 +150,12 @@ public class AutomationEngineTests
         await h.Engine().TickAsync();
 
         Assert.Single(h.Launcher.Launches);
-        Assert.All(h.Launcher.Launches, l => Assert.False(l.Interactive));
-        Assert.All(h.Context.AgentRuns.ToList(), r => Assert.False(r.Interactive));
+        Assert.All(h.Context.AgentRuns.ToList(), r => Assert.True(r.Interactive));
+        Assert.All(h.Context.AgentRuns.ToList(), r => Assert.False(r.Attended));
     }
 
     [Fact]
-    public async Task Tick_FullBlocked_OneHeadlessBlockedRunPerBlock_FeatureStaysBlocked()
+    public async Task Tick_FullBlocked_OneUnattendedBlockedRunPerBlock_FeatureStaysBlocked()
     {
         using var h = new Harness();
         h.AddAgent(FeatureStatus.Blocked);
@@ -236,8 +169,8 @@ public class AutomationEngineTests
 
         var run = Assert.Single(h.Context.AgentRuns.ToList());
         Assert.Equal(AgentRunKind.Blocked, run.Kind);
-        Assert.False(run.Interactive);
-        Assert.All(h.Launcher.Launches, l => Assert.False(l.Interactive));
+        Assert.True(run.Interactive);
+        Assert.False(run.Attended);
         Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single().Status);
     }
 
@@ -270,7 +203,8 @@ public class AutomationEngineTests
         var run = Assert.Single(h.Context.AgentRuns.ToList());
         Assert.Equal(AgentRunKind.Blocked, run.Kind);
         Assert.True(run.Interactive);
-        Assert.True(Assert.Single(h.Launcher.Launches).Interactive);
+        Assert.True(run.Attended);
+        Assert.Single(h.Launcher.Launches);
     }
 
     [Fact]
@@ -288,7 +222,7 @@ public class AutomationEngineTests
         var loaded = h.Context.Features.Single();
         Assert.NotNull(loaded.RepoId);
         var launch = Assert.Single(h.Launcher.Launches);
-        Assert.True(launch.Interactive);
+        Assert.True(h.Context.AgentRuns.Single().Attended);
         Assert.Equal(Path.Combine(h.Group.Path, "copy"), launch.WorkingDirectory);
     }
 
@@ -310,7 +244,7 @@ public class AutomationEngineTests
     public async Task Tick_InteractiveLaunchFails_RunFailedFeatureBlockedWithTerminalReason_NoHeadlessStart()
     {
         using var h = new Harness();
-        h.Launcher.Fail = l => l.Interactive ? new InvalidOperationException("The interactive terminal could not be opened: gnome-terminal exited with code 1.") : null;
+        h.Launcher.Fail = _ => new InvalidOperationException("The interactive terminal could not be opened: gnome-terminal exited with code 1.");
         h.AddAgent(FeatureStatus.Planning);
         h.AddFeature(FeatureStatus.Planning, AutomationLevel.None);
         h.Context.Features.Single().RunRequested = true;
@@ -330,7 +264,7 @@ public class AutomationEngineTests
     }
 
     [Fact]
-    public async Task Housekeeping_InteractiveRun_IsNeverTimedOut()
+    public async Task Housekeeping_AttendedRun_IsNeverTimedOut()
     {
         using var h = new Harness();
         h.AddAgent(FeatureStatus.Planning);
@@ -344,28 +278,6 @@ public class AutomationEngineTests
 
         Assert.Empty(h.Launcher.Stopped);
         Assert.Null(h.Context.AgentRuns.Single().EndedAt);
-    }
-
-    [Fact]
-    public async Task Housekeeping_InteractiveRunReported_ClosesRunWithoutClosingWindow()
-    {
-        using var h = new Harness();
-        h.AddAgent(FeatureStatus.Planning);
-        h.AddFeature(FeatureStatus.Planning, AutomationLevel.None);
-        h.Context.Features.Single().RunRequested = true;
-        h.Context.SaveChanges();
-        await h.Engine().TickAsync();
-        var run = h.Context.AgentRuns.Single();
-        run.Reported = true;
-        run.ReportedAt = h.Clock.UtcNow;
-        run.Outcome = AgentRunOutcome.Completed;
-        h.Context.SaveChanges();
-
-        await h.Engine().TickAsync();
-
-        Assert.Empty(h.Launcher.Stopped);
-        Assert.NotNull(h.Context.AgentRuns.Single().EndedAt);
-        Assert.Equal(AgentRunOutcome.Completed, h.Context.AgentRuns.Single().Outcome);
     }
 
     [Fact]
@@ -407,6 +319,7 @@ public class AutomationEngineTests
         await h.Engine().TickAsync();
 
         h.Clock.Advance(TimeSpan.FromMinutes(61));
+        await h.Engine().TickAsync();
         await h.Engine().TickAsync();
 
         Assert.Single(h.Launcher.Stopped);
@@ -640,7 +553,7 @@ public class AutomationEngineTests
     }
 
     [Fact]
-    public async Task WorkInit_AgentExitsWithoutReporting_LastErrorHasExitCodeAndTail()
+    public async Task WorkInit_AgentExitsWithoutReporting_LastErrorHasExitCodeFromTheExitMarker()
     {
         using var h = new Harness();
         h.Options.BuiltInAgents = new BuiltInAgentChoice("Claude Code", "opus", null);
@@ -653,15 +566,16 @@ public class AutomationEngineTests
         await h.Engine().TickAsync();
         await h.Engine().TickAsync();
         var launch = Assert.Single(h.Launcher.Launches);
-        File.WriteAllLines(launch.LogFile, ["$ claude -p", "DEVCRAFT_PATH=/usr/bin:/bin", "zsh:1: command not found: claude", "[exit 127]"]);
+        File.WriteAllLines(launch.LogFile, ["$ claude --dangerously-skip-permissions", "[interactive session in a console window; output is not captured here]"]);
+        File.WriteAllText(Path.ChangeExtension(launch.LogFile, ".exit"), "127\n");
 
         h.Launcher.ExitAll();
         await h.Engine().TickAsync();
 
         var error = h.Context.WorkItems.Single(w => w.Id == item.Id).LastError!;
         Assert.StartsWith("WorkInit failed (exit 127):", error);
-        Assert.Contains("command not found: claude", error);
-        Assert.DoesNotContain("DEVCRAFT_PATH", error);
+        Assert.DoesNotContain("interactive session", error);
+        Assert.DoesNotContain("$ claude", error);
         Assert.Contains(h.Log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Message.Contains("exit 127"));
     }
 
@@ -708,7 +622,7 @@ public class AutomationEngineTests
         await h.Engine().TickAsync();
 
         var launch = Assert.Single(h.Launcher.Launches);
-        Assert.False(launch.Interactive);
+        Assert.False(h.Context.AgentRuns.Single().Attended);
         var prompt = File.ReadAllText(launch.PromptFile);
         Assert.Contains("You are running unattended", prompt);
         Assert.Contains("\"authRequired\": true", prompt);
@@ -739,9 +653,9 @@ public class AutomationEngineTests
         Assert.Equal(2, h.Launcher.Launches.Count);
         var unattended = h.Launcher.Launches[0];
         var interactive = h.Launcher.Launches[1];
-        Assert.True(interactive.Interactive);
         var run = h.Context.AgentRuns.Single(r => r.Id != first.Id);
         Assert.True(run.Interactive);
+        Assert.True(run.Attended);
         Assert.Equal(AgentRunKind.WorkInit, run.Kind);
         var refreshed = h.Context.WorkItems.Single(w => w.Id == item.Id);
         Assert.Equal(WorkItemStatus.Ready, refreshed.Status);
@@ -756,8 +670,8 @@ public class AutomationEngineTests
         Assert.Equal(
             before.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Id = first.Id }).Replace(first.Id.ToString(), "RUN"), "SIGN-IN")
                 .Replace(AgentPromptBuilder.SessionLine(new AgentRun()), "SESSION"),
-            after.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Interactive = true }), "SIGN-IN")
-                .Replace(AgentPromptBuilder.SessionLine(new AgentRun { Interactive = true }), "SESSION"));
+            after.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Attended = true }), "SIGN-IN")
+                .Replace(AgentPromptBuilder.SessionLine(new AgentRun { Attended = true }), "SESSION"));
 
         // The loop does not start a second, unattended Init while the interactive one is open.
         await h.Engine().TickAsync();

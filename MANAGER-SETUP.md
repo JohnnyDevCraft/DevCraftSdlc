@@ -214,7 +214,7 @@ nothing is carried to the new one. You must press **Connect** for the new Manage
 ## Backup
 
 - **SQLite (the default):** before any in-place schema upgrade, the service writes
-  `devcraft.db.pre-v10-<UTC timestamp>` beside the database (in `~/.DevCraft/data/` by default). If the backup
+  `devcraft.db.pre-v11-<UTC timestamp>` beside the database (in `~/.DevCraft/data/` by default). If the backup
   fails, the upgrade does not run and the service stops with a clear error. Old backups are never deleted; remove
   them yourself when you no longer need them.
 - **SQL Server and MySQL:** DevCraft does not back these up. Take a database backup with your usual tools before
@@ -224,7 +224,7 @@ nothing is carried to the new one. You must press **Connect** for the new Manage
 ## Rollback
 
 1. Stop the DevCraft service.
-2. Restore the backup: copy `devcraft.db.pre-v10-<timestamp>` over `devcraft.db` (SQLite), or restore your SQL Server
+2. Restore the backup: copy `devcraft.db.pre-v11-<timestamp>` over `devcraft.db` (SQLite), or restore your SQL Server
    or MySQL backup.
 3. Reinstall the previous DevCraft version with `DEVCRAFT_VERSION=2.0.0-beta.12` (see the README).
 

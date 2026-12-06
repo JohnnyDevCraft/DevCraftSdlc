@@ -130,13 +130,15 @@ internal sealed class GitSandbox : IDisposable
         Must(path, "config", "user.email", "test@devcraft.invalid");
         Must(path, "config", "commit.gpgsign", "false");
         Must(path, "config", "pull.rebase", "false");
+
+        // Git for Windows sets core.autocrlf=true in its system config. The sandbox's own git ignores that config but
+        // the code under test does not, so a checkout by the code under test would write CRLF files that the sandbox
+        // then reports as modified. Pin line endings per repository so both see the same thing.
         Must(path, "config", "core.autocrlf", "false");
     }
 
-    /// <summary>
-    /// Deletes a folder recursively. Git marks object files read-only, which blocks a plain recursive delete on Windows.
-    /// </summary>
-    public static void Delete(string path)
+    /// <summary>Deletes a folder, clearing the read-only flag Git puts on object files (which blocks deletion on Windows).</summary>
+    public static void DeleteDirectory(string path)
     {
         foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
         {
@@ -150,7 +152,7 @@ internal sealed class GitSandbox : IDisposable
     {
         try
         {
-            Delete(Root);
+            DeleteDirectory(Root);
         }
         catch (IOException)
         {

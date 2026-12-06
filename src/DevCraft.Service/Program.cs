@@ -38,11 +38,18 @@ builder.Services.AddSingleton(_ => new ServiceLogWriter(
 builder.Services.AddSingleton<IServiceActivityLog>(sp => sp.GetRequiredService<ServiceLogWriter>());
 builder.Services.AddSingleton<ILogSecretRegistry>(sp => sp.GetRequiredService<ServiceLogWriter>());
 builder.Services.AddSingleton<ILoggerProvider>(sp => new ServiceLogLoggerProvider(sp.GetRequiredService<IServiceActivityLog>()));
+builder.Services.AddSingleton(_ => SessionPlatform.ProcessTable());
+builder.Services.AddSingleton(sp => SessionPlatform.SessionControl(
+    sp.GetRequiredService<AutomationOptions>().RunLogFolder,
+    sp.GetRequiredService<IProcessTable>(),
+    sp.GetRequiredService<AutomationOptions>().StopGrace,
+    sp.GetRequiredService<IServiceActivityLog>()));
 builder.Services.AddSingleton(sp => new ShellAgentLauncher(
     sp.GetRequiredService<OperatorShell>(),
     new ProcessTerminalOpener(sp.GetRequiredService<OperatorShell>(), () => environment.Config.Terminal.Default, sp.GetRequiredService<IServiceActivityLog>()),
     log: sp.GetRequiredService<IServiceActivityLog>(),
-    mcp: mcpLaunch));
+    mcp: mcpLaunch,
+    processes: sp.GetRequiredService<IProcessTable>()));
 builder.Services.AddSingleton(mcpLaunch);
 builder.Services.AddSingleton<IAgentLauncher>(sp => sp.GetRequiredService<ShellAgentLauncher>());
 builder.Services.AddSingleton<IAssistLauncher>(sp => new ShellAssistLauncher(sp.GetRequiredService<ShellAgentLauncher>()));
@@ -51,6 +58,7 @@ builder.Services.AddSingleton<DevCraft.Core.Library.ILibraryRepoFetcher>(sp => n
 builder.Services.AddSingleton<PullRequestService>();
 builder.Services.AddSingleton<EventHub>();
 builder.Services.AddSingleton<TickCoordinator>();
+builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = ServiceShutdown.HostTimeout);
 builder.Services.AddSingleton<RunEndpoints.Reporter>();
 builder.Services.AddSingleton<OperationRunner>();
 builder.Services.AddSingleton<FeatureOperations>();
@@ -93,6 +101,9 @@ using (var scope = app.Services.CreateScope())
 var launcher = app.Services.GetRequiredService<ShellAgentLauncher>();
 var coordinator = app.Services.GetRequiredService<TickCoordinator>();
 launcher.Exited += _ => coordinator.Trigger();
+// Every stop (systemd, launchd, the Windows service manager, Ctrl+C, POST /api/service/stop) stops the agent sessions
+// DevCraft owns before the process exits (Spec R6.1). The callback blocks the shutdown until it returns.
+app.Lifetime.ApplicationStopping.Register(() => coordinator.StopForShutdownAsync(ServiceShutdown.Budget).GetAwaiter().GetResult());
 
 app.UseCors();
 // API data changes all the time (statuses, runs); the UI must never get a cached copy.
@@ -130,6 +141,14 @@ ServiceLogEndpoints.Map(app);
 var endpointSources = ((IEndpointRouteBuilder)app).DataSources;
 app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceActivityLog log) =>
 {
+    // A new terminal choice must be one this computer has; nothing is saved otherwise (TASK-033).
+    var terminalError = TerminalChoice.Validate(env.Config.Terminal.Default, config.Terminal.Default,
+        TerminalCatalog.Discover(TerminalCommand.Current, TerminalProbe.System()));
+    if (terminalError is not null)
+    {
+        return Results.BadRequest(new { error = terminalError });
+    }
+
     env.SaveConfig(config);
     AssistEndpoints.WriteApiReference(endpointSources, env, log);
     return Results.Ok(new { ok = true, restartRequired = true });
@@ -151,8 +170,18 @@ app.MapGet("/api/terminals", (ServiceEnvironment env) =>
         platform = platform.ToString(),
         @default = platformDefault,
         selected = env.Config.Terminal.Default ?? "",
-        terminals = discovered.Select(t => new { id = t.Entry.Id, name = t.Entry.Name, available = t.Available }),
+        terminals = discovered.Select(t => new { id = t.Entry.Id, name = t.Entry.Name, available = t.Available, close = t.Entry.Close.ToString() }),
     });
+});
+app.MapPost("/api/service/stop", (HttpContext context, IHostApplicationLifetime lifetime) =>
+{
+    // The stop starts once the 202 is sent, so the caller always gets its answer (TASK-063).
+    context.Response.OnCompleted(() =>
+    {
+        lifetime.StopApplication();
+        return Task.CompletedTask;
+    });
+    return Results.Accepted(value: new { stopping = true });
 });
 app.MapPost("/api/loop/tick", async (TickCoordinator tick) => Results.Ok(await tick.TickAsync(false, CancellationToken.None)));
 

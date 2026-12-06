@@ -1,6 +1,4 @@
-using DevCraft.Core.Automation;
 using DevCraft.Service.Tests;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace DevCraft.Cli.Tests.Beta12;
 
@@ -19,8 +17,4 @@ public sealed class RecordingLauncherServiceFactory : ServiceFactory
         File.WriteAllText(Path.Combine(Root, "AppConfig.json"),
             "{ \"DataFolder\": \"" + data + "\", \"BuiltInAgents\": { \"System\": \"" + AgentSystemName + "\", \"Model\": \"" + Model + "\", \"ThinkingLevel\": \"\" } }");
     }
-
-    public RecordingAgentLauncher Launcher { get; } = new();
-
-    protected override void ConfigureTestServices(IServiceCollection services) => services.AddSingleton<IAgentLauncher>(Launcher);
 }

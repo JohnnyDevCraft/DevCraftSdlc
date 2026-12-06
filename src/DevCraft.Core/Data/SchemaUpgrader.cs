@@ -92,6 +92,8 @@ public static class SchemaUpgrader
             UpgradeData.ReleaseIdleCopies(context);
             UpgradeData.MovePlanProjects(context);
         },
+        // Version 10 (2.0.0-beta.13): runs that opened a terminal in beta.12 were the attended ones (Spec R1.6).
+        9 => context => context.AgentRuns.ExecuteUpdate(s => s.SetProperty(r => r.Attended, r => r.Interactive)),
         _ => _ => { },
     };
 
@@ -144,8 +146,10 @@ public static class SchemaUpgrader
             ("SALogEntries", "LegacySummarized", AddBoolColumn(provider, "SALogEntries", "LegacySummarized")),
             ("LogSummaries", "LegacySummarized", AddBoolColumn(provider, "LogSummaries", "LegacySummarized")),
         ],
-        // Version 10 (WI-128, 2.0.0-beta.13): remote input marker on the Feature log (D9, R33). No data step.
-        9 => [("FeatureLogs", "Origin", AddShortTextColumn(provider, "FeatureLogs", "Origin"))],
+        // Version 10 (2.0.0-beta.13): attended flag, session identity and stop state of agent runs (Spec R1.6, R4.6, R5.1).
+        9 => SchemaV10.AgentRunColumns.Select(c => (SchemaV10.Table, c.Name, c.Add(provider, SchemaV10.Table, c.Name))),
+        // Version 11 (WI-128, 2.0.0-beta.14): remote input marker on the Feature log (D9, R33). No data step.
+        10 => [("FeatureLogs", "Origin", AddShortTextColumn(provider, "FeatureLogs", "Origin"))],
         _ => [],
     };
 
@@ -160,8 +164,8 @@ public static class SchemaUpgrader
         2 => ["TrelloWatchers"],
         // Version 5 (2.0.0-beta.5): Trello cards that failed to import (CL-008).
         4 => ["TrelloCardFailures"],
-        // Version 10 (WI-128, 2.0.0-beta.13): two-way DevCraft Manager integration (D1, D5, D10).
-        9 => ["ManagerSyncSettings", "ManagerSyncStates", "ManagerSyncRecords", "ManagerDirectiveJournal"],
+        // Version 11 (WI-128, 2.0.0-beta.14): two-way DevCraft Manager integration (D1, D5, D10).
+        10 => ["ManagerSyncSettings", "ManagerSyncStates", "ManagerSyncRecords", "ManagerDirectiveJournal"],
         _ => [],
     };
 
@@ -251,23 +255,7 @@ public static class SchemaUpgrader
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NOT NULL DEFAULT '{defaultValue}'";
     }
 
-    /// <summary>A nullable text column of at most 32 characters, matching <c>HasMaxLength(32)</c> in the model.</summary>
-    private static string AddShortTextColumn(string provider, string table, string column)
-    {
-        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
-        {
-            return $"ALTER TABLE [{table}] ADD [{column}] nvarchar(32) NULL";
-        }
-
-        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
-        {
-            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` varchar(32) NULL";
-        }
-
-        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";
-    }
-
-    private static string AddBoolColumn(string provider, string table, string column)
+    internal static string AddBoolColumn(string provider, string table, string column)
     {
         if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
         {
@@ -282,7 +270,7 @@ public static class SchemaUpgrader
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NOT NULL DEFAULT 0";
     }
 
-    private static string AddDateColumn(string provider, string table, string column)
+    internal static string AddDateColumn(string provider, string table, string column)
     {
         if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
         {
@@ -312,7 +300,7 @@ public static class SchemaUpgrader
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";
     }
 
-    private static string AddColumn(string provider, string table, string column)
+    internal static string AddColumn(string provider, string table, string column)
     {
         if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
         {
@@ -322,6 +310,37 @@ public static class SchemaUpgrader
         if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
         {
             return $"ALTER TABLE `{table}` ADD COLUMN `{column}` longtext NULL";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";
+    }
+
+    internal static string AddIntColumn(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] int NULL";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` int NULL";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NULL";
+    }
+
+    /// <summary>A nullable string column of at most 32 characters, as EF maps an enum stored as text.</summary>
+    internal static string AddShortTextColumn(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] nvarchar(32) NULL";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` varchar(32) NULL";
         }
 
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";

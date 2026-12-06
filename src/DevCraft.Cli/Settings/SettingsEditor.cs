@@ -155,7 +155,7 @@ public sealed class SettingsEditor(CliSession session, Func<IServiceManager?> se
             ApiResult<TerminalsResponse> terminals = session.Call(ct => session.Client.GetTerminalsAsync(ct));
             if (terminals.Value is { } found)
             {
-                session.Console.WriteStatus($"Installed terminals: {string.Join(", ", found.Terminals.Where(t => t.Available).Select(t => $"{t.Id} ({t.Name})"))}. Platform default: {found.Default ?? "(none)"}.");
+                session.Console.WriteStatus($"Installed terminals: {string.Join(", ", found.Terminals.Where(t => t.Available).Select(TerminalLabel.For))}. Platform default: {found.Default ?? "(none)"}.");
             }
         }
     }

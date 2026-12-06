@@ -37,11 +37,13 @@ internal static class SchemaShapes
         (8, "Repos", "CleanupFeatureId"),
         (9, "SALogEntries", "LegacySummarized"),
         (9, "LogSummaries", "LegacySummarized"),
-        (10, "FeatureLogs", "Origin"),
-        (10, "ManagerSyncSettings", null),
-        (10, "ManagerSyncStates", null),
-        (10, "ManagerSyncRecords", null),
-        (10, "ManagerDirectiveJournal", null),
+        .. from column in SchemaV10.AgentRunColumns
+           select (10, SchemaV10.Table, (string?)column.Name),
+        (11, "FeatureLogs", "Origin"),
+        (11, "ManagerSyncSettings", null),
+        (11, "ManagerSyncStates", null),
+        (11, "ManagerSyncRecords", null),
+        (11, "ManagerDirectiveJournal", null),
     ];
 
     /// <summary>Removes everything added after <paramref name="version"/> and records that version.</summary>
@@ -76,6 +78,38 @@ internal static class SchemaShapes
             _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "SqlServer or MySql."),
         };
         return new DevCraftDbContext(builder.Options);
+    }
+
+    /// <summary>Each column of <paramref name="table"/> with its declared type and nullability, sorted by name.</summary>
+    public static string ColumnTypes(DevCraftDbContext context, string table)
+    {
+        var connection = context.Database.GetDbConnection();
+        var opened = connection.State != System.Data.ConnectionState.Open;
+        if (opened)
+        {
+            connection.Open();
+        }
+
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT name, type, \"notnull\" FROM pragma_table_info('{table}') ORDER BY name";
+            using var reader = command.ExecuteReader();
+            var columns = new List<string>();
+            while (reader.Read())
+            {
+                columns.Add($"{reader.GetString(0)}:{reader.GetString(1)}:{reader.GetInt64(2)}");
+            }
+
+            return string.Join(",", columns);
+        }
+        finally
+        {
+            if (opened)
+            {
+                connection.Close();
+            }
+        }
     }
 
     /// <summary>Every table and its columns, sorted, for comparing two databases.</summary>
