@@ -815,6 +815,10 @@ nav.tabs.panel {
   gap: 8px;
   margin-bottom: 4px;
 }
+/* Input queued on DevCraft Manager (WI-128 R33): told apart from local input at a glance. */
+.log-entry header strong.remote {
+  color: var(--warn);
+}
 .compose {
   padding: 4px 18px 16px;
   background: var(--surface);

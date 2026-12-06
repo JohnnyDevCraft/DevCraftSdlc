@@ -142,6 +142,8 @@ export interface FeatureLogEntry {
   author: string;
   agentId: string | null;
   reviewAgentId: string | null;
+  /** 'Manager' for input queued on DevCraft Manager (author reads "Manager (remote)"); null for local input (WI-128 R33). */
+  origin: string | null;
 }
 
 export interface AgentRun {
