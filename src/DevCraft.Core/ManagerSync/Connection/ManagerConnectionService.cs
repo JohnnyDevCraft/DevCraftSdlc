@@ -45,6 +45,10 @@ public sealed partial class ManagerConnectionService(
         var settings = await settingsStore.GetAsync(cancellationToken);
         var origin = ManagerSyncSettingsStore.EffectiveOrigin(settings);
         var key = settings.InstallationKey!.Value;
+        if (ManagerSyncSettingsStore.IsCustomOrigin(settings))
+        {
+            AnnounceCustomOrigin(origin, $"Connecting to a Manager that is not the default one: {origin}.");
+        }
 
         var storageProblem = ProtectedStorageProblem(key);
         if (storageProblem is not null)
@@ -164,7 +168,7 @@ public sealed partial class ManagerConnectionService(
 
     /// <summary>
     /// The effective origin changed (R3): the old origin's state and token are already gone, so drop any pending sign-in
-    /// and the in-memory access token too.
+    /// and the in-memory access token too. A switch to an origin other than the default is announced.
     /// </summary>
     public async Task ResetAsync()
     {
@@ -173,6 +177,23 @@ public sealed partial class ManagerConnectionService(
         _gate.Release();
         await listener.StopAsync();
         await tokens.ForgetAsync();
+
+        var settings = await settingsStore.GetAsync(CancellationToken.None);
+        if (ManagerSyncSettingsStore.IsCustomOrigin(settings))
+        {
+            var origin = ManagerSyncSettingsStore.EffectiveOrigin(settings);
+            AnnounceCustomOrigin(origin, $"Manager sync now points at a server that is not the default DevCraft Manager: {origin}.");
+        }
+    }
+
+    /// <summary>
+    /// Security review finding 2: anyone holding the local API token (every agent run has it) can point sync elsewhere,
+    /// so a non-default origin is always logged as a warning and announced to the clients.
+    /// </summary>
+    private void AnnounceCustomOrigin(string origin, string message)
+    {
+        log.Log(LogLevel.Warning, Category, "custom-origin", message);
+        notifier.CustomOriginInUse(origin);
     }
 
     /// <summary>The one matching callback, called by the listener after its state check.</summary>

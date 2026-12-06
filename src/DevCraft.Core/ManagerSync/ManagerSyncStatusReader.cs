@@ -47,7 +47,8 @@ public sealed class ManagerSyncStatusReader(
             ParseCapabilities(state.Capabilities),
             redactor.Redact(state.CapabilityWarning),
             settings.DirectivesEnabled,
-            state.ServerDirectivesEnabled);
+            state.ServerDirectivesEnabled,
+            ManagerSyncSettingsStore.IsCustomOrigin(settings));
     }
 
     /// <summary>The stored JSON array of capability names; anything unreadable reads as none.</summary>

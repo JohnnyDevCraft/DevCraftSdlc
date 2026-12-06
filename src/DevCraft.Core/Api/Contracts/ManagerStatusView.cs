@@ -8,6 +8,8 @@ namespace DevCraft.Core.Api.Contracts;
 /// <see cref="HeldRecords"/> lists at most 50 records; <see cref="HeldRecordCount"/> is the total.
 /// <see cref="LastError"/> is redacted (R18). Remote directives run only when both <see cref="DirectivesEnabled"/>
 /// (local opt-in) and <see cref="ServerDirectivesEnabled"/> (Manager's flag) are on (R7, R26).
+/// <see cref="IsCustomOrigin"/> is true when the effective origin is not the default DevCraft Manager, so clients can
+/// always show where the data goes (security review finding 2).
 /// </summary>
 public sealed record ManagerStatusView(
     ManagerSyncConnectionStatus Status,
@@ -27,4 +29,5 @@ public sealed record ManagerStatusView(
     IReadOnlyList<string> Capabilities,
     string? CapabilityWarning,
     bool DirectivesEnabled,
-    bool ServerDirectivesEnabled);
+    bool ServerDirectivesEnabled,
+    bool IsCustomOrigin);

@@ -22,6 +22,10 @@ public sealed class ManagerSyncSettingsStore(IDbContextFactory<DevCraftDbContext
     public static string EffectiveOrigin(ManagerSyncSettings settings) =>
         settings.UseDefaultOrigin || string.IsNullOrEmpty(settings.CustomOrigin) ? ManagerSyncDefaults.DefaultOrigin : settings.CustomOrigin;
 
+    /// <summary>Whether sync goes anywhere other than the default DevCraft Manager (security review finding 2).</summary>
+    public static bool IsCustomOrigin(ManagerSyncSettings settings) =>
+        !string.Equals(EffectiveOrigin(settings), ManagerSyncDefaults.DefaultOrigin, StringComparison.Ordinal);
+
     public async Task<ManagerSyncSettings> GetAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
