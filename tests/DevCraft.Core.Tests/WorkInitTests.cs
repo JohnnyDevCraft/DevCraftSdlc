@@ -43,7 +43,7 @@ public class WorkInitTests
         public Project Web { get; }
 
         public AutomationEngine Engine() =>
-            new(Db, Options, Clock, Launcher, Git, new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(Options));
+            new(Db, Options, Clock, Launcher, Launcher, Git, new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(Options));
 
         public (WorkItem Item, AgentRun Run) StartedInit(AutomationLevel automation = AutomationLevel.None, WorkItemSystem system = WorkItemSystem.Jira)
         {

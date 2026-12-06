@@ -36,11 +36,18 @@ builder.Services.AddSingleton(_ => new ServiceLogWriter(
     Path.Combine(environment.DataFolder, "logs"), () => environment.Config.Logging, secrets: [environment.Token]));
 builder.Services.AddSingleton<IServiceActivityLog>(sp => sp.GetRequiredService<ServiceLogWriter>());
 builder.Services.AddSingleton<ILoggerProvider>(sp => new ServiceLogLoggerProvider(sp.GetRequiredService<IServiceActivityLog>()));
+builder.Services.AddSingleton(_ => SessionPlatform.ProcessTable());
+builder.Services.AddSingleton(sp => SessionPlatform.SessionControl(
+    sp.GetRequiredService<AutomationOptions>().RunLogFolder,
+    sp.GetRequiredService<IProcessTable>(),
+    sp.GetRequiredService<AutomationOptions>().StopGrace,
+    sp.GetRequiredService<IServiceActivityLog>()));
 builder.Services.AddSingleton(sp => new ShellAgentLauncher(
     sp.GetRequiredService<OperatorShell>(),
     new ProcessTerminalOpener(sp.GetRequiredService<OperatorShell>(), () => environment.Config.Terminal.Default, sp.GetRequiredService<IServiceActivityLog>()),
     log: sp.GetRequiredService<IServiceActivityLog>(),
-    mcp: mcpLaunch));
+    mcp: mcpLaunch,
+    processes: sp.GetRequiredService<IProcessTable>()));
 builder.Services.AddSingleton(mcpLaunch);
 builder.Services.AddSingleton<IAgentLauncher>(sp => sp.GetRequiredService<ShellAgentLauncher>());
 builder.Services.AddSingleton<IAssistLauncher>(sp => new ShellAssistLauncher(sp.GetRequiredService<ShellAgentLauncher>()));

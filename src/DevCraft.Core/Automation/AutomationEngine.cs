@@ -33,6 +33,7 @@ public sealed class AutomationEngine(
     AutomationOptions options,
     IClock clock,
     IAgentLauncher launcher,
+    ISessionControl sessions,
     IGitInspector git,
     PullRequestService pullRequests,
     AgentPromptBuilder prompts,
@@ -179,9 +180,9 @@ public sealed class AutomationEngine(
             .ToList();
         foreach (var run in runs)
         {
-            if (run.ProcessId is int pid && launcher.IsAlive(pid))
+            if (RunSessions.IdentityOf(run) is { } identity && sessions.IsAlive(identity))
             {
-                launcher.Stop(pid);
+                sessions.RequestStop(identity);
             }
 
             Close(run, AgentRunOutcome.Canceled);
@@ -203,19 +204,13 @@ public sealed class AutomationEngine(
         var now = clock.UtcNow;
         foreach (var run in db.AgentRuns.Where(r => r.EndedAt == null).ToList())
         {
-            var alive = run.ProcessId is int pid && launcher.IsAlive(pid);
+            var identity = RunSessions.IdentityOf(run);
+            var alive = identity is not null && sessions.IsAlive(identity);
             if (run.Reported)
             {
-                // An interactive window belongs to the operator: the run closes, the window stays (RT-13).
-                if (run.Interactive)
-                {
-                    Close(run, run.Outcome ?? AgentRunOutcome.Completed);
-                    continue;
-                }
-
                 if (alive && now - (run.ReportedAt ?? now) > options.ReportedGrace)
                 {
-                    launcher.Stop(run.ProcessId!.Value);
+                    sessions.RequestStop(identity!);
                     alive = false;
                 }
 
@@ -243,9 +238,9 @@ public sealed class AutomationEngine(
                 continue;
             }
 
-            if (!run.Interactive && now - run.StartedAt > options.AgentTimeout)
+            if (!run.Attended && now - run.StartedAt > options.AgentTimeout)
             {
-                launcher.Stop(run.ProcessId!.Value);
+                sessions.RequestStop(identity!);
                 Close(run, AgentRunOutcome.TimedOut);
                 NoteFailure(run, $"The agent was stopped after the {options.AgentTimeout.TotalMinutes:0}-minute timeout.");
             }
@@ -287,46 +282,46 @@ public sealed class AutomationEngine(
         NoteOnFeature(run, message, block: run.Kind == AgentRunKind.StepAgent);
     }
 
-    /// <summary>The exit code and last 20 output lines from a run's log, without DevCraft's own lines (R10.4).</summary>
+    /// <summary>
+    /// The agent's exit code, from the session's exit marker, and the last 20 output lines of the run's log without
+    /// DevCraft's own lines (R10.4). For the failure message only; never for the run's outcome (R4.4).
+    /// </summary>
     private (int? ExitCode, string Tail) RunLogTail(AgentRun run)
     {
+        var markers = SessionMarkers.For(options.RunLogFolder, run.Id);
+        int? exitCode = File.Exists(markers.Exit) && int.TryParse(ReadOrEmpty(markers.Exit).Trim(), out var marked) ? marked : null;
         var file = Path.Combine(options.RunLogFolder, $"{run.Id:N}.log");
         if (!File.Exists(file))
         {
-            return (null, "");
+            return (exitCode, "");
         }
 
-        string[] lines;
-        try
-        {
-            lines = File.ReadAllLines(file);
-        }
-        catch (IOException)
-        {
-            return (null, "");
-        }
-
-        int? exitCode = null;
         var output = new List<string>();
-        foreach (var line in lines)
+        foreach (var line in ReadOrEmpty(file).Split('\n'))
         {
-            if (line.StartsWith("[exit ", StringComparison.Ordinal) && line.EndsWith(']')
-                && int.TryParse(line["[exit ".Length..^1], out var code))
-            {
-                exitCode = code;
-                continue;
-            }
-
-            if (line.StartsWith("$ ", StringComparison.Ordinal) || line.StartsWith(ShellAgentLauncher.PathMarker, StringComparison.Ordinal)
-                || string.IsNullOrWhiteSpace(line))
+            var text = line.TrimEnd('\r');
+            if (text.StartsWith("$ ", StringComparison.Ordinal) || text.StartsWith("[interactive session", StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(text))
             {
                 continue;
             }
 
-            output.Add(line);
+            output.Add(text);
         }
 
         return (exitCode, string.Join(Environment.NewLine, output.TakeLast(20)));
+    }
+
+    private static string ReadOrEmpty(string file)
+    {
+        try
+        {
+            return File.ReadAllText(file);
+        }
+        catch (IOException)
+        {
+            return "";
+        }
     }
 
     private void NoteOnFeature(AgentRun run, string message, bool block)
@@ -590,7 +585,7 @@ public sealed class AutomationEngine(
 
     private bool LaunchWorkInit(WorkItem item, AgentSystem system, BuiltInAgentChoice choice, bool interactive)
     {
-        var run = new AgentRun { Kind = AgentRunKind.WorkInit, WorkItemId = item.Id, StartedAt = clock.UtcNow, Interactive = interactive };
+        var run = new AgentRun { Kind = AgentRunKind.WorkInit, WorkItemId = item.Id, StartedAt = clock.UtcNow, Attended = interactive };
         var workingDirectory = WorkItemFolder(item);
         var skillName = DossierSkillName(item.System);
         var skill = skillName is null ? null : db.Skills.FirstOrDefault(s => s.Name == skillName)?.Content;
@@ -665,7 +660,7 @@ public sealed class AutomationEngine(
 
     private bool StartFeatureRun(Feature feature, Agent agent, AgentRunKind kind)
     {
-        // Read before the reset below: an operator's Run on a gated step opens a terminal (WI-4 R3.1).
+        // Read before the reset below: an operator's Run on a gated step makes the run attended (WI-4 R3.1, Spec R1.6).
         var requested = feature.RunRequested;
         var run = new AgentRun
         {
@@ -674,7 +669,7 @@ public sealed class AutomationEngine(
             AgentId = agent.Id,
             Status = feature.Status,
             StartedAt = clock.UtcNow,
-            Interactive = LaunchModes.Interactive(feature.WorkItem.AutomationLevel, agent.Gated, requested),
+            Attended = LaunchModes.Attended(feature.WorkItem.AutomationLevel, agent.Gated, requested),
         };
         var workingDirectory = WorkingCopyAllocator.PathOf(feature.Repo!);
         string prompt;
@@ -755,6 +750,12 @@ public sealed class AutomationEngine(
         return feature.Repo is null ? options.DataFolder : WorkingCopyAllocator.PathOf(feature.Repo);
     }
 
+    /// <summary>
+    /// Starts a tracked run in its own interactive terminal (Spec R1.1): the only way an agent starts. The session identity
+    /// is saved on the run before the script is released to start the agent (R5.7), so a session DevCraft cannot find
+    /// again never runs. Any failure aborts the script and fails the run with the launcher's message; there is no
+    /// headless retry (R1.3, R7).
+    /// </summary>
     private bool Launch(
         AgentRun run,
         AgentSystem system,
@@ -770,11 +771,13 @@ public sealed class AutomationEngine(
         var promptFile = Path.Combine(options.PromptFolder, $"{run.Id:N}.md");
         File.WriteAllText(promptFile, prompt);
         run.WorkingDirectory = workingDirectory;
+        run.Interactive = true;
         db.AgentRuns.Add(run);
 
+        SessionIdentity identity;
         try
         {
-            run.ProcessId = launcher.Start(new AgentLaunch(
+            identity = launcher.Start(new AgentLaunch(
                 run.Id,
                 system,
                 model,
@@ -782,30 +785,103 @@ public sealed class AutomationEngine(
                 workingDirectory,
                 promptFile,
                 Path.Combine(options.RunLogFolder, $"{run.Id:N}.log"),
-                run.Interactive));
+                WindowTitle(run, feature)));
         }
         catch (Exception exception)
         {
-            run.EndedAt = clock.UtcNow;
-            run.Outcome = AgentRunOutcome.Failed;
-            db.SaveChanges();
-            NoteFailure(run, $"The agent could not be started: {exception.Message}");
-            db.SaveChanges();
+            FailLaunch(run, exception);
             return false;
         }
 
-        if (feature is not null && author is not null)
+        try
         {
-            if (run.Kind is AgentRunKind.StepAgent or AgentRunKind.Blocked)
+            RunSessions.Store(run, identity);
+            if (feature is not null && author is not null)
             {
-                feature.IsActive = true;
+                if (run.Kind is AgentRunKind.StepAgent or AgentRunKind.Blocked)
+                {
+                    feature.IsActive = true;
+                }
+
+                _features.AddLog(feature, LogType.Start, feature.Status, $"{run.Kind} run started.", author with { ProcessId = run.ProcessId.ToString() });
             }
 
-            _features.AddLog(feature, LogType.Start, feature.Status, $"{run.Kind} run started.", author with { ProcessId = run.ProcessId.ToString() });
+            db.SaveChanges();
+            sessions.Release(identity);
+        }
+        catch (Exception exception)
+        {
+            TryAbort(identity);
+            if (feature is not null && run.Kind is AgentRunKind.StepAgent or AgentRunKind.Blocked)
+            {
+                feature.IsActive = false;
+            }
+
+            FailLaunch(run, exception);
+            return false;
         }
 
-        db.SaveChanges();
+        _log.Log(LogLevel.Information, "Automation", "session",
+            $"{run.Kind} run {run.Id} opened in terminal '{identity.TerminalId}' (script PID {identity.LeaderPid}, session {identity.SessionId?.ToString() ?? "n/a"}).",
+            relatedIds: RunIds(run));
+        if (identity.FellBackFrom is not null)
+        {
+            NoteOnFeature(run, RunMessages.TerminalFellBack(identity.FellBackFrom, identity.TerminalId), block: false);
+        }
+
         return true;
+    }
+
+    private void FailLaunch(AgentRun run, Exception exception)
+    {
+        run.EndedAt = clock.UtcNow;
+        run.Outcome = AgentRunOutcome.Failed;
+        run.EndReason = AgentRunEndReason.LaunchFailed;
+        db.SaveChanges();
+        NoteFailure(run, $"The agent could not be started: {exception.Message}");
+        db.SaveChanges();
+    }
+
+    private void TryAbort(SessionIdentity identity)
+    {
+        try
+        {
+            sessions.Abort(identity);
+        }
+        catch (Exception exception)
+        {
+            _log.Log(LogLevel.Warning, "Automation", "session", $"Could not abort the session of run {identity.RunId}: {exception.Message}");
+        }
+    }
+
+    /// <summary>The window title, for the operator only: <c>DevCraft · &lt;Feature or Work Item&gt; · &lt;stage&gt;</c> (R8.1).</summary>
+    private string WindowTitle(AgentRun run, Feature? feature)
+    {
+        var subject = feature?.Name
+                      ?? (run.WorkItemId is Guid id ? db.WorkItems.Where(w => w.Id == id).Select(w => w.Name).FirstOrDefault() : null)
+                      ?? run.Kind.ToString();
+        var stage = run.Kind switch
+        {
+            AgentRunKind.StepAgent => run.Status?.ToString() ?? "Step",
+            _ => run.Kind.ToString(),
+        };
+        return $"DevCraft · {subject} · {stage}";
+    }
+
+    private static Dictionary<string, string> RunIds(AgentRun run)
+    {
+        var related = new Dictionary<string, string> { ["runId"] = run.Id.ToString() };
+        if (run.WorkItemId is Guid wi)
+        {
+            related["workItemId"] = wi.ToString();
+        }
+
+        if (run.FeatureId is Guid fi)
+        {
+            related["featureId"] = fi.ToString();
+        }
+
+        return related;
     }
 
     /// <summary>

@@ -20,7 +20,7 @@ public class BuiltInPromptTests
     [Fact]
     public void InteractiveRun_HeaderSaysTheOperatorIsInTheTerminal()
     {
-        var run = new AgentRun { Kind = AgentRunKind.StepAgent, Interactive = true };
+        var run = new AgentRun { Kind = AgentRunKind.StepAgent, Interactive = true, Attended = true };
 
         var prompt = new AgentPromptBuilder(Options).BuildStep(new Feature { Name = "Board", Status = FeatureStatus.Planning }, new Agent(), run, "/r", null);
 

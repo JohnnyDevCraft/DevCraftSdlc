@@ -38,7 +38,7 @@ public class WorkingCopyResetTests : IDisposable
         _dir.Dispose();
     }
 
-    private AutomationEngine Engine() => new(_db, new AutomationOptions { DataFolder = _dir.Path }, _clock, _launcher, _git,
+    private AutomationEngine Engine() => new(_db, new AutomationOptions { DataFolder = _dir.Path, Pause = _ => { } }, _clock, _launcher, _launcher, _git,
         new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(new AutomationOptions { DataFolder = _dir.Path }));
 
     private WorkingCopyReset Reset()
@@ -58,8 +58,8 @@ public class WorkingCopyResetTests : IDisposable
 
     private AgentRun AddOpenRun(Feature feature, AgentRunKind kind = AgentRunKind.StepAgent, string? workingDirectory = null)
     {
-        var pid = _launcher.Start(new AgentLaunch(Guid.NewGuid(), new AgentSystem(), "m", null, "/", "p", "l"));
-        var run = new AgentRun { Kind = kind, FeatureId = feature.Id, Status = feature.Status, ProcessId = pid, StartedAt = _clock.UtcNow, WorkingDirectory = workingDirectory };
+        var run = new AgentRun { Kind = kind, FeatureId = feature.Id, Status = feature.Status, StartedAt = _clock.UtcNow, WorkingDirectory = workingDirectory };
+        RunSessions.Store(run, _launcher.Start(new AgentLaunch(run.Id, new AgentSystem(), "m", null, "/", "p", "l")));
         _db.AgentRuns.Add(run);
         feature.IsActive = kind != AgentRunKind.Review;
         _db.SaveChanges();

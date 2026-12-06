@@ -25,10 +25,15 @@ public static class TerminalCommand
     private static readonly (string Name, string[] Prefix)[] LinuxTerminals =
     [
         ("gnome-terminal", ["--"]),
+        ("ptyxis", ["--"]),
         ("x-terminal-emulator", ["-e"]),
         ("konsole", ["-e"]),
         ("xterm", ["-e"]),
     ];
+
+    /// <summary>Every agent run needs a terminal; there is no background fallback (Spec R7.2).</summary>
+    public const string NoTerminalFound =
+        "No terminal was found to open the agent in. Install GNOME Terminal, Ptyxis, Konsole or xterm, or choose an installed terminal in DevCraft Settings, then run the step again.";
 
     public static TerminalPlatform Current =>
         OperatingSystem.IsWindows() ? TerminalPlatform.Windows : OperatingSystem.IsMacOS() ? TerminalPlatform.MacOS : TerminalPlatform.Linux;
@@ -50,8 +55,7 @@ public static class TerminalCommand
                     }
                 }
 
-                throw new InvalidOperationException(
-                    "No terminal was found to open the agent in. Install gnome-terminal, konsole or xterm, or set the Work Item's automation to Full.");
+                throw new InvalidOperationException(NoTerminalFound);
         }
     }
 
@@ -62,6 +66,7 @@ public static class TerminalCommand
     public static TerminalLaunch Resolve(TerminalPlatform platform, string scriptFile, string windowsShell, string? selected, TerminalProbe probe)
     {
         string? warning = null;
+        string? fellBackFrom = null;
         if (!string.IsNullOrWhiteSpace(selected))
         {
             var entry = TerminalCatalog.Find(platform, selected);
@@ -70,6 +75,7 @@ public static class TerminalCommand
                 return entry.Launch(scriptFile, windowsShell);
             }
 
+            fellBackFrom = selected.Trim();
             warning = entry is null
                 ? $"The default terminal '{selected}' is not known on this platform; using the platform default."
                 : $"The default terminal '{selected}' ({entry.Name}) is not installed; using the platform default.";
@@ -81,13 +87,21 @@ public static class TerminalCommand
             var other = TerminalCatalog.Discover(platform, probe).FirstOrDefault(t => t.Available).Entry;
             if (other is not null)
             {
-                return other.Launch(scriptFile, windowsShell) with { Warning = warning };
+                return other.Launch(scriptFile, windowsShell) with { Warning = warning, FellBackFrom = fellBackFrom };
             }
         }
 
         var (file, arguments) = For(platform, scriptFile, windowsShell, probe.OnPath);
-        return new TerminalLaunch(file, arguments, warning);
+        return new TerminalLaunch(file, arguments, warning, DefaultId(platform, file), fellBackFrom);
     }
+
+    /// <summary>The catalog id of a platform-default launch, for logs and the run's recorded terminal.</summary>
+    private static string DefaultId(TerminalPlatform platform, string file) => platform switch
+    {
+        TerminalPlatform.MacOS => "terminal",
+        TerminalPlatform.Windows => Path.GetFileNameWithoutExtension(file).ToLowerInvariant() is "pwsh" ? "pwsh" : "powershell",
+        _ => file,
+    };
 
     private static bool SafeDetect(TerminalEntry entry, TerminalProbe probe)
     {
@@ -115,11 +129,18 @@ public static class TerminalCommand
 }
 
 /// <summary>
-/// The script a console window runs: it records its process ID, runs the agent in the operator's shell, and writes an
-/// exit marker when the agent ends so DevCraft knows the session is over even if the window stays open.
+/// The scripts a console window runs. AI Assistance windows run <see cref="Unix"/> / <see cref="Windows"/>, unchanged
+/// since beta.12: they record their PID, run the agent and leave the window to the operator (R5.6). Tracked agent runs
+/// run <see cref="UnixTracked"/> / <see cref="WindowsTracked"/>: the DevCraft supervisor script (Spec R5.5, R5.7).
 /// </summary>
 public static class TerminalScripts
 {
+    /// <summary>How long a tracked script waits for <c>.go</c> before it exits without starting the agent.</summary>
+    public static readonly TimeSpan StartWait = TimeSpan.FromSeconds(120);
+
+    /// <summary>How long a window stays at its review prompt after an unexpected agent exit.</summary>
+    public static readonly TimeSpan ReviewWait = TimeSpan.FromMinutes(10);
+
     public static string Unix(OperatorShell shell, string command, string workingDirectory, string pidFile, string exitFile) =>
         $"""
         #!/bin/sh
@@ -147,6 +168,108 @@ public static class TerminalScripts
         [void](Read-Host)
 
         """;
+
+    /// <summary>
+    /// The Unix supervisor script of a tracked run. It exports the run token, records its PID (and tty), waits for the
+    /// start handshake, runs the agent in the operator's login shell with a real TTY, and records the exit code. After a
+    /// DevCraft stop (<c>.stop</c>) it exits at once so the window closes; after an unexpected exit it waits for Enter,
+    /// <c>.stop</c>, SIGTERM/SIGHUP or the review limit, so the operator can read the output. The title is display only.
+    /// </summary>
+    public static string UnixTracked(OperatorShell shell, string command, string workingDirectory, SessionMarkers markers, Guid runId, string title,
+        TimeSpan? startWait = null, TimeSpan? reviewWait = null)
+    {
+        var q = shell.Quote;
+        var startTicks = (int)Math.Ceiling((startWait ?? StartWait).TotalSeconds * 5);
+        var reviewSeconds = (int)Math.Ceiling((reviewWait ?? ReviewWait).TotalSeconds);
+        return $"""
+            #!/bin/sh
+            cd {q(workingDirectory)} || exit 1
+            DEVCRAFT_RUN_ID={q(runId.ToString())}
+            export DEVCRAFT_RUN_ID
+            echo $$ > {q(markers.Pid)}
+            tty > {q(markers.Tty)} 2>/dev/null
+            waited=0
+            until [ -f {q(markers.Go)} ]; do
+              if [ -f {q(markers.Abort)} ] || [ "$waited" -ge {startTicks} ]; then exit 0; fi
+              sleep 0.2
+              waited=$((waited + 1))
+            done
+            if [ -f {q(markers.Abort)} ]; then exit 0; fi
+            printf '\033]0;%s\007' {q(CleanTitle(title))}
+            {q(shell.Executable)} -l -i -c {q(command)}
+            code=$?
+            echo "$code" > {q(markers.Exit)}
+            if [ -f {q(markers.Stop)} ]; then exit 0; fi
+            echo
+            echo "DevCraft: the agent exited ($code) without finishing the step. Press Enter to close this window; it closes by itself in {reviewSeconds / 60} minutes."
+            ( i=0; while [ "$i" -lt {reviewSeconds} ] && [ ! -f {q(markers.Stop)} ]; do sleep 1; i=$((i + 1)); done; kill -TERM $$ 2>/dev/null ) &
+            watcher=$!
+            trap 'kill "$watcher" 2>/dev/null; exit 0' TERM HUP
+            read -r _
+            kill "$watcher" 2>/dev/null
+            exit 0
+
+            """.Replace("\r\n", "\n");
+    }
+
+    /// <summary>
+    /// The Windows supervisor script of a tracked run [unverified]. Same handshake and markers as the Unix script; the
+    /// agent runs from <paramref name="agentScript"/> as a child in the same console so the script can end its tree when
+    /// <c>.stop</c> appears. No prompt after a DevCraft stop.
+    /// </summary>
+    public static string WindowsTracked(OperatorShell shell, string agentScript, string workingDirectory, SessionMarkers markers, Guid runId, string title,
+        TimeSpan? startWait = null, TimeSpan? reviewWait = null)
+    {
+        var q = shell.Quote;
+        var startTicks = (int)Math.Ceiling((startWait ?? StartWait).TotalSeconds * 10);
+        var reviewSeconds = (int)Math.Ceiling((reviewWait ?? ReviewWait).TotalSeconds);
+        return $$"""
+            $Host.UI.RawUI.WindowTitle = {{q(CleanTitle(title))}}
+            Set-Location -LiteralPath {{q(workingDirectory)}}
+            $env:DEVCRAFT_RUN_ID = {{q(runId.ToString())}}
+            $PID | Set-Content -LiteralPath {{q(markers.Pid)}}
+            $waited = 0
+            while (-not (Test-Path -LiteralPath {{q(markers.Go)}})) {
+              if ((Test-Path -LiteralPath {{q(markers.Abort)}}) -or ($waited -ge {{startTicks}})) { exit 0 }
+              Start-Sleep -Milliseconds 100
+              $waited++
+            }
+            if (Test-Path -LiteralPath {{q(markers.Abort)}}) { exit 0 }
+            $agent = Start-Process -FilePath {{q(shell.Executable)}} -ArgumentList @('-NoLogo', '-ExecutionPolicy', 'Bypass', '-File', {{q(agentScript)}}) -NoNewWindow -PassThru
+            while (-not $agent.WaitForExit(500)) {
+              if (Test-Path -LiteralPath {{q(markers.Stop)}}) {
+                & taskkill.exe /T /F /PID $agent.Id | Out-Null
+                'stopped' | Set-Content -LiteralPath {{q(markers.Exit)}}
+                exit 0
+              }
+            }
+            $code = $agent.ExitCode
+            "$code" | Set-Content -LiteralPath {{q(markers.Exit)}}
+            if (Test-Path -LiteralPath {{q(markers.Stop)}}) { exit 0 }
+            Write-Host ''
+            Write-Host "DevCraft: the agent exited ($code) without finishing the step. Press Enter to close this window; it closes by itself in {{reviewSeconds / 60}} minutes."
+            $deadline = (Get-Date).AddSeconds({{reviewSeconds}})
+            while ((Get-Date) -lt $deadline) {
+              if (Test-Path -LiteralPath {{q(markers.Stop)}}) { exit 0 }
+              if ([Console]::KeyAvailable -and [Console]::ReadKey($true).Key -eq 'Enter') { exit 0 }
+              Start-Sleep -Milliseconds 250
+            }
+            exit 0
+
+            """;
+    }
+
+    /// <summary>The agent command a Windows tracked script starts as its child.</summary>
+    public static string WindowsAgent(OperatorShell shell, string command, string workingDirectory) =>
+        $"""
+        Set-Location -LiteralPath {shell.Quote(workingDirectory)}
+        {command}
+        exit $LASTEXITCODE
+
+        """;
+
+    /// <summary>A title without control characters, so it cannot end the escape sequence early.</summary>
+    private static string CleanTitle(string title) => new(title.Where(c => !char.IsControl(c)).ToArray());
 }
 
 /// <summary>
@@ -166,6 +289,10 @@ public sealed class ProcessTerminalOpener(
 {
     /// <summary>The start of every message about a terminal that did not open.</summary>
     public const string CouldNotOpen = "The interactive terminal could not be opened:";
+
+    /// <summary>The fix when macOS cannot open a window for the service [unverified wording of the cause].</summary>
+    public const string MacNoDesktop =
+        "The DevCraft service must run in your logged-in macOS desktop session (the LaunchAgent that `devcraft service install` sets up), and the terminal app must be allowed to open. Log in to the Mac, then run the step again.";
 
     private readonly Logging.IServiceActivityLog _log = log ?? Logging.NullServiceActivityLog.Instance;
     private readonly Action<TerminalPlatform, TerminalLaunch, string> _start = start ?? Start;
@@ -195,7 +322,7 @@ public sealed class ProcessTerminalOpener(
             TerminalLaunch fallback;
             try
             {
-                fallback = TerminalCommand.Resolve(current, scriptFile, shell.Executable, null, terminals);
+                fallback = TerminalCommand.Resolve(current, scriptFile, shell.Executable, null, terminals) with { FellBackFrom = choice!.Trim() };
             }
             catch (InvalidOperationException resolveError)
             {
@@ -282,7 +409,9 @@ public sealed class ProcessTerminalOpener(
         using var process = Process.Start(info) ?? throw new InvalidOperationException($"Could not start {file}.");
         if (platform != TerminalPlatform.Windows && process.WaitForExit(TimeSpan.FromSeconds(10)) && process.ExitCode != 0)
         {
-            throw new InvalidOperationException($"{file} could not open a console window (exit {process.ExitCode}).");
+            throw new InvalidOperationException(platform == TerminalPlatform.MacOS
+                ? $"{file} could not open a console window (exit {process.ExitCode}). {MacNoDesktop}"
+                : $"{file} could not open a console window (exit {process.ExitCode}).");
         }
     }
 

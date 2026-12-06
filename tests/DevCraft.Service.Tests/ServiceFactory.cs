@@ -35,6 +35,9 @@ public class ServiceFactory : WebApplicationFactory<Program>
     /// <summary>AI Assistance launches are recorded, never opened in a real terminal.</summary>
     public RecordingAssistLauncher Assist { get; } = new();
 
+    /// <summary>Agent runs are recorded, never opened in a real terminal; the recorder is also the session control.</summary>
+    public RecordingAgentLauncher Launcher { get; } = new();
+
     /// <summary>Never the real keychain or Trello in tests.</summary>
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
@@ -43,6 +46,8 @@ public class ServiceFactory : WebApplicationFactory<Program>
             services.AddSingleton<DevCraft.Core.Secrets.ISecretStore>(Secrets);
             services.AddSingleton<DevCraft.Core.Watchers.ITrelloApiFactory>(new TestTrelloApiFactory(Trello));
             services.AddSingleton<DevCraft.Core.Automation.IAssistLauncher>(Assist);
+            services.AddSingleton<DevCraft.Core.Automation.IAgentLauncher>(Launcher);
+            services.AddSingleton<DevCraft.Core.Automation.ISessionControl>(Launcher);
             ConfigureTestServices(services);
         });
     }

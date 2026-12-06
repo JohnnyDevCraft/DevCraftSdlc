@@ -2,18 +2,55 @@ using DevCraft.Core.Automation;
 
 namespace DevCraft.Core.Tests;
 
-internal sealed class FakeAgentLauncher : IAgentLauncher
+/// <summary>
+/// The agent launcher and the session control in one fake, because a session is what the launcher started. Each launch
+/// gets a PID, a start time and a session id; <see cref="Alive"/> holds the PIDs whose agent is still running.
+/// </summary>
+internal sealed class FakeAgentLauncher : IAgentLauncher, ISessionControl
 {
     private int _nextPid = 1000;
 
+    public static readonly DateTime StartTime = new(2026, 12, 1, 11, 0, 0, DateTimeKind.Utc);
+
     public List<AgentLaunch> Launches { get; } = [];
+    public List<SessionIdentity> Identities { get; } = [];
     public HashSet<int> Alive { get; } = [];
+
+    /// <summary>PIDs that got a graceful stop request (the old name, kept so older tests read the same).</summary>
     public List<int> Stopped { get; } = [];
+
+    /// <summary>Every session call in order, with the identity it named.</summary>
+    public List<(string Call, SessionIdentity Identity)> Calls { get; } = [];
+
+    /// <summary>PIDs whose agent ignores a graceful stop; only a forced stop ends them.</summary>
+    public HashSet<int> IgnoreStop { get; } = [];
+
+    /// <summary>PIDs whose agent exited and wrote its exit marker (the script may still be at its review prompt).</summary>
+    public HashSet<int> Exited { get; } = [];
+
+    /// <summary>Straggler members per PID, for the unexpected-exit sweep.</summary>
+    public Dictionary<int, List<int>> Stragglers { get; } = [];
+
+    /// <summary>Legacy (pre-beta.13) PIDs whose process still runs that run's own script.</summary>
+    public Dictionary<int, Guid> LegacyScripts { get; } = [];
 
     /// <summary>When set and it returns an exception for a launch, Start throws it and records nothing.</summary>
     public Func<AgentLaunch, Exception?>? Fail { get; set; }
 
-    public int Start(AgentLaunch launch)
+    /// <summary>When set, Release throws it (the script could not be released).</summary>
+    public Exception? FailRelease { get; set; }
+
+    /// <summary>The terminal id a launch reports, and the preferred one it fell back from.</summary>
+    public string TerminalId { get; set; } = "gnome-terminal";
+    public string? FellBackFrom { get; set; }
+
+    /// <summary>Runs when a session is released, so a test can observe the order of persist and release.</summary>
+    public Action<SessionIdentity>? OnRelease { get; set; }
+
+    /// <summary>Runs when a process is stopped, for tests where the stopped agent leaves something behind.</summary>
+    public Action<int>? OnStop { get; set; }
+
+    public SessionIdentity Start(AgentLaunch launch)
     {
         if (Fail?.Invoke(launch) is { } failure)
         {
@@ -23,22 +60,128 @@ internal sealed class FakeAgentLauncher : IAgentLauncher
         Launches.Add(launch);
         var pid = _nextPid++;
         Alive.Add(pid);
-        return pid;
+        var identity = new SessionIdentity(launch.RunId, pid, StartTime.AddSeconds(pid), pid, TerminalId, null, FellBackFrom);
+        Identities.Add(identity);
+        return identity;
     }
 
-    public bool IsAlive(int processId) => Alive.Contains(processId);
-
-    /// <summary>Runs when a process is stopped, for tests where the stopped agent leaves something behind.</summary>
-    public Action<int>? OnStop { get; set; }
-
-    public void Stop(int processId)
+    public void Release(SessionIdentity identity)
     {
-        OnStop?.Invoke(processId);
-        Stopped.Add(processId);
-        Alive.Remove(processId);
+        Calls.Add(("Release", identity));
+        OnRelease?.Invoke(identity);
+        if (FailRelease is not null)
+        {
+            throw FailRelease;
+        }
     }
 
+    public void Abort(SessionIdentity identity)
+    {
+        Calls.Add(("Abort", identity));
+        Alive.Remove(identity.LeaderPid);
+    }
+
+    public bool IsAlive(SessionIdentity identity) => Alive.Contains(identity.LeaderPid) && !Exited.Contains(identity.LeaderPid);
+
+    public bool ExitRecorded(SessionIdentity identity) => Exited.Contains(identity.LeaderPid);
+
+    public IReadOnlyList<int> Members(SessionIdentity identity) => Stragglers.GetValueOrDefault(identity.LeaderPid) ?? [];
+
+    public void RequestStop(SessionIdentity identity)
+    {
+        Calls.Add(("RequestStop", identity));
+        OnStop?.Invoke(identity.LeaderPid);
+        Stopped.Add(identity.LeaderPid);
+        if (!IgnoreStop.Contains(identity.LeaderPid))
+        {
+            Alive.Remove(identity.LeaderPid);
+        }
+    }
+
+    public void ForceStop(SessionIdentity identity)
+    {
+        Calls.Add(("ForceStop", identity));
+        Alive.Remove(identity.LeaderPid);
+        Stragglers.Remove(identity.LeaderPid);
+    }
+
+    public void StopMembers(SessionIdentity identity)
+    {
+        Calls.Add(("StopMembers", identity));
+        Stragglers.Remove(identity.LeaderPid);
+    }
+
+    public void StopLeader(SessionIdentity identity)
+    {
+        Calls.Add(("StopLeader", identity));
+        Alive.Remove(identity.LeaderPid);
+    }
+
+    public void CloseWindow(SessionIdentity identity) => Calls.Add(("CloseWindow", identity));
+
+    public bool IsLegacyScriptAlive(Guid runId, int processId) =>
+        LegacyScripts.TryGetValue(processId, out var owner) && owner == runId && Alive.Contains(processId);
+
+    /// <summary>The calls of one kind, in order.</summary>
+    public List<SessionIdentity> CallsOf(string call) => Calls.Where(c => c.Call == call).Select(c => c.Identity).ToList();
+
+    /// <summary>Every agent exits on its own (the window closes with it).</summary>
     public void ExitAll() => Alive.Clear();
+}
+
+/// <summary>
+/// A process table held in memory: processes with parent, session, start time, uid, token and command line. Signals are
+/// recorded; SIGKILL always ends a process, SIGTERM ends it unless it is in <see cref="IgnoreTerm"/>.
+/// </summary>
+internal sealed class FakeProcessTable : IProcessTable
+{
+    public int CurrentUid { get; set; } = 1000;
+    public Dictionary<int, ProcessEntry> Processes { get; } = [];
+    public Dictionary<int, string> Tokens { get; } = [];
+    public Dictionary<int, string> CommandLines { get; } = [];
+    public List<(int Pid, int Signal)> Signals { get; } = [];
+    public HashSet<int> IgnoreTerm { get; } = [];
+
+    /// <summary>PIDs whose signals the system refuses (EPERM).</summary>
+    public HashSet<int> Refuse { get; } = [];
+
+    public ProcessEntry Add(int pid, int parent, int? session, DateTime started, int? uid = null, string? token = null)
+    {
+        var entry = new ProcessEntry(pid, parent, started, session, uid ?? CurrentUid);
+        Processes[pid] = entry;
+        if (token is not null)
+        {
+            Tokens[pid] = token;
+        }
+
+        return entry;
+    }
+
+    public IReadOnlyList<ProcessEntry> List() => Processes.Values.ToList();
+
+    public ProcessEntry? Get(int pid) => Processes.GetValueOrDefault(pid);
+
+    public string? RunIdOf(int pid) => Tokens.GetValueOrDefault(pid);
+
+    public string? CommandLine(int pid) => CommandLines.GetValueOrDefault(pid);
+
+    public bool Signal(int pid, int signal)
+    {
+        Signals.Add((pid, signal));
+        if (Refuse.Contains(pid) || !Processes.ContainsKey(pid))
+        {
+            return false;
+        }
+
+        if (signal == UnixSignals.Kill || (signal == UnixSignals.Terminate && !IgnoreTerm.Contains(pid)))
+        {
+            Processes.Remove(pid);
+        }
+
+        return true;
+    }
+
+    public List<int> SignalledWith(int signal) => Signals.Where(s => s.Signal == signal).Select(s => s.Pid).ToList();
 }
 
 internal sealed class FakeGitInspector : IGitInspector

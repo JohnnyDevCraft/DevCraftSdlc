@@ -104,6 +104,7 @@ public sealed class TickCoordinator(
     IDbContextFactory<DevCraftDbContext> dbFactory,
     AutomationOptions options,
     IAgentLauncher launcher,
+    ISessionControl sessions,
     IGitInspector git,
     PullRequestService pullRequests,
     EventHub events,
@@ -132,7 +133,7 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options), log);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
             var report = await engine.TickAsync(startup, cancellationToken);
             log.Log(report.LogLevel, "Automation", "tick", report.Summary());
             if (report.RescanAgents && DateTime.UtcNow - _lastRescan >= RescanInterval)
@@ -167,7 +168,7 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, git, pullRequests, new AgentPromptBuilder(options), log);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
             return action(engine, db);
         }
         finally

@@ -1,147 +1,150 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using DevCraft.Core.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace DevCraft.Core.Automation;
 
 /// <summary>
-/// Starts agents through the operator's shell with the prompt file on stdin and writes their output to a run log. An
-/// interactive launch opens the agent in a console window instead (RT-12).
+/// Opens every tracked agent run in its own interactive terminal window, running the DevCraft supervisor script, and
+/// returns the session's identity (Spec R1, R5). There is no headless path. AI Assistance windows open through
+/// <see cref="StartAssist"/> with beta.12's script and are never tracked (R5.6).
 /// </summary>
+/// <param name="windowWait">How long to wait for the script to record its PID (default 30 s).</param>
+/// <param name="processes">Reads the script's start time and session id; the platform's table by default.</param>
+/// <param name="platform">Replaces the current platform in tests.</param>
 public sealed class ShellAgentLauncher(
     OperatorShell shell,
     ITerminalOpener? terminal = null,
     TimeSpan? windowWait = null,
     IServiceActivityLog? log = null,
-    Mcp.McpLaunch? mcp = null) : IAgentLauncher
+    Mcp.McpLaunch? mcp = null,
+    IProcessTable? processes = null,
+    TerminalPlatform? platform = null) : IAgentLauncher, IDisposable
 {
-    /// <summary>First output line of a headless run: the PATH the agent's shell sees (R10.3).</summary>
-    public const string PathMarker = "DEVCRAFT_PATH=";
-
-    private const int OutputLimit = 64 * 1024;
     private readonly IServiceActivityLog _log = log ?? NullServiceActivityLog.Instance;
-    private readonly ConcurrentDictionary<int, Process> _processes = new();
-    private readonly ConcurrentDictionary<int, string> _exitMarkers = new();
     private readonly ITerminalOpener _terminal = terminal ?? new ProcessTerminalOpener(shell);
+    private readonly TerminalPlatform _platform = platform ?? TerminalCommand.Current;
+    private readonly ConcurrentDictionary<string, FileSystemWatcher> _watchers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, byte> _exited = new();
+    private IProcessTable? _processes = processes;
 
-    /// <summary>Raised when a started agent process exits, so the service can tick at once.</summary>
-    public event Action<int>? Exited;
+    /// <summary>Raised once per run when its supervisor script writes the exit marker, so the service can tick at once (R6.3).</summary>
+    public event Action<Guid>? Exited;
 
-    public int Start(AgentLaunch launch)
+    private IProcessTable Processes => _processes ??= SessionPlatform.ProcessTable();
+
+    public SessionIdentity Start(AgentLaunch launch)
     {
         Directory.CreateDirectory(launch.WorkingDirectory);
-        if (launch.Interactive)
-        {
-            return StartInteractive(launch);
-        }
-
-        var windows = OperatingSystem.IsWindows();
-        var agentCommand = AgentCommandBuilder.Build(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, windows, mcp);
-        var command = windows
-            ? $"Write-Output \"{PathMarker}$env:PATH\"; {agentCommand}"
-            : $"echo \"{PathMarker}$PATH\"; {agentCommand}";
-        var started = _log.Now;
-        var process = new Process { StartInfo = shell.CreateStartInfo(command, launch.WorkingDirectory), EnableRaisingEvents = true };
-        try
-        {
-            if (!process.Start())
-            {
-                throw new InvalidOperationException($"Could not start {shell.Executable}.");
-            }
-        }
-        catch (Exception exception)
-        {
-            _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, LogLevel.Error, "Agent", "headless",
-                $"{launch.System.Name} could not be started: {exception.Message}", exception.ToString(), Related(launch),
-                Details(launch, agentCommand, null, null, exception.Message)));
-            throw;
-        }
-
-        process.StandardInput.Close();
-        var log = new StreamWriter(launch.LogFile, append: true) { AutoFlush = true };
-        log.WriteLine($"$ {agentCommand}");
-        var gate = new object();
-        var output = new Queue<string>();
-        var outputLength = 0;
-        string? childPath = null;
-        void Capture(string? line)
-        {
-            if (line is null)
-            {
-                return;
-            }
-
-            lock (gate)
-            {
-                log.WriteLine(line);
-                if (childPath is null && line.StartsWith(PathMarker, StringComparison.Ordinal))
-                {
-                    childPath = line[PathMarker.Length..];
-                    return;
-                }
-
-                output.Enqueue(line);
-                outputLength += line.Length + 1;
-                while (outputLength > OutputLimit && output.Count > 1)
-                {
-                    outputLength -= output.Dequeue().Length + 1;
-                }
-            }
-        }
-
-        process.OutputDataReceived += (_, e) => Capture(e.Data);
-        process.ErrorDataReceived += (_, e) => Capture(e.Data);
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        var pid = process.Id;
-        process.Exited += (_, _) =>
-        {
-            process.WaitForExit();
-            int exitCode = process.ExitCode;
-            string text;
-            lock (gate)
-            {
-                log.WriteLine($"[exit {exitCode}]");
-                log.Dispose();
-                text = string.Join('\n', output);
-            }
-
-            _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, exitCode == 0 ? LogLevel.Information : LogLevel.Error,
-                "Agent", "headless", $"{launch.System.Name} exited with code {exitCode}.", null, Related(launch),
-                Details(launch, agentCommand, childPath, exitCode, text)));
-            Exited?.Invoke(pid);
-        };
-        _processes[pid] = process;
-        return pid;
-    }
-
-    private int StartInteractive(AgentLaunch launch)
-    {
-        var platform = TerminalCommand.Current;
         var folder = Path.GetDirectoryName(Path.GetFullPath(launch.LogFile))!;
         Directory.CreateDirectory(folder);
-        var script = Path.Combine(folder, $"{launch.RunId:N}{TerminalCommand.ScriptExtension(platform)}");
+        var markers = SessionMarkers.For(folder, launch.RunId);
+        markers.Clear();
+        var script = markers.Base + TerminalCommand.ScriptExtension(_platform);
+        var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, mcp);
+        var title = launch.Title ?? "DevCraft agent";
+        if (_platform == TerminalPlatform.Windows)
+        {
+            var agentScript = markers.Base + ".agent.ps1";
+            File.WriteAllText(agentScript, TerminalScripts.WindowsAgent(shell, command, launch.WorkingDirectory));
+            File.WriteAllText(script, TerminalScripts.WindowsTracked(shell, agentScript, launch.WorkingDirectory, markers, launch.RunId, title));
+        }
+        else
+        {
+            File.WriteAllText(script, TerminalScripts.UnixTracked(shell, command, launch.WorkingDirectory, markers, launch.RunId, title));
+            MakeExecutable(script);
+        }
+
+        File.AppendAllText(launch.LogFile, $"$ {command}{Environment.NewLine}[interactive session in a console window; output is not captured here]{Environment.NewLine}");
+        Watch(folder);
+        var started = _log.Now;
+        var opened = Open(launch, script, command, started);
+        var pid = WaitForPid(markers.Pid);
+        if (pid is null)
+        {
+            SessionMarkers.Touch(markers.Abort);
+            throw Fail(launch, command, started,
+                $"{ProcessTerminalOpener.CouldNotOpen} {ProcessTerminalOpener.Describe(opened)} ran, but the console window for the agent did not start within {Wait.TotalSeconds:0.#} s.");
+        }
+
+        var entry = Processes.Get(pid.Value);
+        if (entry is null || (_platform != TerminalPlatform.Windows && entry.SessionId is null))
+        {
+            SessionMarkers.Touch(markers.Abort);
+            throw Fail(launch, command, started,
+                $"{ProcessTerminalOpener.CouldNotOpen} the console window started (PID {pid}), but DevCraft could not read its process and session, so it cannot supervise the agent.");
+        }
+
+        var tty = File.Exists(markers.Tty) ? File.ReadAllText(markers.Tty).Trim() : null;
+        var identity = new SessionIdentity(launch.RunId, pid.Value, entry.StartedAt, entry.SessionId, opened.Id,
+            string.IsNullOrWhiteSpace(tty) || !tty.StartsWith('/') ? null : tty, opened.FellBackFrom);
+        _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, LogLevel.Information, "Agent", "interactive",
+            $"{launch.System.Name} opened in a console window. Terminal: {ProcessTerminalOpener.Describe(opened)} (terminal id {opened.Id ?? "unknown"}, script PID {pid}, session {entry.SessionId?.ToString() ?? "n/a"}).",
+            null, Related(launch), Details(launch, command, null, "")));
+        return identity;
+    }
+
+    /// <summary>
+    /// Opens an AI Assistance window with beta.12's script: the window stays with the operator, nothing is recorded or
+    /// registered, and no stop, sweep or close ever reaches it (R5.6). Returns the script's PID.
+    /// </summary>
+    public int StartAssist(AgentLaunch launch)
+    {
+        Directory.CreateDirectory(launch.WorkingDirectory);
+        var folder = Path.GetDirectoryName(Path.GetFullPath(launch.LogFile))!;
+        Directory.CreateDirectory(folder);
+        var script = Path.Combine(folder, $"{launch.RunId:N}{TerminalCommand.ScriptExtension(_platform)}");
         var pidFile = Path.ChangeExtension(script, ".pid");
         var exitFile = Path.ChangeExtension(script, ".exit");
         File.Delete(pidFile);
         File.Delete(exitFile);
         var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, mcp);
-        var windows = platform == TerminalPlatform.Windows;
+        var windows = _platform == TerminalPlatform.Windows;
         File.WriteAllText(script, windows
             ? TerminalScripts.Windows(shell, command, launch.WorkingDirectory, pidFile, exitFile)
             : TerminalScripts.Unix(shell, command, launch.WorkingDirectory, pidFile, exitFile));
         if (!windows)
         {
-            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            MakeExecutable(script);
         }
 
         File.AppendAllText(launch.LogFile, $"$ {command}{Environment.NewLine}[interactive session in a console window; output is not captured here]{Environment.NewLine}");
         var started = _log.Now;
-        TerminalLaunch terminal;
+        var opened = Open(launch, script, command, started);
+        var pid = WaitForPid(pidFile)
+                  ?? throw Fail(launch, command, started,
+                      $"{ProcessTerminalOpener.CouldNotOpen} {ProcessTerminalOpener.Describe(opened)} ran, but the console window for the agent did not start within {Wait.TotalSeconds:0.#} s.");
+        _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, LogLevel.Information, "Agent", "interactive",
+            $"{launch.System.Name} started in a console window. Terminal: {ProcessTerminalOpener.Describe(opened)}", null, Related(launch),
+            Details(launch, command, null, "")));
+        return pid;
+    }
+
+    public void Dispose()
+    {
+        foreach (var watcher in _watchers.Values)
+        {
+            watcher.Dispose();
+        }
+
+        _watchers.Clear();
+    }
+
+    private TimeSpan Wait => windowWait ?? TimeSpan.FromSeconds(30);
+
+    private static void MakeExecutable(string script)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    private TerminalLaunch Open(AgentLaunch launch, string script, string command, DateTime started)
+    {
         try
         {
-            terminal = _terminal.Open(script, launch.WorkingDirectory);
+            return _terminal.Open(script, launch.WorkingDirectory);
         }
         catch (Exception exception)
         {
@@ -150,95 +153,69 @@ public sealed class ShellAgentLauncher(
                 : $"{ProcessTerminalOpener.CouldNotOpen} {exception.Message}";
             _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, LogLevel.Error, "Agent", "interactive",
                 $"{reason} (agent system {launch.System.Name})", exception.ToString(), Related(launch),
-                Details(launch, command, null, null, exception.Message)));
+                Details(launch, command, null, exception.Message)));
             throw new InvalidOperationException(reason, exception);
         }
+    }
 
-        var wait = windowWait ?? TimeSpan.FromSeconds(30);
-        var deadline = DateTime.UtcNow + wait;
+    private int? WaitForPid(string pidFile)
+    {
+        var deadline = DateTime.UtcNow + Wait;
         while (DateTime.UtcNow < deadline)
         {
-            if (File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid))
+            if (File.Exists(pidFile) && int.TryParse(SafeRead(pidFile), out var pid))
             {
-                _exitMarkers[pid] = exitFile;
-                _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, LogLevel.Information, "Agent", "interactive",
-                    $"{launch.System.Name} started in a console window. Terminal: {ProcessTerminalOpener.Describe(terminal)}", null, Related(launch),
-                    Details(launch, command, null, null, "")));
                 return pid;
             }
 
             Thread.Sleep(100);
         }
 
-        var timeout = $"{ProcessTerminalOpener.CouldNotOpen} {ProcessTerminalOpener.Describe(terminal)} ran, but the console window for the agent did not start within {wait.TotalSeconds:0.#} s.";
+        return null;
+    }
+
+    private static string SafeRead(string file)
+    {
+        try
+        {
+            return File.ReadAllText(file).Trim();
+        }
+        catch (IOException)
+        {
+            return "";
+        }
+    }
+
+    private InvalidOperationException Fail(AgentLaunch launch, string command, DateTime started, string message)
+    {
         _log.Write(new ServiceLogEntry(Guid.NewGuid(), started, _log.Now, LogLevel.Error, "Agent", "interactive",
-            timeout, null, Related(launch), Details(launch, command, null, null, "")));
-        throw new InvalidOperationException(timeout);
+            message, null, Related(launch), Details(launch, command, null, "")));
+        return new InvalidOperationException(message);
+    }
+
+    /// <summary>Watches a run-log folder for exit markers, so an agent exit or a closed window is handled in about a second.</summary>
+    private void Watch(string folder)
+    {
+        _watchers.GetOrAdd(folder, path =>
+        {
+            var watcher = new FileSystemWatcher(path, "*" + SessionMarkers.ExitExtension) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
+            watcher.Created += (_, e) => OnExitMarker(e.FullPath);
+            watcher.Changed += (_, e) => OnExitMarker(e.FullPath);
+            watcher.EnableRaisingEvents = true;
+            return watcher;
+        });
+    }
+
+    private void OnExitMarker(string path)
+    {
+        if (SessionMarkers.RunIdOf(path) is Guid runId && _exited.TryAdd(runId, 0))
+        {
+            Exited?.Invoke(runId);
+        }
     }
 
     private static Dictionary<string, string> Related(AgentLaunch launch) => new() { ["runId"] = launch.RunId.ToString() };
 
-    private AgentLogDetails Details(AgentLaunch launch, string command, string? childPath, int? exitCode, string output) =>
-        new(shell.Executable, command, launch.System.ResolvedPath, launch.WorkingDirectory, childPath, exitCode, false, output, launch.LogFile);
-
-    public bool IsAlive(int processId)
-    {
-        if (_exitMarkers.TryGetValue(processId, out var exitFile) && File.Exists(exitFile))
-        {
-            return false;
-        }
-
-        if (_processes.TryGetValue(processId, out var tracked))
-        {
-            return !tracked.HasExited;
-        }
-
-        try
-        {
-            using var process = Process.GetProcessById(processId);
-            return !process.HasExited;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Stops an agent this launcher started. A process ID recorded by an earlier service instance may since have been
-    /// reused by an unrelated process, so untracked IDs are never killed.
-    /// </summary>
-    public void Stop(int processId)
-    {
-        if (_exitMarkers.TryRemove(processId, out _))
-        {
-            try
-            {
-                using var window = Process.GetProcessById(processId);
-                window.Kill(entireProcessTree: true);
-            }
-            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
-            {
-            }
-
-            return;
-        }
-
-        if (!_processes.TryRemove(processId, out var tracked))
-        {
-            return;
-        }
-
-        try
-        {
-            tracked.Kill(entireProcessTree: true);
-        }
-        catch (InvalidOperationException)
-        {
-        }
-    }
+    private AgentLogDetails Details(AgentLaunch launch, string command, int? exitCode, string output) =>
+        new(shell.Executable, command, launch.System.ResolvedPath, launch.WorkingDirectory, null, exitCode, false, output, launch.LogFile);
 }

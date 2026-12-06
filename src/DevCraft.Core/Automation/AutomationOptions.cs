@@ -10,8 +10,27 @@ public sealed class AutomationOptions
     public int MaxConcurrentAgents { get; set; } = 2;
     public TimeSpan AgentTimeout { get; set; } = TimeSpan.FromMinutes(60);
 
-    /// <summary>A reported run whose process keeps running is stopped after this grace period.</summary>
+    /// <summary>
+    /// Kept for the <c>ReportedGrace</c> setting name. Interactive runs no longer use it: a reported run is asked to stop
+    /// after <see cref="ReportSettle"/> and forced after <see cref="StopGrace"/> (Spec R4.2).
+    /// </summary>
     public TimeSpan ReportedGrace { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>How long a stopping session gets to end by itself before it is forced (Spec R4.2, TASK-04A).</summary>
+    public TimeSpan StopGrace { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long after its report a run's agent may keep running (to print its last words) before DevCraft asks it to stop.
+    /// </summary>
+    public TimeSpan ReportSettle { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Waits between checks while DevCraft stops sessions inline (cancel, shutdown, restart); tests advance a fake clock.</summary>
+    public Action<TimeSpan> Pause { get; set; } = Thread.Sleep;
+
+    /// <summary>
+    /// Set when the service is stopping (Spec R6.1): no run of any kind starts after this, including operator requests.
+    /// </summary>
+    public bool Stopping { get; set; }
 
     public string ApiBaseUrl { get; set; } = "http://127.0.0.1:5517";
     public string ApiToken { get; set; } = "";
@@ -41,6 +60,7 @@ public sealed class AutomationOptions
         DataFolder = dataFolder,
         MaxConcurrentAgents = Math.Max(1, config.Automation.MaxConcurrentAgents),
         AgentTimeout = TimeSpan.FromMinutes(Math.Max(1, config.Automation.AgentTimeoutMinutes)),
+        StopGrace = TimeSpan.FromSeconds(Math.Max(1, config.Automation.StopGraceSeconds)),
         ApiBaseUrl = $"http://127.0.0.1:{config.Api.Port}",
         ApiToken = apiToken,
         BuiltInAgents = string.IsNullOrWhiteSpace(config.BuiltInAgents.System)

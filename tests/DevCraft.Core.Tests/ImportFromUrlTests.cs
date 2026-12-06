@@ -35,7 +35,7 @@ public class ImportFromUrlTests
         public AgentSystemModel OtherModel { get; }
 
         public AutomationEngine Engine() =>
-            new(Db, Options, new FakeClock(), Launcher, new FakeGitInspector(), new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(Options));
+            new(Db, Options, new FakeClock(), Launcher, Launcher, new FakeGitInspector(), new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(Options));
 
         public void Dispose()
         {

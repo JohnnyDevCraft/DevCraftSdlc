@@ -95,7 +95,7 @@ public sealed class SummarizeEligibilityTests : IDisposable
     }
 
     private SummaryStartResult Start(SummaryType level) =>
-        new AutomationEngine(_context, _options, _clock, _launcher, new FakeGitInspector(),
+        new AutomationEngine(_context, _options, _clock, _launcher, _launcher, new FakeGitInspector(),
             new PullRequestService(new FakeShellRunner()), new AgentPromptBuilder(_options)).StartSummary(level, SituationSettings.Weeks, null);
 
     private T Add<T>(T row) where T : class
