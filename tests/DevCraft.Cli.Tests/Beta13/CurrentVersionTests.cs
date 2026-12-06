@@ -38,7 +38,8 @@ public sealed class CurrentVersionTests
 
     /// <summary>
     /// The tracked files that may still name the previous version: feature history in <c>.devcraft/AGENT.md</c> and the
-    /// tests that check it, the schema history comment, the Beta 12 test folder, this test, and release notes.
+    /// tests that check it, the schema history comment, the Beta 12 test folder, this test, the Manager rollback steps and
+    /// release notes.
     /// </summary>
     private static readonly string[] HistoricalBeta12Files =
     [
@@ -46,6 +47,8 @@ public sealed class CurrentVersionTests
         "src/DevCraft.Core/Data/SchemaUpgrader.cs",
         "tests/DevCraft.Cli.Tests/ShippedProfileDocsTests.cs",
         "tests/DevCraft.Cli.Tests/Beta13/CurrentVersionTests.cs",
+        // The rollback steps name the previous version on purpose.
+        "MANAGER-SETUP.md",
     ];
 
     [Fact]

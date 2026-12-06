@@ -168,6 +168,11 @@ Agents run unattended with full access in your own login shell (so they have you
 Agent systems, models and thinking levels are found by scanning for `claude` and `codex` (Agents > Agent Systems >
 Rescan, or DevCraft Settings > Rescan Agents).
 
+### DevCraft Manager
+
+The service can sync your work to DevCraft Manager and apply directives sent from it. It is off until you connect.
+See [MANAGER-SETUP.md](MANAGER-SETUP.md) for setup, what is sent, remote directives, troubleshooting and rollback.
+
 ## Release
 
 DevCraft releases are published from Git tags.
