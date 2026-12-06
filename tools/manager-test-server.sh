@@ -114,6 +114,11 @@ $app->useEnvironmentPath($home);
 $app->loadEnvironmentFrom('.env');
 $app->useStoragePath($home.'/storage');
 
+// Optional test shims (tools/manager-integration.sh writes this file only when asked to); absent by default.
+if (is_file($home.'/shims.php')) {
+    require $home.'/shims.php';
+}
+
 return $app;
 PHP
 
