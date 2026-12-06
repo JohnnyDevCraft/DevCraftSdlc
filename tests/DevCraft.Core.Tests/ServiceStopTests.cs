@@ -80,6 +80,29 @@ public class ServiceStopTests
     }
 
     [Fact]
+    public async Task ServiceStop_WithShortenedGrace_ForcesWithinTheGraceItWasGiven()
+    {
+        using var h = new EngineHarness(maxAgents: 4);
+        h.Options.StopGrace = TimeSpan.FromSeconds(10);
+        var runs = await RunningAsync(h, 4);
+        foreach (var (_, _, identity) in runs)
+        {
+            h.Launcher.IgnoreStop.Add(identity.LeaderPid);
+        }
+
+        var started = h.Clock.UtcNow;
+
+        h.Engine().StopForShutdown(TimeSpan.FromSeconds(2));
+
+        Assert.True(h.Clock.UtcNow - started <= TimeSpan.FromSeconds(3), $"waited {h.Clock.UtcNow - started}");
+        Assert.Equal(runs.Select(r => r.Identity).ToHashSet(), h.Launcher.CallsOf("ForceStop").ToHashSet());
+        foreach (var (_, run, _) in runs)
+        {
+            Assert.Equal(AgentRunOutcome.Released, Reload(h, run.Id).Outcome);
+        }
+    }
+
+    [Fact]
     public async Task ServiceStop_LeavesAssistAndUnownedAlone()
     {
         using var directory = new TestDirectory();

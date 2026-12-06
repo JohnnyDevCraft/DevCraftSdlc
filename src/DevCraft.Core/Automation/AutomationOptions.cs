@@ -19,6 +19,9 @@ public sealed class AutomationOptions
     /// <summary>How long a stopping session gets to end by itself before it is forced (Spec R4.2, TASK-04A).</summary>
     public TimeSpan StopGrace { get; set; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>The longest stop grace allowed, so a service stop always fits the service manager's 60 s limit (code review #1).</summary>
+    public static readonly TimeSpan MaxStopGrace = TimeSpan.FromSeconds(30);
+
     /// <summary>
     /// How long after its report a run's agent may keep running (to print its last words) before DevCraft asks it to stop.
     /// </summary>
@@ -30,7 +33,13 @@ public sealed class AutomationOptions
     /// <summary>
     /// Set when the service is stopping (Spec R6.1): no run of any kind starts after this, including operator requests.
     /// </summary>
-    public bool Stopping { get; set; }
+    public bool Stopping
+    {
+        get => Volatile.Read(ref _stopping);
+        set => Volatile.Write(ref _stopping, value);
+    }
+
+    private bool _stopping;
 
     public string ApiBaseUrl { get; set; } = "http://127.0.0.1:5517";
     public string ApiToken { get; set; } = "";
@@ -60,7 +69,7 @@ public sealed class AutomationOptions
         DataFolder = dataFolder,
         MaxConcurrentAgents = Math.Max(1, config.Automation.MaxConcurrentAgents),
         AgentTimeout = TimeSpan.FromMinutes(Math.Max(1, config.Automation.AgentTimeoutMinutes)),
-        StopGrace = TimeSpan.FromSeconds(Math.Max(1, config.Automation.StopGraceSeconds)),
+        StopGrace = TimeSpan.FromSeconds(Math.Clamp(config.Automation.StopGraceSeconds, 1, (int)MaxStopGrace.TotalSeconds)),
         ApiBaseUrl = $"http://127.0.0.1:{config.Api.Port}",
         ApiToken = apiToken,
         BuiltInAgents = string.IsNullOrWhiteSpace(config.BuiltInAgents.System)

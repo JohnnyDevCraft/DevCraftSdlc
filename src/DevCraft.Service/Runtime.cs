@@ -172,20 +172,22 @@ public sealed class TickCoordinator(
 
     /// <summary>
     /// The service is stopping (Spec R6.1, TASK-062): refuses new launches at once, waits for the loop lock no longer than
-    /// the budget, then stops every owned session and releases its run. Returns false when the lock did not come free in
-    /// time; the startup reconcile then settles those runs.
+    /// the budget minus the force reserve, then stops every owned session and releases its run with whatever grace still
+    /// fits before the deadline (code review #1). Returns false when the lock did not come free in time; the startup
+    /// reconcile then settles those runs.
     /// </summary>
     public async Task<bool> StopForShutdownAsync(TimeSpan budget)
     {
         options.Stopping = true;
-        using var timeout = new CancellationTokenSource(budget);
+        var deadline = DateTime.UtcNow + budget;
+        using var timeout = new CancellationTokenSource(ServiceShutdown.LockWait(budget));
         try
         {
             await _gate.WaitAsync(timeout.Token);
         }
         catch (OperationCanceledException)
         {
-            log.Log(LogLevel.Warning, "Automation", "shutdown", $"The service stopped before the automation loop came free within {budget.TotalSeconds:0} s; open runs are settled at the next start.");
+            log.Log(LogLevel.Warning, "Automation", "shutdown", $"The service stopped before the automation loop came free within {ServiceShutdown.LockWait(budget).TotalSeconds:0} s; open runs are settled at the next start.");
             return false;
         }
 
@@ -193,7 +195,7 @@ public sealed class TickCoordinator(
         {
             await using var db = await dbFactory.CreateDbContextAsync(CancellationToken.None);
             var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
-            engine.StopForShutdown();
+            engine.StopForShutdown(ServiceShutdown.GraceLeft(deadline - DateTime.UtcNow, options.StopGrace));
             log.Log(LogLevel.Information, "Automation", "shutdown", "Service stopping: agent sessions stopped and their runs released.");
             return true;
         }

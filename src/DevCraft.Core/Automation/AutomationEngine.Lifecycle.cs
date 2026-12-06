@@ -51,9 +51,10 @@ public sealed partial class AutomationEngine
     /// Stops every owned session because the service is stopping (Spec R6.1): new launches are refused from now on, each
     /// open run's session is stopped and its window closed, an unreported run closes Released (no block, no failure) and a
     /// run that reported, even during the wait, closes with its reported outcome. Failed windows still at their review
-    /// prompt are closed too (TASK-069). Runs with no identity are never signalled.
+    /// prompt are closed too (TASK-069). Runs with no identity are never signalled. <paramref name="grace"/> replaces the
+    /// configured stop grace when the service's stop deadline leaves less (code review #1).
     /// </summary>
-    public void StopForShutdown()
+    public void StopForShutdown(TimeSpan? grace = null)
     {
         options.Stopping = true;
         var sessions = new List<(AgentRun Run, SessionIdentity Identity)>();
@@ -73,7 +74,7 @@ public sealed partial class AutomationEngine
         }
 
         db.SaveChanges();
-        StopInline(sessions);
+        StopInline(sessions, grace);
         CloseLingeringWindows();
         db.SaveChanges();
     }
@@ -306,7 +307,7 @@ public sealed partial class AutomationEngine
     /// Runs the whole stop sequence now, for operator actions, shutdown and restart: every session is asked to stop, those
     /// still running after the grace period are forced, then each window is closed and each run closed.
     /// </summary>
-    private void StopInline(IReadOnlyList<(AgentRun Run, SessionIdentity Identity)> runs)
+    private void StopInline(IReadOnlyList<(AgentRun Run, SessionIdentity Identity)> runs, TimeSpan? grace = null)
     {
         if (runs.Count == 0)
         {
@@ -318,7 +319,7 @@ public sealed partial class AutomationEngine
             Signal(run, identity);
         }
 
-        var deadline = clock.UtcNow + options.StopGrace;
+        var deadline = clock.UtcNow + (grace is { } shorter && shorter < options.StopGrace ? shorter : options.StopGrace);
         while (runs.Any(r => Running(r.Identity)) && clock.UtcNow < deadline)
         {
             options.Pause(InlinePoll);
