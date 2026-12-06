@@ -25,6 +25,28 @@ public class ServiceLogRedactorTests
         Assert.DoesNotContain("def50200", result);
     }
 
+    /// <summary>
+    /// The redactor skips a pattern when its key word is absent (scan budget, TEST-093); every key word is matched without
+    /// regard to case, exactly as the patterns are, so mixed-case secrets are still masked.
+    /// </summary>
+    [Theory]
+    [InlineData("GET /callback?Code=" + Value)]
+    [InlineData("ID_TOKEN=" + Value)]
+    [InlineData("Client_Secret=" + Value)]
+    [InlineData("Code_Verifier=" + Value)]
+    [InlineData("{\"Refresh_Token\" : \"" + Value + "\"}")]
+    [InlineData("{\"CLIENT_SECRET\":\"" + Value + "\"}")]
+    [InlineData("AUTHORIZATION = token " + Value)]
+    [InlineData("curl -H 'X: BEARER " + Value + "'")]
+    [InlineData("Server=db;User=sa;PassWord=" + Value + ";")]
+    [InlineData("Server=db;PWD = " + Value)]
+    public void RedactsWhateverTheCase(string input)
+    {
+        var result = ServiceLogRedactor.Redact(input, []);
+
+        Assert.DoesNotContain(Value, result);
+    }
+
     [Theory]
     [InlineData("Agent exited with exit_code=1")]
     [InlineData("statuscode=200 for /api/manager/status")]

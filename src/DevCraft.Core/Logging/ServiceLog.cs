@@ -337,12 +337,35 @@ public static partial class ServiceLogRedactor
             }
         }
 
-        text = AuthorizationPattern().Replace(text, m => m.Groups[1].Value + Mask);
-        text = BearerPattern().Replace(text, "Bearer " + Mask);
-        text = OAuthFormPattern().Replace(text, m => m.Groups[1].Value + Mask);
-        text = OAuthJsonPattern().Replace(text, m => m.Groups[1].Value + Mask);
-        return PasswordPattern().Replace(text, m => m.Groups[1].Value + Mask);
+        // Each pattern runs only when its key word is present: a vectorized search is far cheaper than a regex scan, and
+        // Manager sync redacts every document on every scan (TEST-093 budget). Each check is a necessary condition for its
+        // pattern, case-insensitive like the pattern, so the result is the same as running every pattern.
+        if (Has(text, "authorization"))
+        {
+            text = AuthorizationPattern().Replace(text, m => m.Groups[1].Value + Mask);
+        }
+
+        if (Has(text, "bearer"))
+        {
+            text = BearerPattern().Replace(text, "Bearer " + Mask);
+        }
+
+        if (Has(text, "code=") || Has(text, "token=") || Has(text, "verifier=") || Has(text, "secret="))
+        {
+            text = OAuthFormPattern().Replace(text, m => m.Groups[1].Value + Mask);
+        }
+
+        if (Has(text, "token\"") || Has(text, "verifier\"") || Has(text, "secret\""))
+        {
+            text = OAuthJsonPattern().Replace(text, m => m.Groups[1].Value + Mask);
+        }
+
+        return Has(text, "password") || Has(text, "pwd")
+            ? PasswordPattern().Replace(text, m => m.Groups[1].Value + Mask)
+            : text;
     }
+
+    private static bool Has(string text, string word) => text.Contains(word, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Query-string and form fields: <c>code=</c>, <c>access_token=</c>, <c>refresh_token=</c>, <c>code_verifier=</c>.</summary>
     [GeneratedRegex(@"(?i)(?<![A-Za-z0-9_])((?:code|access_token|refresh_token|id_token|code_verifier|client_secret)=)[^&\s""'<>]+")]

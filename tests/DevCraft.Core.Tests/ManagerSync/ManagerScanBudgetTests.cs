@@ -7,7 +7,9 @@ namespace DevCraft.Core.Tests.ManagerSync;
 /// <summary>
 /// TEST-093: a scan of a SQLite database shaped like the operator's (Research T6: 34 projects, 129 work items, 127
 /// features, 694 documents of about 10 MB, 156 logs; about 1,300 records) stays within 500 ms. It runs alone, outside
-/// the parallel test classes, so the time measured is the scan's and not the machine's load.
+/// the parallel test classes, so the time measured is the scan's and not the machine's load. A warm-up scan of a small
+/// tree runs first: the service scans every interval, so the budget is for code that is already compiled, and on a slow
+/// CI runner first-call JIT alone could otherwise take most of it.
 /// </summary>
 [Collection(ManagerScanBudgetCollection.Name)]
 public class ManagerScanBudgetTests(ITestOutputHelper output)
@@ -18,6 +20,7 @@ public class ManagerScanBudgetTests(ITestOutputHelper output)
     [Fact]
     public async Task ScanOfTenMegabyteFixtureIsWithinBudget()
     {
+        await WarmUpAsync();
         using var db = new ManagerSyncDb();
         var records = Seed(db);
         var scanner = db.Scanner();
@@ -42,6 +45,17 @@ public class ManagerScanBudgetTests(ITestOutputHelper output)
         Assert.True(first.ElapsedMilliseconds < BudgetMilliseconds, $"First scan took {first.ElapsedMilliseconds} ms.");
         Assert.True(steady.ElapsedMilliseconds < BudgetMilliseconds, $"Unchanged scan took {steady.ElapsedMilliseconds} ms.");
         Assert.True(oneChange.ElapsedMilliseconds < BudgetMilliseconds, $"Scan with one change took {oneChange.ElapsedMilliseconds} ms.");
+    }
+
+    /// <summary>Scans, then rescans with one change, a one-project tree, so every scan and redaction path is compiled.</summary>
+    private static async Task WarmUpAsync()
+    {
+        using var warm = new ManagerSyncDb();
+        warm.AddTree("Warm", "https://github.com/o/warm.git", 1);
+        var scanner = warm.Scanner();
+        await scanner.ScanAsync();
+        warm.Write(context => context.FeatureDocs.OrderBy(d => d.Id).First().Contents += " edited");
+        await scanner.ScanAsync();
     }
 
     /// <summary>Seeds the fixture in one write and returns the number of synced records.</summary>
