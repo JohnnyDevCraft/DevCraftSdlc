@@ -110,6 +110,47 @@ public class ManagerEpochGuardTests
         Assert.Equal((check.Epoch, db.Counter()), ReadMarker(markerFolder));
     }
 
+    [Fact]
+    public async Task RestoreToBeforeAScanGivesNewEpoch()
+    {
+        using var db = new ManagerSyncDb();
+        using var markerFolder = new TestDirectory();
+        var guard = new ManagerEpochGuard(db, markerFolder.Path, db.Clock);
+        var scanner = new ManagerChangeScanner(db, ManagerSyncGraph.Mapper(), db.Clock, new ManagerEpochMarkerFile(markerFolder.Path));
+        db.AddProject();
+        var first = await guard.EnsureAsync();
+        var backup = markerFolder.File("backup.db");
+        File.Copy(db.DatabaseFile, backup);
+
+        // The scan hands out revisions after the guard wrote the marker; the backup was taken in between.
+        await scanner.ScanAsync();
+        Assert.Equal((first.Epoch, db.Counter()), ReadMarker(markerFolder));
+
+        File.Copy(backup, db.DatabaseFile, overwrite: true);
+        var restored = await guard.EnsureAsync();
+
+        Assert.True(restored.NewEpoch);
+        Assert.NotEqual(first.Epoch, restored.Epoch);
+    }
+
+    [Fact]
+    public async Task ScanLeavesAMismatchedMarkerForTheGuard()
+    {
+        using var db = new ManagerSyncDb();
+        using var markerFolder = new TestDirectory();
+        var guard = new ManagerEpochGuard(db, markerFolder.Path, db.Clock);
+        var scanner = new ManagerChangeScanner(db, ManagerSyncGraph.Mapper(), db.Clock, new ManagerEpochMarkerFile(markerFolder.Path));
+        await guard.EnsureAsync();
+        var foreign = (Guid.NewGuid(), 5L);
+        await File.WriteAllTextAsync(markerFolder.File(ManagerEpochGuard.MarkerFileName), JsonSerializer.Serialize(new ManagerEpochMarker(foreign.Item1, foreign.Item2)));
+        db.AddProject();
+
+        await scanner.ScanAsync();
+
+        Assert.Equal(foreign, ReadMarker(markerFolder));
+        Assert.True((await guard.EnsureAsync()).NewEpoch);
+    }
+
     private static (Guid Epoch, long Revision) ReadMarker(TestDirectory folder)
     {
         using var json = JsonDocument.Parse(File.ReadAllText(folder.File(ManagerEpochGuard.MarkerFileName)));

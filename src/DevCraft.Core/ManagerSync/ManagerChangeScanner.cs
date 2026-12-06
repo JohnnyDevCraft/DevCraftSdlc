@@ -8,10 +8,15 @@ namespace DevCraft.Core.ManagerSync;
 /// Finds every created, changed and deleted synced record by hashing its allowlisted DTO and comparing with
 /// <c>ManagerSyncRecords</c> (Research T6 option B, R19). Cascades, foreign keys set to null and writes from other
 /// processes are seen because the tables themselves are read, with a fresh context per scan. Revisions come from the
-/// state counter and are saved in the same transaction as the records (R20). Holds are worked out again on every scan,
+/// state counter and are saved in the same transaction as the records (R20); after each such save the epoch marker is
+/// moved to the new counter so it never trails it (R16). Holds are worked out again on every scan,
 /// so a record is released as soon as it becomes valid (R25a).
 /// </summary>
-public sealed class ManagerChangeScanner(IDbContextFactory<DevCraftDbContext> factory, ManagerSyncMapper mapper, IClock clock)
+public sealed class ManagerChangeScanner(
+    IDbContextFactory<DevCraftDbContext> factory,
+    ManagerSyncMapper mapper,
+    IClock clock,
+    ManagerEpochMarkerFile? markerFile = null)
 {
     private readonly ManagerSyncReader _reader = new(mapper);
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -26,6 +31,7 @@ public sealed class ManagerChangeScanner(IDbContextFactory<DevCraftDbContext> fa
             var items = await _reader.ReadAllAsync(db, cancellationToken);
             var rows = (await db.ManagerSyncRecords.ToListAsync(cancellationToken)).ToDictionary(r => new ManagerSyncRef(r.EntityType, r.SourceId));
             var state = await LoadStateAsync(db, cancellationToken);
+            var counterBefore = state.RevisionCounter;
             var tally = new Tally();
             var holds = new Dictionary<ManagerSyncRef, string>();
             var seen = new HashSet<ManagerSyncRef>();
@@ -47,6 +53,7 @@ public sealed class ManagerChangeScanner(IDbContextFactory<DevCraftDbContext> fa
             }
 
             await db.SaveChangesAsync(cancellationToken);
+            AdvanceMarker(state, counterBefore);
             return tally.Result(holds.Count);
         }
         finally
@@ -67,23 +74,26 @@ public sealed class ManagerChangeScanner(IDbContextFactory<DevCraftDbContext> fa
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
             var item = await _reader.ReadOneAsync(db, type, id, cancellationToken);
             var row = await db.ManagerSyncRecords.SingleOrDefaultAsync(r => r.EntityType == type && r.SourceId == id, cancellationToken);
+            if (item is null && (row is null || row.Deleted))
+            {
+                return row;
+            }
+
+            var state = await LoadStateAsync(db, cancellationToken);
+            var counterBefore = state.RevisionCounter;
             var tally = new Tally();
             if (item is null)
             {
-                if (row is null || row.Deleted)
-                {
-                    return row;
-                }
-
-                Tombstone(row, await LoadStateAsync(db, cancellationToken), tally);
+                Tombstone(row!, state, tally);
             }
             else
             {
                 var parentHolds = await StoredHoldsAsync(db, item.Parents, cancellationToken);
-                row = Apply(db, row, item, await LoadStateAsync(db, cancellationToken), parentHolds.GetValueOrDefault, tally);
+                row = Apply(db, row, item, state, parentHolds.GetValueOrDefault, tally);
             }
 
             await db.SaveChangesAsync(cancellationToken);
+            AdvanceMarker(state, counterBefore);
             return row;
         }
         finally
@@ -173,6 +183,15 @@ public sealed class ManagerChangeScanner(IDbContextFactory<DevCraftDbContext> fa
         row.HeldReason = null;
         NextRevision(row, state, now);
         tally.Deleted++;
+    }
+
+    /// <summary>Moves the epoch marker to the saved counter when this save handed out revisions (R16, R20).</summary>
+    private void AdvanceMarker(ManagerSyncState state, long counterBefore)
+    {
+        if (markerFile is not null && state.Epoch is { } epoch && state.RevisionCounter > counterBefore)
+        {
+            markerFile.Advance(epoch, counterBefore, state.RevisionCounter);
+        }
     }
 
     private static void NextRevision(ManagerSyncRecord row, ManagerSyncState state, DateTime now)

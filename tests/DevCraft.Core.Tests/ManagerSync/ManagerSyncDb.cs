@@ -34,7 +34,8 @@ internal sealed class ManagerSyncDb : IDbContextFactory<DevCraftDbContext>, IDis
 
     public DevCraftDbContext CreateDbContext() => new(_options);
 
-    public ManagerChangeScanner Scanner() => new(this, ManagerSyncGraph.Mapper(), Clock);
+    /// <summary>A scanner that moves the epoch marker in <see cref="DataFolder"/>, as the service's does.</summary>
+    public ManagerChangeScanner Scanner() => new(this, ManagerSyncGraph.Mapper(), Clock, new ManagerEpochMarkerFile(DataFolder));
 
     public ManagerSyncRecordStore Store() => new(this, Clock);
 
