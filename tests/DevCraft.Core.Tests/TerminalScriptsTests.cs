@@ -54,6 +54,17 @@ public class TerminalScriptsTests
     }
 
     [Fact]
+    public void WindowsTracked_TypographicQuoteInTitle_StaysInsideTheString()
+    {
+        var windows = new OperatorShell("pwsh", windows: true);
+        var markers = new SessionMarkers(@"C:\data\runs\" + RunId.ToString("N"));
+
+        var script = TerminalScripts.WindowsTracked(windows, @"C:\data\runs\a.agent.ps1", @"C:\work\repo", markers, RunId, "DevCraft · x\u2019; Write-Output pwned; \u2019 · Research");
+
+        Assert.Contains("$Host.UI.RawUI.WindowTitle = 'DevCraft · x\u2019\u2019; Write-Output pwned; \u2019\u2019 · Research'", script);
+    }
+
+    [Fact]
     public void MarkerNames_AreSharedConstants()
     {
         var markers = Markers();

@@ -27,6 +27,9 @@ public class OperatorShellTests
     [Theory]
     [InlineData(false, "it's", "'it'\\''s'")]
     [InlineData(true, "it's", "'it''s'")]
+    [InlineData(true, "x\u2019; Start-Process calc; \u2019", "'x\u2019\u2019; Start-Process calc; \u2019\u2019'")]
+    [InlineData(true, "\u2018\u201A\u201B", "'\u2018\u2018\u201A\u201A\u201B\u201B'")]
+    [InlineData(false, "x\u2019y", "'x\u2019y'")]
     public void Quote_EscapesSingleQuotes(bool windows, string value, string expected)
     {
         Assert.Equal(expected, new OperatorShell("sh", windows).Quote(value));
