@@ -35,11 +35,18 @@ public sealed class KestrelManagerCallbackListener(int port = ManagerOAuthDefaul
             {
                 await app.StartAsync(cancellationToken);
             }
-            catch (IOException exception)
+            catch (Exception exception)
             {
+                // Whatever went wrong, release the host and its timer (S4); bind failures become the R10 port message.
                 await app.DisposeAsync();
                 session.Lifetime.Dispose();
-                throw new ManagerCallbackPortInUseException(port, exception);
+                var mapped = ManagerCallbackBindFailure.Map(exception, port);
+                if (ReferenceEquals(mapped, exception))
+                {
+                    throw;
+                }
+
+                throw mapped;
             }
 
             Volatile.Write(ref _session, session);

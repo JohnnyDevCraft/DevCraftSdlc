@@ -69,34 +69,47 @@ public sealed partial class ManagerConnectionService(
             var previous = (await stateStore.GetAsync(cancellationToken)).ConnectionStatus;
             var state = states.Create();
             var pending = new PendingSignIn(state, pkce.Verifier, endpoints, origin, key, previous);
-            _pending = pending;
-
-            // Written before the listener starts: Manager may redirect back the moment the browser opens (no consent screen on a repeat sign-in).
-            await stateStore.UpdateAsync(s =>
-            {
-                s.Origin = origin;
-                s.ConnectionStatus = ManagerSyncConnectionStatus.Connecting;
-                s.DiscoveredClientId = endpoints.Discovered ? endpoints.ClientId : null;
-                s.Capabilities = JsonSerializer.Serialize(endpoints.Capabilities);
-                s.ProtocolVersion = endpoints.ProtocolVersion;
-                s.LastCapabilityCheckAt = clock.UtcNow;
-                s.CapabilityWarning = null;
-                s.LastError = null;
-                s.LastErrorAt = null;
-            }, cancellationToken);
-
             try
             {
+                _pending = pending;
+
+                // Written before the listener starts: Manager may redirect back the moment the browser opens (no consent screen on a repeat sign-in).
+                await stateStore.UpdateAsync(s =>
+                {
+                    s.Origin = origin;
+                    s.ConnectionStatus = ManagerSyncConnectionStatus.Connecting;
+                    s.DiscoveredClientId = endpoints.Discovered ? endpoints.ClientId : null;
+                    s.Capabilities = JsonSerializer.Serialize(endpoints.Capabilities);
+                    s.ProtocolVersion = endpoints.ProtocolVersion;
+                    s.LastCapabilityCheckAt = clock.UtcNow;
+                    s.CapabilityWarning = null;
+                    s.LastError = null;
+                    s.LastErrorAt = null;
+                }, cancellationToken);
+
                 await listener.StartAsync(
                     new ManagerCallbackRegistration(state, CompleteAsync, () => ExpireAsync(pending), ManagerOAuthDefaults.SignInLifetime),
                     cancellationToken);
             }
-            catch (ManagerCallbackPortInUseException exception)
+            catch (Exception exception)
             {
+                // Any failure before the listener runs (S4) leaves the earlier connection as it was: a Connected
+                // installation keeps syncing instead of sitting at Connecting with a sign-in that can never finish.
                 _pending = null;
                 states.TryConsume(state);
                 await stateStore.UpdateAsync(s => s.ConnectionStatus = previous, CancellationToken.None);
-                return Refuse(exception.Message);
+                if (exception is OperationCanceledException)
+                {
+                    throw;
+                }
+
+                if (exception is ManagerCallbackPortInUseException)
+                {
+                    return Refuse(exception.Message);
+                }
+
+                log.Log(LogLevel.Error, Category, "connect-failed", $"The sign-in listener could not start ({exception.GetType().Name}).");
+                return Refuse($"DevCraft could not start the sign-in listener on 127.0.0.1:{ManagerOAuthDefaults.CallbackPort}. Select Connect to try again.");
             }
 
             notifier.Changed();
