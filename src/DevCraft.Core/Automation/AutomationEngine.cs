@@ -1,3 +1,4 @@
+using DevCraft.Core.FeatureReads;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Logging;
@@ -755,7 +756,7 @@ public sealed partial class AutomationEngine(
                     feature.IsActive = true;
                 }
 
-                _features.AddLog(feature, LogType.Start, feature.Status, $"{run.Kind} run started.", author with { ProcessId = run.ProcessId.ToString() });
+                _features.AddLog(feature, LogType.Start, feature.Status, FeatureLogMessages.RunStarted(run.Kind), author with { ProcessId = run.ProcessId.ToString() });
             }
 
             db.SaveChanges();

@@ -21,11 +21,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.ListenLocalhost(environment.Config.Api.Port));
 builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
 builder.Logging.AddFilter("System.Net.Http", LogLevel.Warning);
-builder.Services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options =>
-{
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
-    options.SerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
-});
+// One definition of the service's JSON settings, shared with the bounded read paths' size checks (WI-8 TASK-102).
+builder.Services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options => DevCraft.Core.FeatureReads.ServiceJson.Configure(options.SerializerOptions));
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddSingleton(environment);
 builder.Services.AddDbContextFactory<DevCraftDbContext>(options =>
