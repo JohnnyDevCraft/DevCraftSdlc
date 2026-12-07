@@ -1,3 +1,4 @@
+using DevCraft.Core.FeatureReads;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Workflow;
@@ -120,7 +121,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
 
         doc.Contents = PrDossier.Format(prTitle.Trim(), prDescription.Trim());
-        _features.AddLog(feature, LogType.Comment, FeatureStatus.Implementation, $"Implementation finished. Pull request title: {prTitle.Trim()}", AuthorOf(run));
+        _features.AddLog(feature, LogType.Comment, FeatureStatus.Implementation, FeatureLogMessages.ImplementationFinished(prTitle.Trim()), AuthorOf(run));
         MarkReported(run, AgentRunOutcome.Completed);
         return WorkflowResult.Success;
     }
@@ -458,7 +459,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
 
         _features.AddLog(feature, LogType.Comment, feature.Status,
-            $"A late report from the {run.Status} run was ignored; the Feature is now {feature.Status}.", LogAuthor.Operator);
+            FeatureLogMessages.LateReport(run.Status.Value, feature.Status), LogAuthor.Operator);
         MarkReported(run, AgentRunOutcome.Canceled);
         return WorkflowResult.Fail($"This run worked on {run.Status}, but the Feature is now {feature.Status}; the report was ignored.");
     }

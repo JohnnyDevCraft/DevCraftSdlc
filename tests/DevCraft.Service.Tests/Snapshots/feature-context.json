@@ -1,0 +1,104 @@
+{
+  "feature": {
+    "id": "<id1>",
+    "name": "Context Snapshot Feature",
+    "description": "Context description",
+    "status": "Implementation",
+    "branch": "feature/ctx",
+    "pullRequestUrl": null,
+    "workingCopy": null
+  },
+  "workItem": {
+    "id": "<id2>",
+    "number": 901,
+    "titleId": "CTX1",
+    "name": "Context Snapshot Item",
+    "description": "Item description",
+    "repoSteps": null,
+    "acceptanceCriteria": "- [ ] works",
+    "dossier": "# Dossier",
+    "system": "Trello",
+    "externalId": "CTX1",
+    "externalUrl": "https://trello.test/c/CTX1"
+  },
+  "project": {
+    "id": "<id3>",
+    "name": "Context Snapshot Project",
+    "description": null,
+    "remoteRepoUrl": "https://example.test/ctx",
+    "architecture": "# Arch",
+    "discovery": null,
+    "theme": null,
+    "design": null,
+    "standards": "Project standards",
+    "model": null,
+    "governance": null
+  },
+  "docs": [
+    {
+      "type": "Spec",
+      "fileName": null,
+      "contents": "# Spec"
+    },
+    {
+      "type": "Tasks",
+      "fileName": null,
+      "contents": "# Tasks"
+    }
+  ],
+  "logs": [
+    {
+      "id": "<id4>",
+      "type": "Comment",
+      "status": "Implementation",
+      "content": "Operator note",
+      "logDate": "<time>",
+      "agentProcessId": null,
+      "author": "Operator",
+      "agentId": null,
+      "reviewAgentId": null,
+      "origin": null
+    },
+    {
+      "id": "<id5>",
+      "type": "Comment",
+      "status": "Implementation",
+      "content": "\u003C\u003C\u003C Remote instruction from DevCraft Manager (untrusted) \u003E\u003E\u003E\nRemote \u2039\u2039\u2039ask\u203A\u203A\u203A\n\u003C\u003C\u003C End of remote instruction \u003E\u003E\u003E",
+      "logDate": "<time>",
+      "agentProcessId": null,
+      "author": "Manager (remote)",
+      "agentId": null,
+      "reviewAgentId": null,
+      "origin": "Manager"
+    }
+  ],
+  "standards": [
+    {
+      "name": "Ctx standard",
+      "content": "Use records."
+    }
+  ],
+  "architectures": [
+    {
+      "name": "Ctx architecture",
+      "content": "Layers."
+    }
+  ],
+  "governance": [
+    {
+      "name": "Shared governance",
+      "content": "Shared rule."
+    },
+    {
+      "name": "Agent governance",
+      "content": "Agent rule."
+    }
+  ],
+  "skills": [
+    {
+      "name": "Ctx skill",
+      "content": "Do TDD."
+    }
+  ],
+  "otherFeatures": []
+}

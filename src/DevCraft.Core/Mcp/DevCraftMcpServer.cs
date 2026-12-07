@@ -54,11 +54,39 @@ public sealed record McpServerOptions(string ApiBaseUrl, string TokenFile, strin
 
         var apiBaseUrl = Value("--api") ?? $"http://127.0.0.1:{Config().Api.Port}";
         var tokenFile = Value("--token-file") ?? Path.Combine(DataFolders.Resolve(Config()), "api-token");
+        var (maxResponseBytes, argumentError) = MaxResponse(Value("--max-response-bytes"));
         return new McpServerOptions(apiBaseUrl, tokenFile, Value("--profile") ?? Library.V1LibraryImporter.DefaultProfileFolder())
         {
             ConfigError = configError,
+            MaxResponseBytes = maxResponseBytes,
+            ArgumentError = argumentError,
         };
     }
+
+    /// <summary>
+    /// <c>--max-response-bytes</c> (WI-8 TASK-607): a positive whole number, at most <see cref="DevCraftMcpServer.BodyLimit"/>.
+    /// An invalid value keeps the default and gives the reason to log.
+    /// </summary>
+    private static (int Bytes, string? Error) MaxResponse(string? text)
+    {
+        if (text is null)
+        {
+            return (DevCraftMcpServer.BodyLimit, null);
+        }
+
+        if (!int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var bytes) || bytes < 1)
+        {
+            return (DevCraftMcpServer.BodyLimit, $"--max-response-bytes must be a positive whole number; using {DevCraftMcpServer.BodyLimit}.");
+        }
+
+        return (Math.Min(bytes, DevCraftMcpServer.BodyLimit), null);
+    }
+
+    /// <summary>The largest tool text, in UTF-8 bytes, returned as a result; anything larger is refused as too large.</summary>
+    public int MaxResponseBytes { get; init; } = DevCraftMcpServer.BodyLimit;
+
+    /// <summary>Why a command-line value was not used, for stderr; otherwise null.</summary>
+    public string? ArgumentError { get; init; }
 
     /// <summary>Why <c>AppConfig.json</c> could not be read, when the defaults were used instead; otherwise null.</summary>
     public string? ConfigError { get; init; }
@@ -69,14 +97,20 @@ public sealed record McpServerOptions(string ApiBaseUrl, string TokenFile, strin
 /// the call is made by this process, outside the agent's shell sandbox. The token is read from the token file for
 /// every call and never appears in a tool result.
 /// </summary>
-public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandler? handler = null)
+public sealed partial class DevCraftMcpServer(McpServerOptions options, HttpMessageHandler? handler = null, TextWriter? diagnostics = null)
 {
     public const string ServerName = "devcraft";
     public const string RequestTool = "devcraft_request";
     public const string ReferenceTool = "devcraft_api_reference";
 
-    /// <summary>Longest response body returned to the agent.</summary>
+    /// <summary>
+    /// The safety cap on a result (WI-8 R7.1): UTF-8 bytes of the tool text, <c>"HTTP {status} {reason}\n\n" + body</c>.
+    /// A larger response is refused with a <c>response_too_large</c> error, never cut.
+    /// </summary>
     public const int BodyLimit = 200_000;
+
+    /// <summary>The error code of a refused oversized response.</summary>
+    public const string ResponseTooLarge = "response_too_large";
 
     private static readonly string[] ProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
     private static readonly string[] Methods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
@@ -85,7 +119,12 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
 
     public static string Instructions =>
         $"Use `{RequestTool}` for every DevCraft API call (method, path such as /api/workitems, optional JSON body). " +
-        $"Read `{ReferenceTool}` before your first call: it lists the endpoints, examples and the operations that need the operator's approval.";
+        $"Read `{ReferenceTool}` before your first call: it lists the endpoints, examples and the operations that need the operator's approval. " +
+        $"For a Feature, start with {FeatureReads.FeatureReadRoutes.Pattern(FeatureReads.FeatureReadRoutes.BootstrapTemplate)}?runId=, then its {FeatureReads.FeatureReadRoutes.Pattern(FeatureReads.FeatureReadRoutes.HandoffTemplate)}, " +
+        $"then the log index {FeatureReads.FeatureReadRoutes.Pattern(FeatureReads.FeatureReadRoutes.LogsTemplate)} and exact entry or resource reads. " +
+        "Follow nextCursor or nextOffset until hasMore is false; never assume a partial read is complete. " +
+        $"A `{ResponseTooLarge}` error means nothing was returned: switch to one of its suggested, narrower requests. " +
+        "If a read you need fails, block with the reason instead of guessing.";
 
     /// <summary>Reads newline-delimited JSON-RPC messages until the input closes.</summary>
     public async Task RunAsync(TextReader input, TextWriter output, CancellationToken cancellationToken = default)
@@ -161,6 +200,8 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
         new JsonObject
         {
             ["name"] = RequestTool,
+            // Claude Code shows results up to this size inline instead of saving them to a file (WI-8 TASK-605).
+            ["_meta"] = new JsonObject { ["anthropic/maxResultSizeChars"] = BodyLimit },
             ["description"] = "Call the local DevCraft API. DevCraft adds the bearer token. Returns the HTTP status and the response body. Ask the operator before changing settings or agents, deleting anything, or starting, stopping or approving automation.",
             ["inputSchema"] = new JsonObject
             {
@@ -236,14 +277,59 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
                 : ToolResult(response.FailureMessage ?? "The DevCraft service did not answer.", isError: true);
         }
 
-        var text = response.Body;
-        if (text.Length > BodyLimit)
+        var text = $"HTTP {status} {response.ReasonPhrase}\n\n{response.Body}";
+        var size = Encoding.UTF8.GetByteCount(text);
+        if (size > options.MaxResponseBytes)
         {
-            text = text[..BodyLimit] + $"\n[truncated: the body is {text.Length} characters; narrow the request with query parameters]";
+            return await TooLargeAsync(method, target.AbsolutePath, status, size);
         }
 
-        return ToolResult($"HTTP {status} {response.ReasonPhrase}\n\n{text}", isError: status >= 400);
+        return ToolResult(text, isError: status >= 400);
     }
+
+    /// <summary>
+    /// The one answer to an oversized response (WI-8 TASK-601 to TASK-603): a small JSON error with sizes and narrower
+    /// requests, and one diagnostic line on stderr. No part of the body, no query value and no token is in either.
+    /// </summary>
+    private async Task<JsonObject> TooLargeAsync(string method, string path, int status, int size)
+    {
+        var error = new JsonObject
+        {
+            ["error"] = ResponseTooLarge,
+            ["status"] = status,
+            ["method"] = method,
+            ["path"] = path,
+            ["size"] = size,
+            ["limit"] = options.MaxResponseBytes,
+            ["unit"] = FeatureReads.ResponseBudget.Unit,
+            ["suggestions"] = new JsonArray(Suggestions(path).Select(x => (JsonNode)x).ToArray()),
+        };
+        await (diagnostics ?? Console.Error).WriteLineAsync(
+            $"devcraft mcp: {ResponseTooLarge}: {method} {path} -> HTTP {status}, {size} bytes over the {options.MaxResponseBytes}-byte limit");
+        return ToolResult(error.ToJsonString(Wire), isError: true);
+    }
+
+    /// <summary>For a Feature path, that Feature's bounded reads; otherwise a hint to narrow the request.</summary>
+    private static IEnumerable<string> Suggestions(string path)
+    {
+        var match = FeaturePath().Match(path);
+        if (!match.Success || !Guid.TryParse(match.Groups[1].Value, out var featureId))
+        {
+            return [$"Narrow the request with query parameters (paging, filters), or read `{ReferenceTool}` for a smaller endpoint."];
+        }
+
+        return
+        [
+            $"GET {FeatureReads.FeatureReadRoutes.Bootstrap(featureId)}?runId=<your run> for the bounded starting point and manifest",
+            $"GET {FeatureReads.FeatureReadRoutes.Handoff(featureId)}?runId=<your run> for the entries this run must process",
+            $"GET {FeatureReads.FeatureReadRoutes.Logs(featureId)} for the newest-first log index (follow nextCursor)",
+            $"GET {FeatureReads.FeatureReadRoutes.Logs(featureId)}/<logId> for one entry in full (follow nextOffset)",
+            $"GET {FeatureReads.FeatureReadRoutes.Prefix}/{featureId}/resources/<kind>/<id> for a doc or other manifest resource",
+        ];
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^/api/features/([0-9a-fA-F-]{36})(?:/|$)")]
+    private static partial System.Text.RegularExpressions.Regex FeaturePath();
 
     /// <summary>The request URI for an API path, or a full URL on the API's own origin; anything else is refused.</summary>
     private Uri? Target(string path)
@@ -292,6 +378,11 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
             await Console.Error.WriteLineAsync($"devcraft mcp: {configError}");
         }
 
+        if (options.ArgumentError is { } argumentError)
+        {
+            await Console.Error.WriteLineAsync($"devcraft mcp: {argumentError}");
+        }
+
         var server = new DevCraftMcpServer(options);
         var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = false, NewLine = "\n" };
@@ -333,9 +424,20 @@ public sealed record McpLaunch(string Command, IReadOnlyList<string> Arguments, 
             },
         }.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
 
-    /// <summary>The same server as a Codex <c>config.toml</c> table.</summary>
+    /// <summary>
+    /// Codex's per-tool output limit for <c>devcraft_request</c>, in tokens (WI-8 TASK-606). Codex otherwise cuts the middle
+    /// of results over about 48 KB without saying so; this covers the whole <see cref="DevCraftMcpServer.BodyLimit"/>.
+    /// Verified against codex-cli 0.154.0, which parses <c>mcp_servers.&lt;server&gt;.tools.&lt;tool&gt;.output_token_limit</c>
+    /// as a nonzero integer.
+    /// </summary>
+    public const int CodexOutputTokenLimit = 60_000;
+
+    private static string CodexToolKey => $"mcp_servers.{DevCraftMcpServer.ServerName}.tools.{DevCraftMcpServer.RequestTool}";
+
+    /// <summary>The same server as a Codex <c>config.toml</c> table, with the output limit for its request tool.</summary>
     public static string CodexToml(string command, IReadOnlyList<string> arguments) =>
-        $"[mcp_servers.{DevCraftMcpServer.ServerName}]\ncommand = {JsonSerializer.Serialize(command)}\nargs = {JsonSerializer.Serialize(arguments)}\n";
+        $"[mcp_servers.{DevCraftMcpServer.ServerName}]\ncommand = {JsonSerializer.Serialize(command)}\nargs = {JsonSerializer.Serialize(arguments)}\n"
+        + $"\n[{CodexToolKey}]\noutput_token_limit = {CodexOutputTokenLimit}\n";
 
     /// <summary>Writes the Claude Code config file under the data folder and returns the launch description.</summary>
     public static McpLaunch Write(string dataFolder, string command, IReadOnlyList<string> arguments)
@@ -369,7 +471,8 @@ public sealed record McpLaunch(string Command, IReadOnlyList<string> Arguments, 
         {
             var args = JsonSerializer.Serialize(Arguments);
             return $"-c {shell.Quote($"mcp_servers.{DevCraftMcpServer.ServerName}.command={JsonSerializer.Serialize(Command)}")} "
-                   + $"-c {shell.Quote($"mcp_servers.{DevCraftMcpServer.ServerName}.args={args}")}";
+                   + $"-c {shell.Quote($"mcp_servers.{DevCraftMcpServer.ServerName}.args={args}")} "
+                   + $"-c {shell.Quote($"{CodexToolKey}.output_token_limit={CodexOutputTokenLimit}")}";
         }
 
         return "";

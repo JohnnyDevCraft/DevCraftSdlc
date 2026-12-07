@@ -1,3 +1,4 @@
+using DevCraft.Core.FeatureReads;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -44,7 +45,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         }
 
         feature.PullRequestUrl = pullRequestUrl;
-        AddLog(feature, LogType.Complete, FeatureStatus.Implementation, $"Pull request: {pullRequestUrl}", author);
+        AddLog(feature, LogType.Complete, FeatureStatus.Implementation, FeatureLogMessages.PullRequest(pullRequestUrl), author);
         SetStatus(feature, FeatureStatus.Approval);
         Save(feature);
         return WorkflowResult.Success;
@@ -211,7 +212,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         }
 
         var by = author ?? LogAuthor.Operator;
-        AddLog(feature, LogType.Complete, FeatureStatus.Implementation, $"Moved from Implementation to {target} by {by.DisplayName}.", by);
+        AddLog(feature, LogType.Complete, FeatureStatus.Implementation, FeatureLogMessages.ManualMove(target, by.DisplayName), by);
         SetStatus(feature, target);
         if (target == FeatureStatus.Complete)
         {
@@ -257,7 +258,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
     internal void CancelLoaded(Feature feature)
     {
-        AddLog(feature, LogType.Comment, feature.Status, "Canceled by the operator.", LogAuthor.Operator);
+        AddLog(feature, LogType.Comment, feature.Status, FeatureLogMessages.CanceledMessage, LogAuthor.Operator);
         SetStatus(feature, FeatureStatus.Canceled);
         feature.IsActive = false;
         feature.RunRequested = false;

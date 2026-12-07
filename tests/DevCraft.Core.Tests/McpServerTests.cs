@@ -244,7 +244,7 @@ public class McpLaunchTests
 
         var command = AgentCommandBuilder.Build(System("codex", "exec --dangerously-bypass-approvals-and-sandbox -"), "gpt-5", null, "/p.md", Shell, windows: false, launch);
 
-        Assert.StartsWith("codex -c 'mcp_servers.devcraft.command=\"C:\\\\Users\\\\me\\\\.DevCraft\\\\devcraft-service.exe\"' -c 'mcp_servers.devcraft.args=[\"mcp\"]' exec", command);
+        Assert.StartsWith("codex -c 'mcp_servers.devcraft.command=\"C:\\\\Users\\\\me\\\\.DevCraft\\\\devcraft-service.exe\"' -c 'mcp_servers.devcraft.args=[\"mcp\"]' -c 'mcp_servers.devcraft.tools.devcraft_request.output_token_limit=60000' exec", command);
     }
 
     [Fact]
@@ -261,7 +261,9 @@ public class McpLaunchTests
     [Fact]
     public void CodexToml_IsAConfigTable()
     {
-        Assert.Equal("[mcp_servers.devcraft]\ncommand = \"/opt/devcraft-service\"\nargs = [\"mcp\"]\n", McpLaunch.CodexToml("/opt/devcraft-service", ["mcp"]));
+        Assert.Equal(
+            "[mcp_servers.devcraft]\ncommand = \"/opt/devcraft-service\"\nargs = [\"mcp\"]\n\n[mcp_servers.devcraft.tools.devcraft_request]\noutput_token_limit = 60000\n",
+            McpLaunch.CodexToml("/opt/devcraft-service", ["mcp"]));
     }
 
     [Fact]

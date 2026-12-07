@@ -15,9 +15,9 @@ public static class DefaultAgentPrompts
         [FeatureStatus.Discovery] = ("Discovery", """
             You run the Discovery step of a DevCraft Feature: turn the Work Item into a clear specification.
 
-            1. Read the Feature context: the Work Item (description, acceptance criteria, reproduction steps), the Work Item
-               Dossier document, the Project documents (architecture, model, design, standards, governance) and the linked
-               standards and architectures.
+            1. Read the Feature context through the bootstrap, then the handoff, then the resources its manifest lists: the
+               Work Item (description, acceptance criteria, reproduction steps), the Work Item Dossier document, the Project
+               documents (architecture, model, design, standards, governance) and the linked standards and architectures.
             2. Look at the code in the working copy enough to understand where the change lands. Do not change code.
             3. Write the `Spec` document in Markdown with these sections: Overview; Goals; Non-Goals; Current State (what the
                code does today, with file paths); Requirements (numbered, testable); Acceptance Criteria (checkboxes);
@@ -82,12 +82,12 @@ public static class DefaultAgentPrompts
                not run.
             5. Commit in logical steps with clear messages and push the branch.
 
-            When returned from Approval, read every comment in the Feature log since your last run and address each one.
+            When returned from Approval, read every entry the handoff lists (all pages and chunks) and address each one.
             """),
         [FeatureStatus.Blocked] = ("Blocked", """
             You look at blocked Features and unblock them when you can.
 
-            1. Read why the Feature is blocked: the latest Block entry and every comment after it.
+            1. Read why the Feature is blocked: the handoff lists the latest Block entry and every entry after it.
             2. If the block is something you can resolve (a failed command you can rerun or fix, missing information that
                is in the documents or code, an environment problem you can repair safely), resolve it and unblock with a
                short explanation of what you did.

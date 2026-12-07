@@ -57,7 +57,7 @@ Status values:
 | Release working copy (confirm) | `POST /api/features/{id}/release-copy` | Card menu > Release working copy, confirmed | `FeatureActionsIntegrationTests.UnblockCompleteReturnMoveCancelRelease`, `FeatureActionEligibilityTests.ReleaseWhenCopyAndIdleIncludingClosed` | Parity |
 | Make safe and release (after a 409 on a Feature with a branch) | `POST /api/features/{id}/make-safe-release` | Offered with the command list after Release is refused | `FeatureActionsIntegrationTests.ReleaseRefusedOffersMakeSafe`, `FeatureActionEligibilityTests.MakeSafeOnlyAfterRelease409ErrorWithBranch` | Parity |
 | - | `git` in the working copy | Card menu > Commit Code, Switch and Pull, Create Branch, Merge From (hidden while an agent runs) | `GitFeatureActionsTests.UsesWorkingCopyNotCwd`, `GitFeatureActionsTests.ReadsBranchTemplateFromApiSettings`, `GitFeatureActionsTests.HiddenWhileAgentRunning` | CLI adds |
-| - | `GET /api/features/{id}/context` | Card menu > Start a conversation about the feature (interactive agent in the working copy) | `FeatureConversationTests.LaunchesInWorkingCopyWithContextPrompt` | CLI adds |
+| - | `GET /api/features/{id}/bootstrap`, `GET /api/agent-instructions` | Card menu > Start a conversation about the feature (interactive agent in the working copy; the prompt holds the bounded bootstrap and the read order, never `/context` or the token; the agent gets the DevCraft MCP server when the service describes one, else the curl fallback) | `FeatureConversationTests.StartReadsTheBootstrapAndNotTheContext`, `FeatureConversationTests.TheTokenIsInNeitherThePromptNorThePromptFile`, `FeatureConversationTests.WithMcpInstructionsTheAgentGetsTheDevCraftMcpServer`, `FeatureConversationTests.WithoutMcpInstructionsThePromptCarriesTheCurlFallbackAndStillLaunches` | CLI adds |
 | - | - | Card menu > Open working copy | `FeatureConversationTests.OpenWorkingCopyReplacesOpenFeatureDirectory` | CLI adds |
 | - | `GET /api/board` | `devcraft feature list` prints the cards | `FeatureCommandTests.ListReadsApi`, `FeatureCommandIntegrationTests.NoFeatureIndexWrite` | CLI adds |
 
@@ -248,7 +248,7 @@ Confirmed in Clarification C2. Anything not listed defaults to "kept, adapted to
 | `devcraft feature new` | Superseded | Prints "Create work items from Work Items > Create Work Item (or the UI)" and exits 0 |
 | Feature storage selection, legacy feature index | Superseded | Existing files are left alone |
 | Commit Code, Switch and Pull, Create Branch, Merge From | Kept | Feature card actions on the working copy |
-| Start a feature conversation, open feature directory | Kept, adapted | Conversation with database context; Open working copy |
+| Start a feature conversation, open feature directory | Kept, adapted | Conversation from the bounded bootstrap; Open working copy |
 | Project Management actions (discovery, design, theme, setup, Create Project, constitution import, Infer Project Details) | Adapted | Projects; the legacy menu is removed and the flows write Project fields through the API |
 | Project Management > Remove Working Copy | Adapted | Repository Groups > Repositories > Remove Working Copy (deletes the repository record; the folder is kept) |
 | Edit Soul | Kept | DevCraft Settings |
