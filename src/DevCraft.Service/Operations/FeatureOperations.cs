@@ -46,8 +46,9 @@ public sealed class FeatureOperations(
 
             // An operator Run is an operator action: it allows another resolution attempt (WI-133 R5.5, C6, C7). Refused
             // with a reason, setting nothing, when the request could never be consumed.
-            var feature = db.Features.Single(f => f.Id == featureId);
-            if (BlockedState.RunRefusal(db, feature) is { } refusal)
+            var feature = db.Features.Include(f => f.WorkItem).Single(f => f.Id == featureId);
+            if (feature.Status == FeatureStatus.Blocked
+                && BlockedState.RunRefusal(BlockedState.Facts(db, feature, options.MaxBlockResolutionAttempts)) is { } refusal)
             {
                 return WorkflowResult.Fail(refusal);
             }

@@ -291,7 +291,10 @@ public class ResolutionLoopTests
         Assert.False(Reload(h, feature.Id).RunRequested);
     }
 
-    /// <summary>R5.7 (guard): Run through a quarantined copy is the operator's choice, as before; the request is consumed.</summary>
+    /// <summary>
+    /// R5.7 (guard): start rules are unchanged, so a request already set when the copy became quarantined still starts the
+    /// resolver and is consumed. The operator's Run on a quarantined blocked Feature is refused up front (BlockedState).
+    /// </summary>
     [Fact]
     public async Task Tick_BlockedQuarantinedCopy_RunRequested_StartsResolver_FlagConsumed()
     {

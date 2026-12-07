@@ -51,7 +51,8 @@
           "waitingForOperator": false,
           "waitingForCopy": true,
           "noAgent": false,
-          "waitingForSlot": false
+          "waitingForSlot": false,
+          "blockedReason": null
         }
       ]
     },

@@ -568,11 +568,8 @@ public sealed partial class AutomationEngine(
             var agent = AgentSelector.Find(db, feature);
             if (agent is null)
             {
-                if (feature.Status != FeatureStatus.Blocked)
-                {
-                    report.NoAgent.Add(feature.Id);
-                }
-
+                // Blocked Features too, so the Board can say there is no Blocked agent (WI-133 TASK-032).
+                report.NoAgent.Add(feature.Id);
                 continue;
             }
 
@@ -614,7 +611,7 @@ public sealed partial class AutomationEngine(
             return false;
         }
 
-        if (!feature.RunRequested && ResolverTried(feature.Id, blockedAt))
+        if (!feature.RunRequested && BlockedState.ResolverTried(db, feature.Id, blockedAt))
         {
             return false;
         }
@@ -633,11 +630,6 @@ public sealed partial class AutomationEngine(
 
         return false;
     }
-
-    /// <summary>A resolver already ran for the block at <paramref name="blockedAt"/>, other than one a restart released.</summary>
-    private bool ResolverTried(Guid featureId, DateTime blockedAt) =>
-        db.AgentRuns.Any(r => r.FeatureId == featureId && r.Kind == AgentRunKind.Blocked && r.StartedAt >= blockedAt
-                              && (r.Outcome == null || r.Outcome != AgentRunOutcome.Released));
 
     private bool PullRequestPending(Guid featureId)
     {

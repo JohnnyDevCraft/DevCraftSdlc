@@ -2,7 +2,7 @@ using DevCraft.Core.Domain;
 
 namespace DevCraft.Core.Api.Contracts;
 
-/// <summary>A Feature as the board shows it, with the six badges. Property order is the JSON order the UI reads.</summary>
+/// <summary>A Feature as the board shows it, with the six badges and, when blocked, why it is not moving (WI-133 R5.7). Property order is the JSON order the UI reads.</summary>
 public sealed record FeatureCard(
     Guid Id,
     string Name,
@@ -21,4 +21,5 @@ public sealed record FeatureCard(
     bool WaitingForOperator,
     bool WaitingForCopy,
     bool NoAgent,
-    bool WaitingForSlot);
+    bool WaitingForSlot,
+    BlockedReason? BlockedReason = null);

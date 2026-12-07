@@ -3,6 +3,7 @@ using System.Text;
 using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Domain;
+using DevCraft.Core.Workflow;
 
 namespace DevCraft.Cli.Board;
 
@@ -28,6 +29,11 @@ public static class FeatureDetailView
         if (badges.Count > 0)
         {
             text.AppendLine($"Badges: {string.Join(", ", badges)}");
+        }
+
+        if (card.BlockedReason is { } reason)
+        {
+            text.AppendLine($"Next: {BlockedState.Action(reason)}");
         }
 
         if (!string.IsNullOrWhiteSpace(detail.Description))

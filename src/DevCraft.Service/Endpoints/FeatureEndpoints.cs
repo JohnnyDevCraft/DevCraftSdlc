@@ -38,7 +38,7 @@ public static class FeatureEndpoints
             return Results.Ok((await query.ToListAsync()).Select(f => Card(f, null, false)));
         });
 
-        features.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator) =>
+        features.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options) =>
         {
             await using var db = await factory.CreateDbContextAsync();
             var feature = await LoadFull(db, id);
@@ -50,7 +50,7 @@ public static class FeatureEndpoints
             // The same Run rule and tick report as the board, so detail offers Run exactly when the board does (WI-4 R3.9).
             var agents = await db.Agents.AsNoTracking().ToListAsync();
             return Results.Ok(new FeatureDetailResponse(
-                Card(feature, coordinator.LastReport, WaitingForOperator(feature, agents)),
+                Card(feature, coordinator.LastReport, agents, db, options),
                 feature.RepoId is null && feature.WorkItem.InitPlan != null,
                 feature.Description,
                 feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new FeatureDocView(d.Id, d.Type, d.FileName, d.Contents)).ToList(),
@@ -171,7 +171,7 @@ public static class FeatureEndpoints
         return ApiResults.From(result);
     }
 
-    private static async Task<IResult> Board(IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, bool? includeClosed)
+    private static async Task<IResult> Board(IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, bool? includeClosed)
     {
         await using var db = await factory.CreateDbContextAsync();
         var features = await db.Features.AsNoTracking()
@@ -184,11 +184,30 @@ public static class FeatureEndpoints
             .Select(status => new BoardColumn(
                 status,
                 features.Where(f => f.Status == status).OrderBy(f => f.StatusChangedAt)
-                    .Select(f => Card(f, report, WaitingForOperator(f, agents))).ToList()))
+                    .Select(f => Card(f, report, agents, db, options)).ToList()))
             .ToList();
         return Results.Ok(new BoardResponse(
             columns,
             report is null ? null : new BoardReport(report.At, report.DirtyCopies, report.Errors)));
+    }
+
+    /// <summary>
+    /// A card with the Run rule and, for a blocked Feature, the blocked-state reason from the scheduler's own rules
+    /// (WI-133 TASK-031). A blocked Feature waits for the operator's Run when Run would be accepted and nothing else will
+    /// start a resolver.
+    /// </summary>
+    private static FeatureCard Card(Feature feature, TickReport? report, List<Agent> agents, DevCraftDbContext db, AutomationOptions options)
+    {
+        if (feature.Status != FeatureStatus.Blocked)
+        {
+            return Card(feature, report, WaitingForOperator(feature, agents));
+        }
+
+        var facts = BlockedState.Facts(db, feature, options.MaxBlockResolutionAttempts);
+        var reason = BlockedState.Reason(facts);
+        var waiting = BlockedState.RunRefusal(facts) is null
+                      && reason is BlockedReason.WaitingForRun or BlockedReason.LimitReached or BlockedReason.AwaitingOperator;
+        return Card(feature, report, waiting) with { BlockedReason = reason };
     }
 
     /// <summary>
@@ -212,7 +231,7 @@ public static class FeatureEndpoints
 
         return feature.WorkItem.AutomationLevel switch
         {
-            AutomationLevel.None => feature.Status != FeatureStatus.Blocked,
+            AutomationLevel.None => true,
             AutomationLevel.Gated => agent.Gated,
             _ => false,
         };

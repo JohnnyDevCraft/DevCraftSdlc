@@ -79,4 +79,18 @@ describe('FeatureCard', () => {
     expect(buttons).toContain('Move to Approval');
     expect(buttons).toContain('Move to Complete');
   });
+
+  it('board card shows blocked reason', async () => {
+    const element = await render(card({ status: 'Blocked', blockedReason: 'LimitReached' }));
+
+    const badge = element.querySelector('[data-blocked-reason]');
+    expect(badge?.textContent?.trim()).toBe('Blocked: resolution limit reached');
+    expect(badge?.getAttribute('title')).toContain('Unblock');
+  });
+
+  it('shows no blocked reason for an open Feature', async () => {
+    const element = await render(card({ blockedReason: null }));
+
+    expect(element.querySelector('[data-blocked-reason]')).toBeNull();
+  });
 });

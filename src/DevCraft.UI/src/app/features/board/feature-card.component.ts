@@ -1,6 +1,6 @@
 import { Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { FeatureCard } from '../../core/models';
+import { FeatureCard, blockedReasonText } from '../../core/models';
 import { FeatureAction, availableActions } from './feature-actions.service';
 
 @Component({
@@ -34,6 +34,9 @@ import { FeatureAction, availableActions } from './feature-actions.service';
         <dd>{{ c.workItem.automationLevel }}</dd>
       </dl>
       <div class="badges">
+        @if (c.blockedReason; as reason) {
+          <span class="badge warn" data-blocked-reason [attr.title]="reasons[reason].action">{{ reasons[reason].label }}</span>
+        }
         @if (c.isActive) {
           <span class="badge green">Running</span>
         }
@@ -70,6 +73,8 @@ export class FeatureCardComponent {
   readonly action = output<FeatureAction>();
 
   protected readonly actions = computed(() => availableActions(this.card()));
+
+  protected readonly reasons = blockedReasonText;
 
   protected readonly labels: Record<FeatureAction, string> = {
     run: 'Run',

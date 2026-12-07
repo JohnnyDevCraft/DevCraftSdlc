@@ -2,6 +2,7 @@ using DevCraft.Cli.Menus;
 using DevCraft.Cli.Navigation;
 using DevCraft.Core.Api;
 using DevCraft.Core.Api.Contracts;
+using DevCraft.Core.Workflow;
 
 namespace DevCraft.Cli.Board;
 
@@ -71,10 +72,15 @@ public sealed class BoardScreen(FeatureTools tools) : ICliSection
         return badges.Count == 0 ? label : $"{label} | {string.Join(" ", badges.Select(b => $"[{b}]"))}";
     }
 
-    /// <summary>The six badges, with the UI's rules and words (feature-card.component.ts).</summary>
+    /// <summary>The blocked reason and the six badges, with the UI's rules and words (feature-card.component.ts).</summary>
     public static List<string> Badges(FeatureCard card)
     {
         List<string> badges = [];
+        if (card.BlockedReason is { } reason)
+        {
+            badges.Add(BlockedState.Label(reason));
+        }
+
         if (card.IsActive)
         {
             badges.Add("Running");
