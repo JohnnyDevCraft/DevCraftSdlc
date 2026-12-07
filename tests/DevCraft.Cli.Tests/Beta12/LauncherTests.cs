@@ -23,6 +23,18 @@ public sealed class InteractiveAgentLauncherTests
         Assert.Equal("# Prompt text", run.PromptText);
     }
 
+    /// <summary>WI-133 R1.5: a CLI conversation is driven by the operator, so its opening message still says so.</summary>
+    [Fact]
+    public void CliConversation_OpeningMessageSaysOperatorPresent()
+    {
+        var runner = new FakeInteractiveProcessRunner();
+        var launcher = new InteractiveAgentLauncher(runner, new FakeShellRunner((_, _) => new ShellResult(0, "", "")), new FakeConsoleInteraction([]));
+
+        launcher.Launch(new AgentChoice(TestData.System("Claude Code"), "opus", null), "p", Path.GetTempPath());
+
+        Assert.Contains("The operator is watching this session and may answer your questions here", Assert.Single(runner.Runs).CommandLine);
+    }
+
     [Fact]
     public void ShowsCommandBeforeLaunch()
     {

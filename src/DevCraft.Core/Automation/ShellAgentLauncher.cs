@@ -41,7 +41,7 @@ public sealed class ShellAgentLauncher(
         var markers = SessionMarkers.For(folder, launch.RunId);
         markers.Clear();
         var script = markers.Base + TerminalCommand.ScriptExtension(_platform);
-        var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, mcp);
+        var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, mcp, launch.OperatorPresent);
         var title = launch.Title ?? "DevCraft agent";
         if (_platform == TerminalPlatform.Windows)
         {
@@ -97,7 +97,8 @@ public sealed class ShellAgentLauncher(
         var exitFile = Path.ChangeExtension(script, ".exit");
         File.Delete(pidFile);
         File.Delete(exitFile);
-        var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, mcp);
+        // AI Assistance is always a conversation the operator drives (WI-133 R1.5).
+        var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, mcp, operatorPresent: true);
         var windows = _platform == TerminalPlatform.Windows;
         if (windows)
         {

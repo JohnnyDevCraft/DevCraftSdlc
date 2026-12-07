@@ -132,6 +132,7 @@ public class AssistApiTests : IClassFixture<ServiceFactory>
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var launch = Assert.Single(_factory.Assist.Launches);
+        Assert.True(launch.OperatorPresent);
         Assert.Equal("Claude", launch.System.Name);
         Assert.Equal("--dangerously-skip-permissions", launch.System.InteractiveArguments);
         Assert.Equal("opus", launch.Model);

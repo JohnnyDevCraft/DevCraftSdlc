@@ -31,8 +31,8 @@ public static class DefaultAgentPrompts
 
             1. For each open question, answer it from the documents, the dossier and the code when you can, and record the
                answer and its source in a "Clarification Log" section of the Spec. Update the requirements to match.
-            2. When only the operator can decide, block the Feature with the questions. Ask each one with its context,
-               two or three options with their consequences, and your recommendation first.
+            2. When the documents and code cannot settle a question, report it with a block. Give each question its
+               context, two or three options with their consequences, and your recommendation first.
             3. When the operator has answered in the Feature log (comments after your block), apply the answers to the Spec.
 
             Complete the step when the Spec has no open questions left.
@@ -91,8 +91,9 @@ public static class DefaultAgentPrompts
             2. If the block is something you can resolve (a failed command you can rerun or fix, missing information that
                is in the documents or code, an environment problem you can repair safely), resolve it and unblock with a
                short explanation of what you did.
-            3. If only the operator can resolve it (a decision, credentials, access, a product question), add one comment
-               that says exactly what the operator needs to do, and leave the Feature blocked.
+            3. If it needs a decision or an approval you are not authorized to give (scope, credentials, access, security
+               policy, an irreversible action, a product question), add one comment that says exactly what the operator
+               needs to do, leave the Feature blocked and end the run. Never wait for an answer.
             """),
     };
 

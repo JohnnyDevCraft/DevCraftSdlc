@@ -26,7 +26,7 @@ public static class AgentCommandBuilder
     /// The command for an interactive session (RT-13): the system's interactive arguments, the model and thinking
     /// level, and a short opening message that points the agent at the prompt file.
     /// </summary>
-    public static string BuildInteractive(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell, Mcp.McpLaunch? mcp = null)
+    public static string BuildInteractive(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell, Mcp.McpLaunch? mcp = null, bool operatorPresent = false)
     {
         var arguments = !string.IsNullOrWhiteSpace(system.InteractiveArguments)
             ? system.InteractiveArguments.Trim()
@@ -38,12 +38,17 @@ public static class AgentCommandBuilder
         parts.Add(arguments);
         AddValue(parts, system.ModelArg, model, shell);
         AddValue(parts, system.ThinkingLevelArg, thinkingLevel, shell);
-        parts.Add(shell.Quote(OpeningMessage(promptFile)));
+        parts.Add(shell.Quote(OpeningMessage(promptFile, operatorPresent)));
         return string.Join(' ', parts);
     }
 
-    public static string OpeningMessage(string promptFile) =>
-        $"Read the file {promptFile} and follow its instructions exactly. The operator is watching this session and may answer your questions here; when the step is done, report to DevCraft as the instructions say.";
+    /// <summary>
+    /// The first message of an interactive session (WI-133 R1.4, R1.5). Only a session the operator drives says they are
+    /// watching; a managed or unattended run is told to follow its prompt file and never to wait for an answer here.
+    /// </summary>
+    public static string OpeningMessage(string promptFile, bool operatorPresent) => operatorPresent
+        ? $"Read the file {promptFile} and follow its instructions exactly. The operator is watching this session and may answer your questions here; when the step is done, report to DevCraft as the instructions say."
+        : $"Read the file {promptFile} and follow its instructions exactly. This session may be unattended: do not wait for answers in this terminal; when the step is done, or something stays unresolved, report to DevCraft as the instructions say.";
 
     /// <summary>
     /// The resolved absolute path from the last scan when it still exists, else the bare executable (R10). A quoted

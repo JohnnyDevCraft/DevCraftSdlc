@@ -737,7 +737,8 @@ public sealed partial class AutomationEngine(
                 workingDirectory,
                 promptFile,
                 Path.Combine(options.RunLogFolder, $"{run.Id:N}.log"),
-                WindowTitle(run, feature)));
+                WindowTitle(run, feature),
+                OperatorPresent: run.Attended && !AgentPromptBuilder.IsFeatureRun(run.Kind)));
         }
         catch (Exception exception)
         {

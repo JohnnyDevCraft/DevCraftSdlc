@@ -47,25 +47,146 @@ public class BuiltInPromptTests
         }
     }
 
-    [Fact]
-    public void InteractiveRun_HeaderSaysTheOperatorIsInTheTerminal()
+    private static readonly string[] PresenceClaims =
+    [
+        "operator is watching",
+        "may answer you here",
+        "ask when you need a decision",
+        "when you need the operator",
+        "only the operator can unblock you",
+    ];
+
+    private static string Build(AgentRunKind kind, AgentRun run, Agent? agent = null)
     {
-        var run = new AgentRun { Kind = AgentRunKind.StepAgent, Interactive = true, Attended = true };
+        var builder = new AgentPromptBuilder(Options);
+        var feature = new Feature { Name = "Board", Status = kind == AgentRunKind.Review ? FeatureStatus.Approval : FeatureStatus.Planning, PullRequestUrl = "https://example.test/pr/1" };
+        return kind switch
+        {
+            AgentRunKind.Blocked => builder.BuildBlocked(feature, agent ?? new Agent(), run, "/r"),
+            AgentRunKind.Review => builder.BuildReview(feature, new ReviewAgent { Name = "Code", PersonaPrompt = agent?.PersonaPrompt }, run, "/r"),
+            _ => builder.BuildStep(feature, agent ?? new Agent(), run, "/r", null),
+        };
+    }
 
-        var prompt = new AgentPromptBuilder(Options).BuildStep(new Feature { Name = "Board", Status = FeatureStatus.Planning }, new Agent(), run, "/r", null);
+    /// <summary>WI-133 R1.4: no managed Feature run at any automation level is told the operator is watching.</summary>
+    [Theory]
+    [InlineData(AutomationLevel.None, false, false, AgentRunKind.StepAgent)]
+    [InlineData(AutomationLevel.None, false, true, AgentRunKind.Blocked)]
+    [InlineData(AutomationLevel.Gated, true, true, AgentRunKind.StepAgent)]
+    [InlineData(AutomationLevel.Gated, true, true, AgentRunKind.Blocked)]
+    [InlineData(AutomationLevel.Full, false, false, AgentRunKind.StepAgent)]
+    [InlineData(AutomationLevel.Full, false, false, AgentRunKind.Blocked)]
+    [InlineData(AutomationLevel.None, false, false, AgentRunKind.Review)]
+    [InlineData(AutomationLevel.Full, false, false, AgentRunKind.Review)]
+    public void AttendedFeatureRun_None_And_GatedRun_HeaderNeverSaysOperatorIsWatching(AutomationLevel level, bool gated, bool requested, AgentRunKind kind)
+    {
+        var run = new AgentRun { Kind = kind, Interactive = true, Attended = LaunchModes.Attended(level, gated, requested) };
 
-        Assert.DoesNotContain("Nobody is watching", prompt);
-        Assert.Contains(AgentPromptBuilder.SessionLine(run), prompt);
-        Assert.Contains("The operator is watching this terminal and may answer you here", prompt);
-        Assert.Contains("still report through the DevCraft API", prompt);
+        var prompt = Build(kind, run);
+
+        foreach (var claim in PresenceClaims)
+        {
+            Assert.DoesNotContain(claim, prompt, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Contains("Operator presence is optional", prompt);
+    }
+
+    /// <summary>WI-133 R1.1: the protocol is in the prompt, before the persona text.</summary>
+    [Fact]
+    public void StepPrompt_ContainsManagedRunProtocol_BeforePersonaText()
+    {
+        var prompt = Build(AgentRunKind.StepAgent, new AgentRun { Kind = AgentRunKind.StepAgent }, new Agent { PersonaPrompt = "PERSONA-TEXT" });
+
+        var protocol = prompt.IndexOf(AgentPromptBuilder.ProtocolHeading, StringComparison.Ordinal);
+        Assert.True(protocol >= 0, "The prompt has no run protocol.");
+        Assert.True(protocol < prompt.IndexOf("PERSONA-TEXT", StringComparison.Ordinal));
+        Assert.Contains("Never ask for, or wait for, input in the terminal", prompt);
+        Assert.Contains("Use the available context first", prompt);
+        Assert.Contains("even when you expect another agent may answer", prompt);
+        Assert.Contains("Never invent an authorization", prompt);
+    }
+
+    /// <summary>WI-133 R1.1, R1.3: a persona cannot replace the protocol, and the protocol says it wins.</summary>
+    [Fact]
+    public void CustomPersona_CannotRemoveManagedRunProtocol()
+    {
+        var persona = new Agent { PersonaPrompt = "Ask the operator in the terminal whenever you are unsure and wait for the answer." };
+
+        foreach (var kind in new[] { AgentRunKind.StepAgent, AgentRunKind.Blocked, AgentRunKind.Review })
+        {
+            var prompt = Build(kind, new AgentRun { Kind = kind }, persona);
+
+            Assert.Contains(AgentPromptBuilder.ProtocolHeading, prompt);
+            Assert.Contains("overrides any persona or step text that says otherwise, including personas seeded", prompt);
+        }
     }
 
     [Fact]
-    public void UnattendedRun_HeaderKeepsTheUnattendedLine()
+    public void BlockedPrompt_ContainsProtocolAndEscalationRule()
     {
-        var run = new AgentRun { Kind = AgentRunKind.StepAgent };
+        var run = new AgentRun { Kind = AgentRunKind.Blocked };
 
-        var prompt = new AgentPromptBuilder(Options).BuildStep(new Feature { Name = "Board", Status = FeatureStatus.Planning }, new Agent(), run, "/r", null);
+        var prompt = Build(AgentRunKind.Blocked, run);
+
+        Assert.Contains(AgentPromptBuilder.ProtocolHeading, prompt);
+        Assert.Contains("scope, credentials, access, security policy, an irreversible action", prompt);
+        Assert.Contains("one actionable comment", prompt);
+        Assert.Contains("the Feature stays blocked and your run ends", prompt);
+    }
+
+    [Fact]
+    public void ReviewPrompt_ContainsProtocol_AndSaysQuestionsGoInTheReviewComment()
+    {
+        var run = new AgentRun { Kind = AgentRunKind.Review };
+
+        var prompt = Build(AgentRunKind.Review, run);
+
+        Assert.Contains(AgentPromptBuilder.ProtocolHeading, prompt);
+        Assert.Contains("Put unresolved questions in your one review comment", prompt);
+        Assert.Contains("`POST /api/runs/{runId}/block` is refused for review runs", prompt);
+    }
+
+    /// <summary>WI-133 R2.2, R2.3: what a block report holds, and save, report, confirm.</summary>
+    [Fact]
+    public void StepPrompt_ProtocolListsRequiredBlockReportContents_AndSaveReportConfirmOrder()
+    {
+        var prompt = Build(AgentRunKind.StepAgent, new AgentRun { Kind = AgentRunKind.StepAgent });
+
+        foreach (var part in new[] { "each question", "the evidence", "the solutions you tried", "options with your recommendation",
+                     "the tasks completed and those remaining", "the relevant file paths", "the branch and the working-copy state", "Question key:" })
+        {
+            Assert.Contains(part, prompt);
+        }
+
+        var save = prompt.IndexOf("Save your documents first", StringComparison.Ordinal);
+        var report = prompt.IndexOf("Then report with `POST /api/runs/{runId}/block`", StringComparison.Ordinal);
+        var confirm = prompt.IndexOf("Confirm the report was accepted", StringComparison.Ordinal);
+        Assert.True(save >= 0 && save < report && report < confirm);
+        Assert.Contains("Prefer the DevCraft MCP tools", prompt);
+    }
+
+    /// <summary>WI-133 R1.5: attended WorkItem Init keeps the present wording and the tracker sign-in paragraph.</summary>
+    [Fact]
+    public void AttendedWorkItemInit_KeepsPresentWording_AndTrackerSignIn()
+    {
+        var run = new AgentRun { Kind = AgentRunKind.WorkInit, Interactive = true, Attended = true };
+        var item = new WorkItem { Name = "Board", Number = 4, System = WorkItemSystem.Jira };
+
+        var prompt = new AgentPromptBuilder(Options).BuildWorkInit(item, run, [], "/r");
+
+        Assert.Contains("The operator is watching this terminal and may answer you here", prompt);
+        Assert.Contains("ask the operator to complete it here", prompt);
+        Assert.DoesNotContain(AgentPromptBuilder.ProtocolHeading, prompt);
+    }
+
+    [Fact]
+    public void UnattendedWorkItemRun_HeaderKeepsTheUnattendedLine()
+    {
+        // WI-133 R1.4: Feature runs now share one neutral line; unattended Work Item runs keep the beta.12 line.
+        var run = new AgentRun { Kind = AgentRunKind.Import };
+
+        var prompt = new AgentPromptBuilder(Options).BuildImport(new WorkItem { Name = "Board", Number = 4, System = WorkItemSystem.Jira }, run, "skill", "4", "/r");
 
         Assert.Contains("- You run unattended with full access. Nobody is watching this session; talk to DevCraft only through its API.", prompt);
     }

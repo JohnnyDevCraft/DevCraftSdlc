@@ -207,6 +207,22 @@ public class AutomationEngineTests
         Assert.Single(h.Launcher.Launches);
     }
 
+    /// <summary>WI-133 R1.4, TASK-007: an attended Feature run (level None) is launched with no operator-present opening message.</summary>
+    [Fact]
+    public async Task Launch_FeatureRun_SetsOperatorPresentFalse()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Planning);
+        h.AddFeature(FeatureStatus.Planning, AutomationLevel.None);
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        Assert.True(h.Context.AgentRuns.Single().Attended);
+        Assert.False(Assert.Single(h.Launcher.Launches).OperatorPresent);
+    }
+
     [Fact]
     public async Task Tick_NoneWithoutCopy_RunRequested_AllocatesAndOpensInteractiveRunInOneTick()
     {
@@ -669,9 +685,11 @@ public class AutomationEngineTests
         Assert.DoesNotContain("You are running unattended", after);
         Assert.Equal(
             before.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Id = first.Id }).Replace(first.Id.ToString(), "RUN"), "SIGN-IN")
-                .Replace(AgentPromptBuilder.SessionLine(new AgentRun()), "SESSION"),
+                .Replace(AgentPromptBuilder.SessionLine(new AgentRun { Kind = AgentRunKind.WorkInit }), "SESSION"),
             after.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Attended = true }), "SIGN-IN")
-                .Replace(AgentPromptBuilder.SessionLine(new AgentRun { Attended = true }), "SESSION"));
+                .Replace(AgentPromptBuilder.SessionLine(new AgentRun { Kind = AgentRunKind.WorkInit, Attended = true }), "SESSION"));
+        Assert.False(unattended.OperatorPresent);
+        Assert.True(interactive.OperatorPresent);
 
         // The loop does not start a second, unattended Init while the interactive one is open.
         await h.Engine().TickAsync();

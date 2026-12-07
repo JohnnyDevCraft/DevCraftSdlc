@@ -24,7 +24,7 @@ public sealed class InteractiveAgentLauncher(IInteractiveProcessRunner runner, I
             string command;
             try
             {
-                command = AgentCommandBuilder.BuildInteractive(choice.System, choice.Model, choice.ThinkingLevel, promptFile, shell);
+                command = AgentCommandBuilder.BuildInteractive(choice.System, choice.Model, choice.ThinkingLevel, promptFile, shell, operatorPresent: true);
             }
             catch (InvalidOperationException exception)
             {

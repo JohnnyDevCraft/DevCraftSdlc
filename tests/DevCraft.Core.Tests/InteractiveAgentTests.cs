@@ -61,7 +61,7 @@ public class InteractiveCommandTests
             "--permission-mode acceptEdits",
             "--model 'opus'",
             "--effort 'high'",
-            Unix.Quote(AgentCommandBuilder.OpeningMessage("/data/prompts/run.md")));
+            Unix.Quote(AgentCommandBuilder.OpeningMessage("/data/prompts/run.md", operatorPresent: false)));
         Assert.Equal(expected, command);
         Assert.DoesNotContain("--dangerously", command);
     }
@@ -82,6 +82,27 @@ public class InteractiveCommandTests
         Assert.Contains("Ptyxis", noTerminal);
         Assert.Contains("systemctl --user import-environment", noDisplay);
         Assert.Equal("The interactive terminal could not be opened:", ProcessTerminalOpener.CouldNotOpen);
+    }
+
+    /// <summary>WI-133 R1.4: a managed run's opening message never says the operator is watching or will answer.</summary>
+    [Fact]
+    public void OpeningMessage_OperatorPresentFalse_NeverSaysOperatorIsWatching()
+    {
+        var message = AgentCommandBuilder.OpeningMessage("/data/prompts/run.md", operatorPresent: false);
+
+        Assert.Contains("/data/prompts/run.md", message);
+        Assert.DoesNotContain("watching", message);
+        Assert.DoesNotContain("may answer", message);
+        Assert.Contains("may be unattended", message);
+        Assert.Contains("report to DevCraft", message);
+    }
+
+    [Fact]
+    public void OpeningMessage_OperatorPresentTrue_KeepsTheConversationWording()
+    {
+        var message = AgentCommandBuilder.OpeningMessage("/p.md", operatorPresent: true);
+
+        Assert.Contains("The operator is watching this session and may answer your questions here", message);
     }
 
     [Fact]
@@ -435,6 +456,34 @@ public class InteractiveLauncherTests
         Assert.Contains("gnome-terminal -- /bin/sh ", entry.Message);
         Assert.Contains("exit 1", entry.Message);
         Assert.DoesNotContain("token", entry.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>WI-133 R1.4, TASK-007: a tracked run follows the launch's flag, so a Feature run is never told the operator is watching.</summary>
+    [Fact]
+    public void Start_OperatorPresentFalse_ScriptNeverSaysOperatorIsWatching()
+    {
+        using var directory = new TestDirectory();
+        var (opener, table) = Window();
+        using var launcher = Launcher(opener, table);
+
+        launcher.Start(Launch(directory) with { OperatorPresent = false });
+
+        var text = File.ReadAllText(opener.Opened.Single());
+        Assert.DoesNotContain("operator is watching", text);
+        Assert.Contains("may be unattended", text);
+    }
+
+    /// <summary>WI-133 R1.5: AI Assistance is a conversation the operator drives.</summary>
+    [Fact]
+    public void StartAssist_OperatorPresentTrue()
+    {
+        using var directory = new TestDirectory();
+        var (opener, table) = Window();
+        using var launcher = Launcher(opener, table);
+
+        launcher.StartAssist(Launch(directory));
+
+        Assert.Contains("The operator is watching this session and may answer your questions here", File.ReadAllText(opener.Opened.Single()));
     }
 
     [Fact]
