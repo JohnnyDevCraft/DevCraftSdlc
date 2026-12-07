@@ -454,9 +454,10 @@ public class AgentLifecycleTests
         // Whatever the operator types ends up in the run log; the engine never reads it to decide anything.
         File.AppendAllText(Path.Combine(h.Options.RunLogFolder, $"{run.Id:N}.log"), "DONE\ncomplete\n[exit 0]\n");
 
+        // Within the agent timeout: since WI-133 (R6.1) an attended Feature run is time-bound like any other.
         for (var i = 0; i < 10; i++)
         {
-            h.Clock.Advance(TimeSpan.FromHours(3));
+            h.Clock.Advance(TimeSpan.FromMinutes(5));
             await h.Engine().TickAsync();
         }
 
