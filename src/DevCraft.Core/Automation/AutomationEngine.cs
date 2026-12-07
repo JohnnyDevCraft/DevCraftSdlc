@@ -622,6 +622,12 @@ public sealed partial class AutomationEngine(
         string prompt;
         if (kind == AgentRunKind.Blocked)
         {
+            // The block this resolver is for (WI-133 TASK-010): its unblock is checked against it.
+            if (_features.LatestBlock(feature.Id) is { } block)
+            {
+                run.Payload = new ResolverPayload(block.Id, block.LogDate, block.Status).ToJson();
+            }
+
             prompt = prompts.BuildBlocked(feature, agent, run, workingDirectory);
         }
         else

@@ -48,6 +48,34 @@ public class AgentLifecycleTests
     private static int EngineEntries(EngineHarness h, Guid featureId) =>
         h.Context.FeatureLogs.Count(l => l.FeatureId == featureId && (l.Type == LogType.Comment || l.Type == LogType.Block));
 
+    /// <summary>
+    /// WI-133 R2.4, TASK-013 (guard): the slot is released only after the old session is gone, and nothing resets, cleans
+    /// or discards the copy's uncommitted changes on the way.
+    /// </summary>
+    [Fact]
+    public async Task ReportedRun_DirtyCopy_SlotReleasedAfterSessionGone_ChangesKept()
+    {
+        using var h = Harness();
+        var (feature, run, identity) = await RunningAsync(h);
+        var copy = run.WorkingDirectory!;
+        h.Git.Dirty.Add(copy);
+        h.Launcher.IgnoreStop.Add(identity.LeaderPid);
+        Assert.True(new AgentRunReporter(h.Context, h.Clock).Block(run.Id, "Question key: copy\nneed a decision").Ok);
+
+        h.Clock.Advance(h.Options.ReportSettle);
+        await h.Engine().TickAsync();
+        Assert.Single(h.Launcher.CallsOf("RequestStop"));
+        Assert.True(h.Context.Features.Single(f => f.Id == feature.Id).IsActive);
+
+        h.Launcher.Alive.Remove(identity.LeaderPid);
+        await h.Engine().TickAsync();
+
+        Assert.False(h.Context.Features.Single(f => f.Id == feature.Id).IsActive);
+        Assert.NotNull(Reload(h, run.Id).EndedAt);
+        Assert.Empty(h.Git.Resets);
+        Assert.Contains(copy, h.Git.Dirty);
+    }
+
     [Fact]
     public async Task Report_StopsGracefully_ClosesWindow_ThenStartsNextStage()
     {

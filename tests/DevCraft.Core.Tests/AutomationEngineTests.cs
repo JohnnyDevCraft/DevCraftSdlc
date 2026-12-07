@@ -422,6 +422,42 @@ public class AutomationEngineTests
         Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single().Status);
     }
 
+    /// <summary>WI-133 TASK-010: a resolver records the Block entry and original stage it was started for.</summary>
+    [Fact]
+    public async Task StartBlockedRun_StoresBlockEntryIdAndOriginalStageInPayload()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Blocked);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.Full);
+        new FeatureWorkflow(h.Context, h.Clock).Block(feature.Id, LogAuthor.Operator, "stuck");
+        var block = h.Context.FeatureLogs.Single(l => l.Type == LogType.Block);
+
+        await h.Engine().TickAsync();
+
+        var payload = ResolverPayload.FromJson(h.Context.AgentRuns.Single().Payload);
+        Assert.NotNull(payload);
+        Assert.Equal(block.Id, payload.BlockEntryId);
+        Assert.Equal(block.LogDate, payload.BlockedAt);
+        Assert.Equal(FeatureStatus.Research, payload.OriginalStage);
+    }
+
+    /// <summary>WI-133 R3.5 (guard): one resolver per Feature, however many passes the loop makes while it runs.</summary>
+    [Fact]
+    public async Task Tick_TwoBlockedCandidates_SameFeature_StartsOneResolver()
+    {
+        using var h = new Harness(maxAgents: 4);
+        h.AddAgent(FeatureStatus.Blocked);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.Full);
+        new FeatureWorkflow(h.Context, h.Clock).Block(feature.Id, LogAuthor.Operator, "stuck");
+
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Launcher.Launches);
+        Assert.Single(h.Context.AgentRuns.Where(r => r.EndedAt == null));
+    }
+
     [Fact]
     public async Task Tick_ReadyWorkItem_StartsWorkInit()
     {

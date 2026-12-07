@@ -48,8 +48,34 @@ public sealed class FeatureOperations(
             return allowed;
         }, cancellationToken);
 
-    public Task<OperationResult> UnblockAsync(Guid featureId, string? comment, OperationContext context, CancellationToken cancellationToken = default) =>
-        Workflow(featureId, context, (w, _) => w.Unblock(featureId, comment, context.Author), cancellationToken);
+    /// <summary>
+    /// The operator's Unblock (UI, CLI, API, Manager directive). Inside the engine gate it stops a running resolver first,
+    /// the way Complete and Move settle their runs, then unblocks (WI-133 R3.5, TASK-012). A Feature that is not blocked
+    /// is refused before anything is stopped.
+    /// </summary>
+    public async Task<OperationResult> UnblockAsync(Guid featureId, string? comment, OperationContext context, CancellationToken cancellationToken = default)
+    {
+        var result = await coordinator.WithEngineAsync(async (engine, gated) =>
+        {
+            var status = gated.Features.AsNoTracking().Where(f => f.Id == featureId).Select(f => (FeatureStatus?)f.Status).FirstOrDefault();
+            if (status is null)
+            {
+                return OperationResult.NotFound(Subject);
+            }
+
+            var workflow = new FeatureWorkflow(gated, SystemClock.Instance);
+            if (status != FeatureStatus.Blocked)
+            {
+                return new OperationResult(workflow.Unblock(featureId, comment, context.Author));
+            }
+
+            Settle(engine, gated, featureId);
+            return await OperationRunner.CommitAsync(gated, context,
+                () => new OperationResult(workflow.Unblock(featureId, comment, context.Author)),
+                cancellationToken);
+        }, cancellationToken);
+        return Notify(featureId, result);
+    }
 
     public Task<OperationResult> ReturnAsync(Guid featureId, string? comment, OperationContext context, CancellationToken cancellationToken = default) =>
         Workflow(featureId, context, (w, _) => w.ReturnToImplementation(featureId, comment ?? "", context.Author), cancellationToken);

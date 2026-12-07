@@ -225,6 +225,28 @@ public class DirectiveTypeTests(DirectiveServiceFactory factory) : IClassFixture
         Assert.Equal(("answered on Manager", LogAuthor.ManagerOrigin), (log.Content, log.Origin));
     }
 
+    /// <summary>WI-133 TASK-012: the Manager directive goes through the same Unblock, so it stops a running resolver too.</summary>
+    [Fact]
+    public async Task UnblockFeature_StopsRunningResolver()
+    {
+        var id = _h.SeedFeature(FeatureStatus.Planning);
+        var resolverId = _h.Read(db =>
+        {
+            new FeatureWorkflow(db, Core.SystemClock.Instance).Block(id, LogAuthor.Operator, "need input");
+            var resolver = new AgentRun { Kind = AgentRunKind.Blocked, FeatureId = id, Status = FeatureStatus.Blocked };
+            db.Features.Single(f => f.Id == id).IsActive = true;
+            db.AgentRuns.Add(resolver);
+            db.SaveChanges();
+            return resolver.Id;
+        });
+
+        var final = await Run(FakeDirectives.Feature(ManagerDirectiveTypes.UnblockFeature, id, "answered on Manager"));
+
+        Assert.Equal(ManagerSyncDirectiveStatus.Completed, final.NewStatus);
+        Assert.Equal(AgentRunOutcome.Canceled, _h.Read(db => db.AgentRuns.Single(r => r.Id == resolverId).Outcome));
+        Assert.Equal(FeatureStatus.Planning, _h.FeatureOf(id).Status);
+    }
+
     [Fact]
     public async Task UnblockFeature_NotBlocked_Rejected()
     {

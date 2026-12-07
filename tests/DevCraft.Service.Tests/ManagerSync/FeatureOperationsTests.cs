@@ -98,6 +98,50 @@ public class FeatureOperationsTests : IClassFixture<ScriptedShellServiceFactory>
         Assert.Equal("here it is", LogsOf(seeded.FeatureId).Last().Content);
     }
 
+    /// <summary>A Planning Feature blocked once, with a running resolver for that block.</summary>
+    private (Guid FeatureId, Guid ResolverId) BlockedWithResolver() => _factory.WithDb(db =>
+    {
+        var seeded = Seed(FeatureStatus.Planning);
+        new FeatureWorkflow(db, Core.SystemClock.Instance).Block(seeded.FeatureId, LogAuthor.Operator, "need input");
+        var feature = db.Features.Single(f => f.Id == seeded.FeatureId);
+        var resolver = new AgentRun { Kind = AgentRunKind.Blocked, FeatureId = feature.Id, Status = FeatureStatus.Blocked };
+        feature.IsActive = true;
+        db.AgentRuns.Add(resolver);
+        db.SaveChanges();
+        return (feature.Id, resolver.Id);
+    });
+
+    /// <summary>WI-133 R3.5, TASK-012: the operator's Unblock stops a running resolver first, then unblocks.</summary>
+    [Fact]
+    public async Task OperatorUnblock_StopsRunningResolver_BeforeUnblocking()
+    {
+        var (featureId, resolverId) = BlockedWithResolver();
+
+        var result = await Operations.UnblockAsync(featureId, "the answer is B", OperationContext.Operator);
+
+        Assert.True(result.Result.Ok, result.Result.Error);
+        Assert.Equal(AgentRunOutcome.Canceled, Read(db => db.AgentRuns.Single(r => r.Id == resolverId).Outcome));
+        var feature = FeatureOf(featureId);
+        Assert.Equal((FeatureStatus.Planning, false), (feature.Status, feature.IsActive));
+        var logs = LogsOf(featureId);
+        var canceled = logs.FindIndex(l => l.Content == Core.Automation.RunMessages.Canceled);
+        var answer = logs.FindIndex(l => l.Content == "the answer is B");
+        Assert.True(canceled >= 0 && canceled < answer);
+    }
+
+    /// <summary>WI-133 A2 (guard): Run while a resolver runs stays refused and never stops or replaces it.</summary>
+    [Fact]
+    public async Task OperatorRun_WhileResolverActive_Refused_ResolverKeepsRunning()
+    {
+        var (featureId, resolverId) = BlockedWithResolver();
+
+        var result = await Operations.RunAsync(featureId, OperationContext.Operator);
+
+        Assert.False(result.Result.Ok);
+        Assert.Null(Read(db => db.AgentRuns.Single(r => r.Id == resolverId).EndedAt));
+        Assert.False(FeatureOf(featureId).RunRequested);
+    }
+
     [Fact]
     public async Task Return_ApprovalFeature_GoesBackToImplementation()
     {

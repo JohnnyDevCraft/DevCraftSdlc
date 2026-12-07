@@ -77,6 +77,60 @@ public class FeatureRunApiTests : IClassFixture<ServiceFactory>
     private async Task<JsonObject> Detail(Guid featureId) =>
         (await _factory.Authorized().GetFromJsonAsync<JsonObject>($"/api/features/{featureId}"))!;
 
+    private Guid OpenRun(AgentRunKind kind, Guid? featureId, FeatureStatus? status) => _factory.WithDb(db =>
+    {
+        var run = new AgentRun { Kind = kind, FeatureId = featureId, Status = status };
+        db.AgentRuns.Add(run);
+        db.SaveChanges();
+        return run.Id;
+    });
+
+    private async Task<HttpResponseMessage> Block(Guid runId) =>
+        await _factory.Authorized().PostAsJsonAsync($"/api/runs/{runId}/block", new { comment = "Question key: x\nwhat now?" });
+
+    /// <summary>WI-133 R1.7, TASK-009: a review run cannot block its Feature, so Approval never moves to Blocked.</summary>
+    [Fact]
+    public async Task Block_FromReviewRun_IsRejected_ApprovalUnchanged()
+    {
+        var seeded = Seed(AutomationLevel.Full, status: FeatureStatus.Approval, withCopy: true);
+        var runId = OpenRun(AgentRunKind.Review, seeded.FeatureId, FeatureStatus.Approval);
+
+        var response = await Block(runId);
+
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.Contains("not valid for a Review run", await response.Content.ReadAsStringAsync());
+        Assert.Equal(FeatureStatus.Approval, _factory.WithDb(db => db.Features.Single(f => f.Id == seeded.FeatureId).Status));
+        Assert.False(_factory.WithDb(db => db.AgentRuns.Single(r => r.Id == runId).Reported));
+    }
+
+    /// <summary>WI-133 R4.4 (guard): a run without a Feature never reaches the Feature block; its fail path is unchanged.</summary>
+    [Fact]
+    public async Task Block_RunWithoutFeatureId_IsRejected_FailPathUnchanged()
+    {
+        var item = _factory.WithDb(db =>
+        {
+            var workItem = new WorkItem { Name = "Init", Number = Random.Shared.Next(100_000, 900_000), Status = WorkItemStatus.Ready };
+            db.WorkItems.Add(workItem);
+            db.SaveChanges();
+            return workItem.Id;
+        });
+        var runId = _factory.WithDb(db =>
+        {
+            var run = new AgentRun { Kind = AgentRunKind.WorkInit, WorkItemId = item };
+            db.AgentRuns.Add(run);
+            db.SaveChanges();
+            return run.Id;
+        });
+
+        var blocked = await Block(runId);
+        var failed = await _factory.Authorized().PostAsJsonAsync($"/api/runs/{runId}/fail", new { reason = "tracker unreadable" });
+
+        Assert.False(blocked.IsSuccessStatusCode);
+        Assert.Contains("No Feature run with that ID.", await blocked.Content.ReadAsStringAsync());
+        Assert.True(failed.IsSuccessStatusCode);
+        Assert.Contains("tracker unreadable", _factory.WithDb(db => db.WorkItems.Single(w => w.Id == item).LastError));
+    }
+
     [Fact]
     public async Task Board_NoneWithoutCopy_OffersRun()
     {
