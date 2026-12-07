@@ -37,6 +37,11 @@ case_names=(
   "kill -9 of the service, then restart: leftovers reconciled, runs Released"
   "preferred terminal honoured, and the missing-terminal fallback note"
   "an AI Assistance window survives a service stop"
+  "block, the Blocked agent resolves, the step resumes (WI-133)"
+  "attempt limit reached: one escalation entry, Feature stays blocked with LimitReached (WI-133)"
+  "an attended Feature run reaches the timeout: TimedOut, Feature Blocked (WI-133)"
+  "a wait without a signal ends only at the timeout, with no last message saved (WI-133)"
+  "voluntary input in a managed terminal: the run stays open and its state does not change (WI-133)"
 )
 
 usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -55,12 +60,12 @@ while [ $# -gt 0 ]; do
 done
 
 for n in "${cases[@]+"${cases[@]}"}"; do
-  if ! [[ "$n" =~ ^[1-8]$ ]]; then
-    echo "smoke-terminals: --case must be 1 to 8, not '$n'." >&2
+  if ! [[ "$n" =~ ^([1-9]|1[0-3])$ ]]; then
+    echo "smoke-terminals: --case must be 1 to 13, not '$n'." >&2
     exit 2
   fi
 done
-[ ${#cases[@]} -eq 0 ] && cases=(1 2 3 4 5 6 7 8)
+[ ${#cases[@]} -eq 0 ] && cases=(1 2 3 4 5 6 7 8 9 10 11 12 13)
 
 # ---- helpers ---------------------------------------------------------------------------------------------------------
 
@@ -175,6 +180,39 @@ features_of() { api GET "/api/workitems/$1" | json "' '.join(f['id'] for f in d.
 has_features() { [ -n "$(features_of "$1")" ]; }
 
 stub_mode() { printf '%s' "$1" > "$data/stub-mode"; }
+
+resolver_mode() { printf '%s' "$1" > "$data/stub-resolver-mode"; }
+
+set_agent_active() { # status true|false: turns the agent for one stage on or off
+  local id
+  id=$(api GET /api/agents/ | json "next((a['agent']['id'] for a in d if a['agent'].get('status') == '$1' and not a['agent'].get('projectId')), '')")
+  [ -n "$id" ] || return 1
+  api PUT "/api/agents/$id" "$(api GET /api/agents/ | python3 -c "import json,sys; a=next(x['agent'] for x in json.load(sys.stdin) if x['agent']['id'] == '$id'); print(json.dumps({'name': a['name'], 'systemId': a['systemId'], 'modelId': a['modelId'], 'thinkingLevelId': a.get('thinkingLevelId'), 'personaPrompt': a.get('personaPrompt'), 'projectId': a.get('projectId'), 'status': a.get('status'), 'gated': a.get('gated', False), 'active': $2}))")" >/dev/null
+}
+
+set_automation() { # key value: changes one automation setting and restarts the instance (the settings need a restart)
+  local settings
+  settings=$(api GET /api/settings | python3 -c "import json,sys; d=json.load(sys.stdin); d['automation']['$1']=$2; print(json.dumps(d))")
+  api PUT /api/settings "$settings" >/dev/null
+  stop_instance
+  start_instance --terminal "$terminal"
+}
+
+kinds_of_feature() { api GET "/api/runs/" | json "' '.join(r['kind'] for r in sorted(d, key=lambda r: r['startedAt']) if r.get('featureId') == '$1')"; }
+
+run_open() { [ "$(field "$1" endedAt)" = "None" ]; }
+
+no_last_message() { ! api GET "/api/features/$1" | grep -qF 'last message'; }
+
+blocked_reason() { api GET "/api/features/$1" | json "d['card'].get('blockedReason')"; }
+
+escalations() { api GET "/api/features/$1" | json "sum(1 for l in d['logs'] if (l.get('content') or '').startswith('Automatic resolution stopped'))"; }
+
+reset_case_settings() { # the WI-133 cases change settings and modes; put them back for the next case
+  stub_mode report
+  resolver_mode unblock
+  set_agent_active Blocked False || true
+}
 
 setup() {
   data=$(mktemp -d "${TMPDIR:-/tmp}/devcraft-smoke-XXXXXX")
@@ -397,6 +435,89 @@ case_8() {
   check "AI Assistance stub survived the service stop" kill -0 "$assist"
   start_instance
   [ -n "$assist" ] && kill "$assist" 2>/dev/null
+}
+
+case_9() {
+  local item feature
+  stub_mode block-once
+  resolver_mode unblock
+  set_agent_active Blocked True || { echo "    no global Blocked agent"; return 1; }
+  item=$(new_work_item "Smoke 9")
+  wait_for 90 "the Work Init plan" 'has_features $item' || return 1
+  feature=$(features_of "$item")
+  wait_for 180 "step, Blocked run and resumed step" 'test "$(kinds_of_feature $feature)" = "StepAgent Blocked StepAgent" -o "$(runs_of_feature $feature | wc -w)" -ge 4'
+  expect "run kinds" "$(kinds_of_feature "$feature" | cut -d' ' -f1-3)" "StepAgent Blocked StepAgent"
+  check "the resolver answered with evidence" feature_mentions "$feature" "Evidence: smoke stub"
+  check "the attempt was counted" feature_mentions "$feature" "Blocked run started (attempt 1 of 2)"
+  reset_case_settings
+}
+
+case_10() {
+  local item feature
+  stub_mode block
+  resolver_mode unblock
+  set_agent_active Blocked True || { echo "    no global Blocked agent"; return 1; }
+  item=$(new_work_item "Smoke 10")
+  wait_for 90 "the Work Init plan" 'has_features $item' || return 1
+  feature=$(features_of "$item")
+  wait_for 300 "the escalation entry" 'test "$(escalations $feature)" -ge 1' || true
+  sleep 10
+  expect "escalation entries" "$(escalations "$feature")" "1"
+  expect "Blocked runs" "$(kinds_of_feature "$feature" | tr ' ' '\n' | grep -c Blocked)" "2"
+  expect "Feature status" "$(feature_status "$feature")" "Blocked"
+  expect "blocked reason" "$(blocked_reason "$feature")" "LimitReached"
+  reset_case_settings
+}
+
+case_11() {
+  local item feature run
+  stub_mode noreport
+  set_automation agentTimeoutMinutes 1
+  item=$(api POST /api/workitems "{\"name\":\"Smoke 11\",\"system\":\"AdHoc\",\"automationLevel\":\"None\",\"projects\":[{\"projectId\":\"$project\",\"writes\":true}],\"confirmProjects\":true}" | json "d['id']")
+  api POST "/api/workitems/$item/ready" >/dev/null
+  wait_for 90 "the Work Init plan" 'has_features $item' || return 1
+  feature=$(features_of "$item")
+  api POST "/api/features/$feature/run" >/dev/null
+  wait_for 60 "an attended Discovery run" 'test -n "$(open_run_of_feature $feature)"' || return 1
+  run=$(open_run_of_feature "$feature")
+  expect "attended" "$(field "$run" attended)" "True"
+  wait_for 150 "the timeout" 'run_ended $run'
+  expect "outcome" "$(field "$run" outcome)" "TimedOut"
+  expect "Feature status" "$(feature_status "$feature")" "Blocked"
+  gone "session gone" "$run"
+  set_automation agentTimeoutMinutes 60
+  reset_case_settings
+}
+
+case_12() {
+  local item feature run
+  stub_mode wait
+  set_automation agentTimeoutMinutes 1
+  item=$(new_work_item "Smoke 12")
+  wait_for 90 "the Work Init plan" 'has_features $item' || return 1
+  feature=$(features_of "$item")
+  wait_for 60 "a Discovery run" 'test -n "$(open_run_of_feature $feature)"' || return 1
+  run=$(open_run_of_feature "$feature")
+  wait_for 150 "the timeout" 'run_ended $run'
+  expect "end reason" "$(field "$run" endReason)" "Timeout"
+  check "no last message saved (no wait signal)" no_last_message "$feature"
+  set_automation agentTimeoutMinutes 60
+  reset_case_settings
+}
+
+case_13() {
+  local item feature run
+  stub_mode noreport
+  item=$(new_work_item "Smoke 13")
+  wait_for 90 "the Work Init plan" 'has_features $item' || return 1
+  feature=$(features_of "$item")
+  wait_for 60 "a Discovery run" 'test -n "$(open_run_of_feature $feature)"' || return 1
+  run=$(open_run_of_feature "$feature")
+  echo "    Manual: type a line into the stub's window (run $run) within 30 s; it must be accepted at the stub> prompt."
+  sleep 30
+  check "the run is still open after operator input" run_open "$run"
+  expect "Feature status" "$(feature_status "$feature")" "Discovery"
+  reset_case_settings
 }
 
 # ---- main ------------------------------------------------------------------------------------------------------------
