@@ -30,7 +30,8 @@ public static class SettingsGroups
         new("Automation",
         [
             new("automation.maxConcurrentAgents", "Max concurrent agents", SettingsFieldKind.Integer, NeedsRestart: true, Minimum: 1),
-            new("automation.agentTimeoutMinutes", "Agent timeout (minutes)", SettingsFieldKind.Integer, NeedsRestart: true, Minimum: 1),
+            new("automation.agentTimeoutMinutes", "Agent timeout (minutes; bounds every managed Feature run and every unattended run)", SettingsFieldKind.Integer, NeedsRestart: true, Minimum: 1),
+            new("automation.maxBlockResolutionAttempts", "Max block resolution attempts (0: never automatically; Run or Unblock allows another)", SettingsFieldKind.Integer, NeedsRestart: true, Minimum: 0),
             new("automation.loopIntervalSeconds", "Loop interval (seconds)", SettingsFieldKind.Integer, NeedsRestart: true, Minimum: 5),
         ]),
         new("WorkItem Init agent",

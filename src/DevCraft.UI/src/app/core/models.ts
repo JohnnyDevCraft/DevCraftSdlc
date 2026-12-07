@@ -536,7 +536,7 @@ export interface AppConfig {
   dataFolder: string;
   database: { provider: 'Sqlite' | 'SqlServer' | 'MySql'; connectionString: string };
   api: { port: number };
-  automation: { maxConcurrentAgents: number; agentTimeoutMinutes: number; loopIntervalSeconds: number };
+  automation: { maxConcurrentAgents: number; agentTimeoutMinutes: number; loopIntervalSeconds: number; maxBlockResolutionAttempts?: number };
   builtInAgents: AgentChoiceSetting;
   git: { branchTemplate: string; branchVariables: Record<string, string>; baseBranch: string };
   shell: { executable: string };

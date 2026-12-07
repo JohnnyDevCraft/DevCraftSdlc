@@ -220,7 +220,9 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
           <legend class="label accent">Automation</legend>
           <label class="field"><span class="label">Max concurrent agents</span><input type="number" min="1" name="maxConcurrentAgents" [(ngModel)]="c.automation.maxConcurrentAgents" /></label>
           <label class="field"><span class="label">Agent timeout (minutes)</span><input type="number" min="1" name="agentTimeoutMinutes" [(ngModel)]="c.automation.agentTimeoutMinutes" /></label>
+          <label class="field"><span class="label">Max block resolution attempts</span><input type="number" min="0" step="1" name="maxBlockResolutionAttempts" [(ngModel)]="c.automation.maxBlockResolutionAttempts" /></label>
           <label class="field"><span class="label">Loop interval (seconds)</span><input type="number" min="5" name="loopIntervalSeconds" [(ngModel)]="c.automation.loopIntervalSeconds" /></label>
+          <p class="muted small field wide help">{{ automationHelp.timeout }} {{ automationHelp.attempts }}</p>
         </fieldset>
 
         <fieldset class="form-grid">
@@ -359,6 +361,9 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
           @if (saved()) {
             <span class="accent">Saved. Restart the service to apply.</span>
           }
+          @if (validationError()) {
+            <span class="error-text" role="alert">{{ validationError() }}</span>
+          }
           <span class="spacer"></span>
           <button type="button" class="btn ghost" (click)="load()">Reload</button>
           <button type="submit" class="btn primary" [disabled]="busy()">Save settings</button>
@@ -447,6 +452,14 @@ export class SettingsComponent {
   protected readonly loadError = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly saved = signal(false);
+  protected readonly validationError = signal<string | null>(null);
+
+  /** The automation descriptions (WI-133 R6.1, R5.2, R7.1); one place for this client. */
+  protected readonly automationHelp = {
+    timeout: 'The agent timeout bounds every managed Feature run, attended or not, and every unattended run.',
+    attempts:
+      'Max block resolution attempts is how many times the Blocked agent may try a block before DevCraft stops and waits for you (0: never automatically). Run or Unblock allows another attempt.',
+  };
   protected readonly state = signal<ServiceState | null>(null);
   protected readonly serviceError = signal<string | null>(null);
   protected readonly health = signal<string | null>(null);
@@ -563,6 +576,12 @@ export class SettingsComponent {
   protected async save(): Promise<void> {
     const config = this.config();
     if (!config) return;
+    const attempts = config.automation.maxBlockResolutionAttempts;
+    if (attempts !== undefined && attempts !== null && (!Number.isInteger(Number(attempts)) || Number(attempts) < 0)) {
+      this.validationError.set('Max block resolution attempts must be a whole number of 0 or more.');
+      return;
+    }
+    this.validationError.set(null);
     config.featureTypes = this.featureTypes()
       .split(',')
       .map((s) => s.trim())
