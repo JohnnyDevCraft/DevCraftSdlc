@@ -48,7 +48,8 @@ public sealed class RemoteLogDisplayTests : IClassFixture<ServiceFactory>
 
         var detail = JsonNode.Parse(await _factory.Authorized().GetStringAsync($"/api/features/{id}"))!;
 
-        AssertAuthors(detail["logs"]!);
+        // Security review 2, finding 3: agents also read this endpoint, so remote text is wrapped here too; UI and CLI unwrap it.
+        AssertAuthors(detail["logs"]!, RemoteInstructionText.Wrap("queued on Manager"));
     }
 
     [Fact]

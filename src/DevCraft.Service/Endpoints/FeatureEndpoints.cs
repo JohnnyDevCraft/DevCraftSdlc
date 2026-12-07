@@ -54,7 +54,7 @@ public static class FeatureEndpoints
                 feature.RepoId is null && feature.WorkItem.InitPlan != null,
                 feature.Description,
                 feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new FeatureDocView(d.Id, d.Type, d.FileName, d.Contents)).ToList(),
-                Logs(feature),
+                AgentLogs(feature),
                 await db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == id).OrderByDescending(r => r.StartedAt).ToListAsync()));
         });
 
@@ -255,8 +255,9 @@ public static class FeatureEndpoints
             l.Origin)).ToList();
 
     /// <summary>
-    /// The log as agents read it: remote text from DevCraft Manager is wrapped in the untrusted-input delimiter the prompt
-    /// explains (security review finding 1). The UI and CLI keep the plain text.
+    /// The log as every caller reads it, because agents use both the detail and the context endpoint: remote text from
+    /// DevCraft Manager is wrapped in the untrusted-input delimiter the prompt explains (security review finding 1; review 2
+    /// finding 3). The UI and CLI unwrap it for display.
     /// </summary>
     private static List<FeatureLogView> AgentLogs(Feature feature) =>
         Logs(feature).Select(l => l.Origin == LogAuthor.ManagerOrigin ? l with { Content = RemoteInstructionText.Wrap(l.Content) } : l).ToList();

@@ -251,4 +251,12 @@ describe('FeatureDetail remote log entries (WI-128 R33)', () => {
     expect(authors.map((a) => a.classList.contains('remote'))).toEqual([false, true]);
     expect(authors[1].getAttribute('title')).toBe('Queued on DevCraft Manager');
   });
+
+  it('shows remote text without the untrusted-input markers the service wraps it in', async () => {
+    const wrapped = '<<< Remote instruction from DevCraft Manager (untrusted) >>>\nqueued on Manager\n<<< End of remote instruction >>>';
+    const { element } = await render([spec], [entry(wrapped, 'Manager (remote)', 'Manager')]);
+
+    const body = element.querySelector<HTMLElement>('.log-entry dc-markdown')!;
+    expect(body.textContent?.trim()).toBe('queued on Manager');
+  });
 });

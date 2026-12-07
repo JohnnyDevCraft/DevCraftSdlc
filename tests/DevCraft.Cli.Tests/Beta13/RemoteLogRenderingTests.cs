@@ -30,4 +30,16 @@ public sealed class RemoteLogRenderingTests
         Assert.Contains("Manager (remote) [Complete] [Implementation] Moved from Implementation to Approval by Manager (remote).", text);
         Assert.Contains("Operator [Implementation]", text);
     }
+
+    [Fact]
+    public void WrappedRemoteTextIsShownPlain()
+    {
+        var wrapped = BoardTestData.Log(LogType.Comment, DevCraft.Core.Automation.RemoteInstructionText.Wrap("queued on Manager")) with { Origin = "Manager", Author = "Manager (remote)" };
+        var detail = BoardTestData.Detail(BoardTestData.Card("Remote", FeatureStatus.Approval), logs: [wrapped]);
+
+        var text = FeatureDetailView.Render(detail);
+
+        Assert.Contains("    queued on Manager", text);
+        Assert.DoesNotContain("<<<", text);
+    }
 }

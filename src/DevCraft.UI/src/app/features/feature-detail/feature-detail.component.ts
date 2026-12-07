@@ -7,6 +7,7 @@ import { debounceTime, filter } from 'rxjs';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
+import { unwrapRemoteInstruction } from '../../core/remote-instruction';
 import { FILE_TYPES, FILE_TYPE_LABELS, FeatureDetail, FeatureDoc, FileType, READ_ONLY_FILE_TYPES } from '../../core/models';
 import { MarkdownComponent } from '../../shared/markdown';
 import { FeatureCardComponent } from '../board/feature-card.component';
@@ -162,7 +163,7 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
                     <span class="badge">{{ l.status }}</span>
                     <span class="muted small">{{ l.logDate | date: 'medium' }}</span>
                   </header>
-                  <dc-markdown [text]="l.content" />
+                  <dc-markdown [text]="logText(l.content)" />
                 </li>
               } @empty {
                 <li class="muted">No log entries yet.</li>
@@ -243,6 +244,11 @@ export class FeatureDetailComponent {
     } catch (e) {
       this.error.set(errorMessage(e));
     }
+  }
+
+  /** Remote text arrives wrapped for agents; people read it plain (security review 2, finding 3). */
+  protected logText(content: string | null): string | null {
+    return unwrapRemoteInstruction(content);
   }
 
   protected label(type: FileType): string {
