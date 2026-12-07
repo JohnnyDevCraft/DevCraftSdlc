@@ -40,8 +40,6 @@ public class DirectiveOptInTests(DirectiveServiceFactory factory) : IClassFixtur
     [InlineData(ManagerSyncDirectiveStatus.Expired)]
     [InlineData(ManagerSyncDirectiveStatus.Canceled)]
     [InlineData(ManagerSyncDirectiveStatus.Completed)]
-    // Review N2: InProgress means the journal lost its state (a restored database); running again would break exactly-once.
-    [InlineData(ManagerSyncDirectiveStatus.InProgress)]
     public async Task RunsOnlyWhenAcknowledged(ManagerSyncDirectiveStatus answer)
     {
         var harness = new DirectiveHarness(factory);
@@ -61,5 +59,37 @@ public class DirectiveOptInTests(DirectiveServiceFactory factory) : IClassFixtur
         await harness.RunAsync(directive);
         Assert.Single(harness.Api.Acknowledged);
         Assert.Empty(harness.LogsOf(featureId));
+    }
+
+    /// <summary>
+    /// Review N2: InProgress means the journal lost its state (a restored database); running again would break exactly-once.
+    /// Review 2, N1: Manager never delivers an InProgress directive again (R31), so it is told the directive failed, or it
+    /// would stay InProgress there for good. The final event is retried until delivered.
+    /// </summary>
+    [Fact]
+    public async Task InProgressAnswerIsNotRunAndReportedAsFailed()
+    {
+        var harness = new DirectiveHarness(factory);
+        var featureId = harness.SeedFeature(FeatureStatus.Planning);
+        var directive = FakeDirectives.Feature(ManagerDirectiveTypes.AddFeatureComment, featureId, "should not land");
+        harness.Api.AcknowledgeAnswers[directive.Id] = ManagerSyncDirectiveStatus.InProgress;
+        harness.Api.FinalEventsFail = true;
+
+        await harness.RunAsync(directive);
+
+        Assert.Empty(harness.LogsOf(featureId));
+        Assert.Equal(ManagerDirectiveState.Applied, harness.Journal(directive.Id)!.State);
+
+        harness.Api.FinalEventsFail = false;
+        await harness.RunAsync(directive);
+
+        Assert.Empty(harness.LogsOf(featureId));
+        Assert.Single(harness.Api.Acknowledged);
+        var final = Assert.Single(harness.Api.Events.Where(e => e.DirectiveId == directive.Id && e.Delivered).Select(e => e.Event));
+        Assert.Equal(ManagerSyncDirectiveStatus.Failed, final.NewStatus);
+        Assert.Contains("InProgress", final.Message);
+        var entry = harness.Journal(directive.Id)!;
+        Assert.Equal(ManagerDirectiveState.Reported, entry.State);
+        Assert.Equal(entry.FinalEventId, final.SourceEventId);
     }
 }

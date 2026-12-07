@@ -33,6 +33,19 @@ public class ManagerSyncStatusReaderTests
         Assert.Equal("Local work", Named(status, local.Link.Id));
     }
 
+    /// <summary>Review 2, N4: held logs are told apart by type and date; their content is never shown.</summary>
+    [Fact]
+    public async Task HeldLogIsNamedByTypeAndDate()
+    {
+        using var db = new ManagerSyncDb();
+        var local = db.AddTree("Local", remoteUrl: "", number: 7);
+        await db.Scanner().ScanAsync();
+
+        var status = await Reader(db).ReadAsync();
+
+        Assert.Equal("Start 2026-12-05 12:00 UTC", Named(status, local.Log.Id));
+    }
+
     private static string? Named(DevCraft.Core.Api.Contracts.ManagerStatusView status, Guid id) =>
         status.HeldRecords.Single(r => r.SourceId == id).DisplayName;
 

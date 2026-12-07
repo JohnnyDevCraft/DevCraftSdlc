@@ -119,7 +119,7 @@ public sealed class ManagerDirectiveExecutor(
         try
         {
             var acknowledge = entry.State == ManagerDirectiveState.Received || (entry.State == ManagerDirectiveState.Acknowledged && !delivered);
-            if (acknowledge && !await AcknowledgeAsync(context, entry, cancellationToken))
+            if (acknowledge && !await AcknowledgeAsync(context, entry, serverClock, cancellationToken))
             {
                 return;
             }
@@ -143,8 +143,11 @@ public sealed class ManagerDirectiveExecutor(
     /// <summary>
     /// Acknowledges; true only when Manager answers Acknowledged (R26). Any other answer ends the entry, InProgress too:
     /// it means this journal lost its state (a restored database, say), and running again would break exactly-once.
+    /// Manager never delivers an InProgress directive again (R31), so that one is closed as Failed and the final event is
+    /// sent (and resent until delivered), or it would stay InProgress on Manager for good (review 2, N1).
     /// </summary>
-    private async Task<bool> AcknowledgeAsync(ManagerDirectiveCycleContext context, ManagerDirectiveJournalEntry entry, CancellationToken cancellationToken)
+    private async Task<bool> AcknowledgeAsync(
+        ManagerDirectiveCycleContext context, ManagerDirectiveJournalEntry entry, ManagerServerClock serverClock, CancellationToken cancellationToken)
     {
         var directiveId = Guid.Parse(entry.DirectiveId);
         var answer = await api.AcknowledgeDirectiveAsync(await context.CallContext(cancellationToken), directiveId, cancellationToken);
@@ -159,8 +162,19 @@ public sealed class ManagerDirectiveExecutor(
         if (status != ManagerSyncDirectiveStatus.Acknowledged)
         {
             var message = ManagerDirectiveMessages.NotRun(status.ToString());
-            await journal.EndAsync(entry.Id, message, cancellationToken);
             log.Log(LogLevel.Information, Category, "directive-not-run", $"Directive {entry.Type} {entry.DirectiveId}: {message}");
+            if (status != ManagerSyncDirectiveStatus.InProgress)
+            {
+                await journal.EndAsync(entry.Id, message, cancellationToken);
+                return false;
+            }
+
+            await journal.CloseAsync(entry.Id, ManagerDirectiveOutcome.Failed, message, cancellationToken);
+            if (await journal.FindAsync(entry.Origin, Guid.Parse(entry.DirectiveId), cancellationToken) is { State: ManagerDirectiveState.Applied } closed)
+            {
+                await ReportAsync(context, closed, serverClock, cancellationToken);
+            }
+
             return false;
         }
 
