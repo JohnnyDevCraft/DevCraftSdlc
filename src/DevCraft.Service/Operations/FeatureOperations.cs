@@ -39,12 +39,22 @@ public sealed class FeatureOperations(
             : Workflow(featureId, context, (w, db) =>
         {
             var allowed = w.CanRun(featureId);
-            if (allowed.Ok)
+            if (!allowed.Ok)
             {
-                db.Features.Single(f => f.Id == featureId).RunRequested = true;
-                db.SaveChanges();
+                return allowed;
             }
 
+            // An operator Run is an operator action: it allows another resolution attempt (WI-133 R5.5, C6, C7). Refused
+            // with a reason, setting nothing, when the request could never be consumed.
+            var feature = db.Features.Single(f => f.Id == featureId);
+            if (BlockedState.RunRefusal(db, feature) is { } refusal)
+            {
+                return WorkflowResult.Fail(refusal);
+            }
+
+            feature.RunRequested = true;
+            ResolutionBudget.Reset(feature);
+            db.SaveChanges();
             return allowed;
         }, cancellationToken);
 
@@ -70,9 +80,18 @@ public sealed class FeatureOperations(
             }
 
             Settle(engine, gated, featureId);
-            return await OperationRunner.CommitAsync(gated, context,
-                () => new OperationResult(workflow.Unblock(featureId, comment, context.Author)),
-                cancellationToken);
+            return await OperationRunner.CommitAsync(gated, context, () =>
+            {
+                var unblocked = workflow.Unblock(featureId, comment, context.Author);
+                if (unblocked.Ok)
+                {
+                    // The operator's Unblock is an operator action: the attempt count starts again (WI-133 R5.5).
+                    ResolutionBudget.Reset(gated.Features.Single(f => f.Id == featureId));
+                    gated.SaveChanges();
+                }
+
+                return new OperationResult(unblocked);
+            }, cancellationToken);
         }, cancellationToken);
         return Notify(featureId, result);
     }

@@ -11,6 +11,9 @@ public static class RunMessages
     public const string ReleasedAfterRestart = "The run was released after the service restarted: its agent process no longer exists.";
     public const string Stopping = "The DevCraft service is stopping; no new agent runs can start. Try again after it restarts.";
 
+    /// <summary>What the operator does after a resolver failed, timed out or could not start (WI-133 R4.3).</summary>
+    public const string ResolverAction = "Press Run to retry, or answer in the Feature log and Unblock.";
+
     public static string TimedOut(TimeSpan timeout) => $"The agent was stopped after the {timeout.TotalMinutes:0}-minute timeout.";
 
     public static string TerminalFellBack(string preferred, string? used) =>

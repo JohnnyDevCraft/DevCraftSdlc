@@ -94,6 +94,19 @@ public class AgentRunReporterTests
         Assert.Single(h.Context.FeatureLogs.ToList(), l => l.Content == Resolution);
     }
 
+    /// <summary>WI-133 R5.5, PD10: an agent's Unblock never resets the attempt count.</summary>
+    [Fact]
+    public async Task AgentUnblock_DoesNotResetCount()
+    {
+        using var h = new Harness();
+        var (feature, resolver) = await ResolverAsync(h);
+        Assert.Equal(1, Reload(h, feature.Id).ResolutionAttempts);
+
+        Assert.True(new AgentRunReporter(h.Context, h.Clock).Unblock(resolver.Id, Resolution).Ok);
+
+        Assert.Equal(1, Reload(h, feature.Id).ResolutionAttempts);
+    }
+
     [Fact]
     public async Task Block_FromBlockedRun_IsRejected()
     {
