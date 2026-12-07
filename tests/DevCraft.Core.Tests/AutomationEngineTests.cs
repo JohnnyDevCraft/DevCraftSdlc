@@ -279,8 +279,9 @@ public class AutomationEngineTests
         Assert.Contains(h.Context.FeatureLogs.ToList(), l => l.Content?.Contains("The interactive terminal could not be opened: gnome-terminal exited with code 1.") == true);
     }
 
+    /// <summary>WI-133 R6.1 (reversed from beta.13): an attended Feature run is timed out and the Feature blocked.</summary>
     [Fact]
-    public async Task Housekeeping_AttendedRun_IsNeverTimedOut()
+    public async Task Housekeeping_AttendedFeatureRun_IsTimedOut_FeatureBlocked()
     {
         using var h = new Harness();
         h.AddAgent(FeatureStatus.Planning);
@@ -291,9 +292,11 @@ public class AutomationEngineTests
 
         h.Clock.Advance(h.Options.AgentTimeout * 3);
         await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
 
-        Assert.Empty(h.Launcher.Stopped);
-        Assert.Null(h.Context.AgentRuns.Single().EndedAt);
+        Assert.Single(h.Launcher.Stopped);
+        Assert.Equal(AgentRunOutcome.TimedOut, h.Context.AgentRuns.Single().Outcome);
+        Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single().Status);
     }
 
     [Fact]

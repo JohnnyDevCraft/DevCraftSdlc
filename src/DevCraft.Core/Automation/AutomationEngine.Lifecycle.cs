@@ -165,11 +165,18 @@ public sealed partial class AutomationEngine
             return;
         }
 
-        if (!run.Attended && now - run.StartedAt > options.AgentTimeout)
+        if (IsTimeBound(run) && now - run.StartedAt > options.AgentTimeout)
         {
             RequestStop(run, identity, AgentRunEndReason.Timeout);
         }
     }
+
+    /// <summary>
+    /// Which runs the agent timeout bounds (WI-133 R6.1): every managed Feature run, attended or not, and every unattended
+    /// run. Only an attended run without a Feature (WorkItem Init for a tracker sign-in) is unbounded. Operator typing
+    /// does not extend it.
+    /// </summary>
+    public static bool IsTimeBound(AgentRun run) => !run.Attended || run.FeatureId is not null;
 
     /// <summary>
     /// The agent exited, or its window closed, before it reported (Spec R6.3). The run is read again first: the report

@@ -25,7 +25,7 @@ public enum AgentRunEndReason
     /// <summary>The DevCraft service restarted and found the session still running.</summary>
     Restart,
 
-    /// <summary>An unattended run passed the agent timeout.</summary>
+    /// <summary>A managed Feature run or an unattended run passed the agent timeout (WI-133 R6.1).</summary>
     Timeout,
 
     /// <summary>The terminal could not be opened or the session could not be recorded.</summary>

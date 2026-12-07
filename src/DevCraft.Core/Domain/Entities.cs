@@ -474,7 +474,8 @@ public class AgentRun
 
     /// <summary>
     /// The operator started or is expected to watch this run (Spec R1.6): automation None, a Gated step the operator ran,
-    /// or "Run Init interactively". Attended runs have no agent timeout; unattended runs keep the beta.12 timeout.
+    /// or "Run Init interactively". Since WI-133 every managed Feature run has the agent timeout, attended or not; only
+    /// attended WorkItem Init has none.
     /// </summary>
     public bool Attended { get; set; }
 
