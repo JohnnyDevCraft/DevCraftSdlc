@@ -611,8 +611,8 @@ public sealed partial class AutomationEngine(
     }
 
     /// <summary>
-    /// The resolver rules (WI-133 R5.1 to R5.6). One resolver per block: a block that already had one waits for the
-    /// operator, unless the operator pressed Run, which asks for another (R5.5). A resolver released by a service stop or
+    /// The resolver rules (WI-133 R5.1 to R5.6). The operator's Run always starts one (R5.5, PD6). Otherwise one resolver
+    /// per block: a block that already had one waits for the operator. A resolver released by a service stop or
     /// restart does not count as having tried (PD3), but its attempt still counts, so a restart never passes the limit
     /// (R5.6). At the limit nothing starts and one escalation entry is written per block (R5.4).
     /// </summary>
@@ -624,7 +624,13 @@ public sealed partial class AutomationEngine(
             return false;
         }
 
-        if (!feature.RunRequested && BlockedState.ResolverTried(db, feature.Id, blockedAt))
+        // The operator's Run always grants one attempt, even at a limit of 0: the limit stops automatic starts only (PD6).
+        if (feature.RunRequested)
+        {
+            return true;
+        }
+
+        if (BlockedState.ResolverTried(db, feature.Id, blockedAt))
         {
             return false;
         }
@@ -670,7 +676,10 @@ public sealed partial class AutomationEngine(
         {
             // Counted in the save that creates the run, and visible in the history (WI-133 R5.2, TASK-021).
             var attempt = ResolutionBudget.Count(feature);
-            started = $"Blocked run started (attempt {attempt} of {options.MaxBlockResolutionAttempts}).";
+            var limit = options.MaxBlockResolutionAttempts;
+            started = attempt <= limit
+                ? $"Blocked run started (attempt {attempt} of {limit})."
+                : $"Blocked run started after the operator's Run (attempt {attempt}; the automatic limit is {limit}).";
 
             // The block this resolver is for (WI-133 TASK-010): its unblock is checked against it.
             if (_features.LatestBlock(feature.Id) is { } block)

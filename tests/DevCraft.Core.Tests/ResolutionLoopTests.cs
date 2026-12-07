@@ -155,6 +155,25 @@ public class ResolutionLoopTests
         Assert.Contains("after 0 attempts", Assert.Single(Escalations(h, feature.Id)).Content);
     }
 
+    /// <summary>PD6, R5.5: a limit of 0 stops automatic starts only; the operator's Run still starts one resolver.</summary>
+    [Fact]
+    public async Task LimitZero_OperatorRun_StartsOneResolver()
+    {
+        using var h = new Harness();
+        var feature = Loop(h, limit: 0);
+        new FeatureWorkflow(h.Context, h.Clock).Block(feature.Id, LogAuthor.Operator, "stuck");
+        await TickAsync(h);
+        Assert.Equal(0, Resolvers(h));
+
+        Reload(h, feature.Id).RunRequested = true;
+        h.Context.SaveChanges();
+        await TickAsync(h);
+
+        Assert.Equal(1, Resolvers(h));
+        Assert.False(Reload(h, feature.Id).RunRequested);
+        Assert.Contains(h.Context.FeatureLogs.ToList(), l => l.Content == "Blocked run started after the operator's Run (attempt 1; the automatic limit is 0).");
+    }
+
     /// <summary>R5.6, PD3: a resolver released by a restart may start again, but its attempt counts.</summary>
     [Fact]
     public async Task Restart_ReleasedResolver_RestartsWithinLimit_NeverBeyond()
