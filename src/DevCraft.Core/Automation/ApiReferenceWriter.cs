@@ -17,6 +17,11 @@ public static class ApiReferenceWriter
         ["GET /api/sa-log"] = "`contains=` (case-insensitive text), `from=`, `to=` (ISO dates; a date-only `to` covers that day), `summaryId=`",
         ["GET /api/workitems"] = "`projectId=` (only Work Items linked to that Project, including multi-project ones)",
         ["GET /api/summaries"] = "`contains=`, `from=`, `to=` (overlap with the covered range), `summaryId=`",
+        [$"GET {FeatureReads.FeatureReadRoutes.Pattern(FeatureReads.FeatureReadRoutes.LogsTemplate)}"] = "`limit=` (1-50, default 20), `cursor=` (the previous page's `nextCursor`), `type=`, `status=`, `author=` (operator, agent, review or manager), `origin=`, `after=` and `before=` (a log ID of this Feature or an ISO date), `order=` (desc or asc)",
+        [$"GET {FeatureReads.FeatureReadRoutes.Pattern(FeatureReads.FeatureReadRoutes.LogEntryTemplate)}"] = "`offset=` (the previous chunk's `nextOffset`), `length=` (UTF-16 units; capped to the budget)",
+        [$"GET {FeatureReads.FeatureReadRoutes.Pattern(FeatureReads.FeatureReadRoutes.BootstrapTemplate)}"] = "`runId=` (your run: its own agent's or review agent's skills and governance; carried on every path), `manifestOffset=` (from `manifestNextPath`)",
+        [$"GET {FeatureReads.FeatureReadRoutes.Pattern(FeatureReads.FeatureReadRoutes.ResourceTemplate)}"] = "`runId=`, `offset=`, `length=`; `kind` is doc, workitem, project, standard, architecture, governance or skill",
+        [$"GET {FeatureReads.FeatureReadRoutes.Pattern(FeatureReads.FeatureReadRoutes.HandoffTemplate)}"] = "`runId=` (default: the Feature's active run), `cursor=` (the previous page's `nextCursor`)",
         ["GET /api/service-log"] = "`date=` (YYYY-MM-DD, from `/api/service-log/dates`), `contains=`, `level=` (exact: Trace, Debug, Information, Warning, Error or Critical), `from=`, `to=`, `sort=` (start, end or level), `desc=`, `page=`, `pageSize=` (up to 500)",
     };
 
@@ -55,11 +60,14 @@ public static class ApiReferenceWriter
             - Work Items: `GET /api/workitems` (each row lists its `projects`; `?projectId=` keeps one Project's items), `GET /api/workitems/{id}`. Change Project links one at a time with `POST /api/workitems/{id}/projects` and `PUT|DELETE /api/workitems/{id}/projects/{projectId}`; a `PUT /api/workitems/{id}` with `projects` replaces the whole list.
             - Projects and repos: `GET /api/projects`, `GET /api/projects/{id}`, `GET /api/repos`, `GET /api/repo-groups`.
             - Update a working copy from its remote: `POST /api/repos/{id}/update` (no body) fast-forwards the copy's current branch only. It refuses, changing nothing, when the copy is missing, quarantined, dirty, detached, without an upstream, diverged, or held by a running agent or review; "Already up to date" comes back as a `warning`. Ask the operator first.
-            - Features: `GET /api/features/{id}`, `GET /api/features/{id}/context` (documents, log, work item, linked library), `GET /api/board`.
+            - Features: `GET /api/board`. Agents read a Feature through the bounded reads below. `GET /api/features/{id}` and `GET /api/features/{id}/context` are legacy, unbounded reads (the whole log and every document in one response) kept for the UI and older callers.
             - Library: `GET /api/library/{kind}` for skills, standards, architectures, templates and governance.
             - Library imports (ask first): `POST /api/library/import-v1` with an optional `{"folder":"/absolute/path/.devcraft"}` (`~` allowed; the folder must exist and hold `configure.json`; a folder other than the default profile imports under its own source; no body imports the default profile). `POST /api/library/import-repo` with `{"url":"https://github.com/owner/repo"}` (GitHub only). Both answer with counters and a per-item list.
             - Service log (read-only): `GET /api/service-log/dates`, then `GET /api/service-log?date=2026-01-15&contains=error`.
             """.ReplaceLineEndings("\n"));
+
+        text.AppendLine().AppendLine("## Feature reads for agents (bounded)").AppendLine();
+        text.AppendLine(BoundedReads().ReplaceLineEndings("\n"));
 
         text.AppendLine().AppendLine("## Every endpoint").AppendLine();
         text.AppendLine("| Endpoint | Query parameters | Approval |");
@@ -74,6 +82,27 @@ public static class ApiReferenceWriter
         }
 
         return text.ToString().ReplaceLineEndings("\n");
+    }
+
+    private static string BoundedReads()
+    {
+        string P(string template) => FeatureReads.FeatureReadRoutes.Pattern(template);
+        return $"""
+            Every response below fits {FeatureReads.ResponseBudget.MaxToolTextBytes:N0} UTF-8 bytes of MCP tool text, so it reaches you whole. Prefer `{Mcp.DevCraftMcpServer.RequestTool}` over curl. Read in this order:
+
+            1. `GET {P(FeatureReads.FeatureReadRoutes.BootstrapTemplate)}?runId=<your run>`: Feature, Work Item (`titleId`, text fields inline or as `path`s), run, Project, `logSummary`, the first log page, `handoff` (path, `itemCount`, `boundaryCertain`, `returnInstructionId`, `newestLogId`) and a `manifest` of every resource with `contentLength` and `path`. When `manifestHasMore` is true, read `manifestNextPath`.
+            2. `GET {P(FeatureReads.FeatureReadRoutes.HandoffTemplate)}?runId=<your run>`: the entries this run must process, oldest first, each with `reason`, `afterRunStart`, `beforeBoundary` and `path`; plus `boundaryCertain`, `boundaryReason`, `returnInstructionId` and `newestLogId`.
+            3. `GET {P(FeatureReads.FeatureReadRoutes.LogsTemplate)}`: the log index, newest first, items with `contentLength` and a `preview` (never the full text). `GET {P(FeatureReads.FeatureReadRoutes.LogSummaryTemplate)}`: `count`, `newestLogId`, `newestLogDate`.
+            4. `GET {P(FeatureReads.FeatureReadRoutes.LogEntryTemplate)}` and `GET {P(FeatureReads.FeatureReadRoutes.ResourceTemplate)}`: one entry or resource, whole when it fits, else a chunk with `offset`, `length`, `totalLength`, `nextOffset`.
+
+            Continuation: follow `nextCursor` (pages) or `nextOffset` (chunks) until `hasMore` is false. Offsets and lengths are UTF-16 code units; chunks never split a surrogate pair and concatenate to the exact text. Manager-origin entries are wrapped as untrusted remote input and every chunk of them has `untrusted: true`.
+
+            Errors are JSON with `error` and `detail`: 400 `invalid_request` (a bad parameter), 400 `invalid_cursor` (a cursor from another Feature, filter, order or handoff, or altered), 400 `cursor_expired` (issued before the service restarted: start from the first page, or continue the index with `before=<logId>`), 404 `not_found` (an unknown Feature, run, entry or resource, or one that belongs to another Feature; the two look the same).
+
+            The MCP tool refuses any result over its cap with `response_too_large` (`size`, `limit`, `unit`, `suggestions`) and returns none of the body: switch to a suggested, narrower request.
+
+            DevCraft's default agent prompts use this order. When DevCraft is upgraded, existing agent personas are left unchanged; DevCraft's runtime prompt still sends every agent down this path, and operators may refresh personas from the new defaults.
+            """;
     }
 
     /// <summary>Writes the reference into the profile folder when its content changed; returns whether it wrote.</summary>
