@@ -28,6 +28,7 @@ public sealed class MainMenu(CliSession session, IReadOnlyDictionary<string, ICl
     {
         while (true)
         {
+            CliManagerAlert.Refresh(session.Client);
             session.Console.ShowMenuShell();
             string choice = session.Console.Select("DevCraft", Entries);
             if (choice == Exit)

@@ -50,6 +50,7 @@ public sealed class ManagerSyncSettingsStore(IDbContextFactory<DevCraftDbContext
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
             var settings = await LoadOrCreateAsync(db, cancellationToken);
             var oldOrigin = EffectiveOrigin(settings);
+            var directivesBefore = settings.DirectivesEnabled;
             var errors = Apply(request, settings);
             if (errors.Count > 0)
             {
@@ -83,7 +84,7 @@ public sealed class ManagerSyncSettingsStore(IDbContextFactory<DevCraftDbContext
 
             await transaction.CommitAsync(cancellationToken);
             db.Entry(settings).State = EntityState.Detached;
-            return new ManagerSettingsUpdateResult(settings, errors, originChanged);
+            return new ManagerSettingsUpdateResult(settings, errors, originChanged, DirectivesTurnedOn: !directivesBefore && settings.DirectivesEnabled);
         }
         finally
         {

@@ -14,4 +14,8 @@ internal sealed class CountingManagerSyncNotifier : IManagerSyncNotifier
     public void CustomOriginInUse(string origin)
     {
     }
+
+    public void DirectivesEnabled()
+    {
+    }
 }

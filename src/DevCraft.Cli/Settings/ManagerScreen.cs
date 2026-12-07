@@ -75,6 +75,7 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
                 return;
             }
 
+            CliManagerAlert.Lines = CliManagerAlert.For(loaded.Value);
             foreach (string line in Lines(loaded.Value))
             {
                 session.Console.WriteStatus(line);

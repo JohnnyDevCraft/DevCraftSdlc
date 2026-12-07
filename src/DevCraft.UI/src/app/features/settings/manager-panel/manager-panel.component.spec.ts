@@ -197,7 +197,8 @@ describe('ManagerPanel actions', () => {
     button(element, 'Connect').click();
     await settle(fixture);
     expect(api.connectManager).toHaveBeenCalled();
-    expect(open).toHaveBeenCalledWith('https://manage.xelseor.com/oauth/authorize?state=s', '_blank');
+    // Security review 2, finding 4: the Manager page gets no window.opener (no reverse tabnabbing).
+    expect(open).toHaveBeenCalledWith('https://manage.xelseor.com/oauth/authorize?state=s', '_blank', 'noopener,noreferrer');
     expect(element.textContent).toContain('Finish signing in to DevCraft Manager in your browser');
     open.mockRestore();
   });

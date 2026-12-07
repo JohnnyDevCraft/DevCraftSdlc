@@ -322,7 +322,8 @@ export class ManagerPanelComponent {
   protected async connect(): Promise<void> {
     await this.action('connect', async () => {
       const { authorizeUrl } = await this.api.connectManager();
-      window.open(authorizeUrl, '_blank');
+      // No window.opener for the Manager page, so it cannot navigate this tab (security review 2, finding 4).
+      window.open(authorizeUrl, '_blank', 'noopener,noreferrer');
       this.notice.set(SIGN_IN_NOTICE);
     });
   }

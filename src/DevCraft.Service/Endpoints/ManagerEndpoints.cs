@@ -24,7 +24,7 @@ public static class ManagerEndpoints
         manager.MapGet("/settings", async (ManagerSyncSettingsStore store, CancellationToken cancellationToken) =>
             Results.Ok(View(await store.GetAsync(cancellationToken))));
 
-        manager.MapPut("/settings", async (ManagerSettingsRequest body, ManagerSyncSettingsStore store, ManagerConnectionService connection, ManagerSyncWakeup wakeup, EventHub events, IServiceActivityLog log, CancellationToken cancellationToken) =>
+        manager.MapPut("/settings", async (ManagerSettingsRequest body, ManagerSyncSettingsStore store, ManagerConnectionService connection, ManagerSyncWakeup wakeup, EventHub events, IManagerSyncNotifier notifier, IServiceActivityLog log, CancellationToken cancellationToken) =>
         {
             var result = await store.UpdateAsync(body, cancellationToken);
             if (result.Refusal is not null)
@@ -42,6 +42,15 @@ public static class ManagerEndpoints
                 await connection.ResetAsync();
                 log.Log(Microsoft.Extensions.Logging.LogLevel.Warning, "Manager", "origin-changed",
                     $"Manager origin changed to {ManagerSyncSettingsStore.EffectiveOrigin(result.Settings!)}; the connection was reset and needs a new Connect.");
+            }
+
+            if (result.DirectivesTurnedOn)
+            {
+                // Security review 2, finding 1: every agent run holds the API token, so this opt-in can be flipped
+                // without the operator at the screen. It is never silent: a warning and a banner in the UI and CLI.
+                log.Log(Microsoft.Extensions.Logging.LogLevel.Warning, "Manager", "directives-enabled",
+                    "Remote directives were turned on. DevCraft Manager can now move, run, return and comment on Features on this machine when its own directives setting is on.");
+                notifier.DirectivesEnabled();
             }
 
             events.Publish(EventKind);

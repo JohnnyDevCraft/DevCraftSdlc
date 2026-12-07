@@ -5,7 +5,8 @@ public sealed record CliLogo(
     string CopyrightLine,
     string CreatorLine,
     string VersionLine,
-    string? ScopeLine = null)
+    string? ScopeLine = null,
+    IReadOnlyList<string>? AlertLines = null)
 {
     public string ToPlainText()
     {
@@ -17,6 +18,7 @@ public sealed record CliLogo(
                 .Append(CopyrightLine)
                 .Append(CreatorLine)
                 .Append(VersionLine)
-                .Concat(ScopeLine is null ? [] : [ScopeLine]));
+                .Concat(ScopeLine is null ? [] : [ScopeLine])
+                .Concat(AlertLines ?? []));
     }
 }

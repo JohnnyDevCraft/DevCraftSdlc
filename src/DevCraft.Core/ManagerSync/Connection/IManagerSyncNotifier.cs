@@ -11,4 +11,10 @@ public interface IManagerSyncNotifier
     /// finding 2).
     /// </summary>
     void CustomOriginInUse(string origin);
+
+    /// <summary>
+    /// Remote directives were just turned on locally (off to on). Clients show this prominently, because anyone holding
+    /// the local API token can make that change (PR #8 security review 2, finding 1).
+    /// </summary>
+    void DirectivesEnabled();
 }

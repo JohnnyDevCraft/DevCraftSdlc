@@ -12,7 +12,15 @@ public sealed class EventHubManagerSyncNotifier(EventHub events) : IManagerSyncN
     /// </summary>
     public const string CustomOriginEventKind = "manager-custom-origin";
 
+    /// <summary>
+    /// The server-sent event published when remote directives are turned on locally (PR #8 security review 2, finding 1).
+    /// Clients show it prominently.
+    /// </summary>
+    public const string DirectivesEnabledEventKind = "manager-directives-enabled";
+
     public void Changed() => events.Publish(ManagerEndpoints.EventKind);
 
     public void CustomOriginInUse(string origin) => events.Publish(CustomOriginEventKind, origin);
+
+    public void DirectivesEnabled() => events.Publish(DirectivesEnabledEventKind);
 }

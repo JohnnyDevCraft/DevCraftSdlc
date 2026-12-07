@@ -30,7 +30,8 @@ public static class CliLogoRenderer
             CliBranding.CopyrightLine,
             CliBranding.CreatorLine,
             CreateVersionLine(headerContext),
-            CliScopeHeader.Label);
+            CliScopeHeader.Label,
+            CliManagerAlert.Lines);
     }
 
     private static IReadOnlyList<string> Render(string text)
