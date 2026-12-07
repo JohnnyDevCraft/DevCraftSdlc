@@ -36,5 +36,52 @@ public static class FeatureReadEndpoints
 
             return ReadResults.From(await reads.ReadLogEntryAsync(id, logId, offset, length, cancellationToken));
         });
+
+        features.MapGet(FeatureReadRoutes.BootstrapTemplate, async (Guid id, HttpRequest request, FeatureReadService reads, CancellationToken cancellationToken) =>
+        {
+            if (!TryRunId(request, out var runId, out var error))
+            {
+                return ReadResults.Bad(error);
+            }
+
+            var manifestOffset = 0;
+            if (request.Query["manifestOffset"] is { Count: > 0 } text && !int.TryParse(text, out manifestOffset))
+            {
+                return ReadResults.Bad("manifestOffset must be a whole number.");
+            }
+
+            return ReadResults.From(await reads.BootstrapAsync(id, runId, manifestOffset, cancellationToken));
+        });
+
+        features.MapGet(FeatureReadRoutes.ResourceTemplate, async (Guid id, string kind, string resourceId, HttpRequest request, FeatureReadService reads, CancellationToken cancellationToken) =>
+        {
+            if (!TryRunId(request, out var runId, out var error) || !ChunkRange.TryParse(request, out var offset, out var length, out error))
+            {
+                return ReadResults.Bad(error);
+            }
+
+            return ReadResults.From(await reads.ReadResourceAsync(id, kind, resourceId, runId, offset, length, cancellationToken));
+        });
+    }
+
+    /// <summary>The optional <c>runId</c> query value.</summary>
+    private static bool TryRunId(HttpRequest request, out Guid? runId, out string error)
+    {
+        runId = null;
+        error = "";
+        var text = request.Query["runId"].ToString();
+        if (string.IsNullOrEmpty(text))
+        {
+            return true;
+        }
+
+        if (!Guid.TryParse(text, out var id))
+        {
+            error = "runId must be a run ID.";
+            return false;
+        }
+
+        runId = id;
+        return true;
     }
 }
