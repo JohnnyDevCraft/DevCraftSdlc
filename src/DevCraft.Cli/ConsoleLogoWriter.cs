@@ -22,5 +22,10 @@ public static class ConsoleLogoWriter
         {
             AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(logo.ScopeLine)}[/]");
         }
+
+        foreach (string alert in logo.AlertLines ?? [])
+        {
+            AnsiConsole.MarkupLine($"[red]Warning: {Markup.Escape(alert)}[/]");
+        }
     }
 }

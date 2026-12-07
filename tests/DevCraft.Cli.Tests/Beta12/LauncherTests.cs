@@ -179,7 +179,7 @@ public sealed class HeadlessAgentRunnerTests
         UnixFileMode? mode = null;
         var shell = new FakeShellRunner((command, _) =>
         {
-            promptFile = command[(command.LastIndexOf('<') + 1)..].Trim().Trim('\'', '"');
+            promptFile = FakeShellRunner.PromptFile(command);
             if (!OperatingSystem.IsWindows())
             {
                 mode = File.GetUnixFileMode(Path.GetDirectoryName(promptFile)!);

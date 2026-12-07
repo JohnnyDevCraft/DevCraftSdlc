@@ -20,6 +20,11 @@ import {
   LibraryImportResult,
   LibraryKind,
   LibraryRepoImportReport,
+  ManagerDisconnectResponse,
+  ManagerSettings,
+  ManagerSettingsRequest,
+  ManagerSettingsSaveResponse,
+  ManagerStatus,
   ProjectImportResult,
   ProjectLinks,
   FeatureMoveTarget,
@@ -172,6 +177,41 @@ export class ApiService {
 
   pollTrelloWatchers(): Promise<TrelloWatcherView[]> {
     return this.post('/api/watchers/trello/poll');
+  }
+
+  // ---- devcraft manager (WI-128) ---------------------------------------------------------------------------------
+
+  managerSettings(): Promise<ManagerSettings> {
+    return this.get('/api/manager/settings');
+  }
+
+  /** Saves the fields that are set; a new effective origin resets the connection (R3). */
+  saveManagerSettings(body: ManagerSettingsRequest): Promise<ManagerSettingsSaveResponse> {
+    return this.put('/api/manager/settings', body);
+  }
+
+  managerStatus(): Promise<ManagerStatus> {
+    return this.get('/api/manager/status');
+  }
+
+  /** Starts a sign-in; the caller opens authorizeUrl in the browser and the service's loopback listener does the rest. */
+  connectManager(): Promise<{ authorizeUrl: string }> {
+    return this.post('/api/manager/connect');
+  }
+
+  /** Always removes the local sign-in; the warning says when Manager could not be told (R14). */
+  disconnectManager(): Promise<ManagerDisconnectResponse> {
+    return this.delete('/api/manager/connection');
+  }
+
+  /** Queues a sync cycle now (202); it does not wait for the cycle. */
+  syncManager(): Promise<{ ok: boolean }> {
+    return this.post('/api/manager/sync');
+  }
+
+  /** Requests a reconciliation; 409 until Manager publishes the safe-full-sync capability. */
+  reconcileManager(): Promise<{ ok: boolean }> {
+    return this.post('/api/manager/reconcile');
   }
 
   // ---- board & features ------------------------------------------------------------------------------------------

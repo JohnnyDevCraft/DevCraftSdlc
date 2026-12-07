@@ -28,7 +28,7 @@ public class SchemaUpgradeV10Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(10, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             var columns = SchemaShapes.Describe(context)["AgentRuns"].Split(',');
             foreach (var column in SchemaV10.AgentRunColumns.Select(c => c.Name))
             {
@@ -126,7 +126,7 @@ public class SchemaUpgradeV10Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(10, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
         }
     }
 

@@ -11,7 +11,7 @@ namespace DevCraft.Cli.Settings;
 /// Settings > Trello (TASK-094, R8.6): connect (prints the authorize URL, opens the browser, then polls the connection
 /// every 2 seconds for up to 10 minutes, Esc cancels), and the watchers: list, add, remove and poll now.
 /// </summary>
-public sealed partial class TrelloScreen(CliSession session, IBrowserLauncher browser, TrelloSignInWait wait)
+public sealed partial class TrelloScreen(CliSession session, IBrowserLauncher browser, SignInWait wait)
 {
     public const string ConnectChoice = "Connect to Trello";
     public const string WatcherList = "Watchers";
@@ -76,13 +76,13 @@ public sealed partial class TrelloScreen(CliSession session, IBrowserLauncher br
     }
 
     /// <summary>Starts the sign-in and waits for Trello to hand the connection back (or a new account, on reconnect).</summary>
-    public TrelloSignInOutcome Connect()
+    public SignInOutcome Connect()
     {
         ApiResult<TrelloConnectionStatus> current = session.Call(ct => session.Client.GetTrelloConnectionAsync(ct));
         if (!current.IsSuccess || current.Value is null)
         {
             session.Report(current);
-            return TrelloSignInOutcome.NotStarted;
+            return SignInOutcome.NotStarted;
         }
 
         string? apiKey = null;
@@ -92,7 +92,7 @@ public sealed partial class TrelloScreen(CliSession session, IBrowserLauncher br
             string choice = session.Console.Select("Trello API key", [UseSavedKey, EnterNewKey, Back]);
             if (choice == Back)
             {
-                return TrelloSignInOutcome.NotStarted;
+                return SignInOutcome.NotStarted;
             }
 
             enterKey = choice == EnterNewKey;
@@ -105,14 +105,14 @@ public sealed partial class TrelloScreen(CliSession session, IBrowserLauncher br
                 [new FieldEditField("apiKey", "API key (32 letters and digits)", "")]));
             if (!form.Saved)
             {
-                return TrelloSignInOutcome.NotStarted;
+                return SignInOutcome.NotStarted;
             }
 
             apiKey = (form.Values.TryGetValue("apiKey", out string? entered) ? entered : "").Trim();
             if (!ApiKeyPattern().IsMatch(apiKey))
             {
                 session.Console.WriteStatus(InvalidKey);
-                return TrelloSignInOutcome.NotStarted;
+                return SignInOutcome.NotStarted;
             }
         }
 
@@ -120,7 +120,7 @@ public sealed partial class TrelloScreen(CliSession session, IBrowserLauncher br
         if (!started.IsSuccess || started.Value is null)
         {
             session.Report(started);
-            return TrelloSignInOutcome.NotStarted;
+            return SignInOutcome.NotStarted;
         }
 
         string? previousUsername = current.Value.Connected ? current.Value.Username : null;
@@ -273,28 +273,28 @@ public sealed partial class TrelloScreen(CliSession session, IBrowserLauncher br
         session.Report(removed, "Trello watcher removed.");
     }
 
-    private TrelloSignInOutcome WaitForSignIn(string? previousUsername)
+    private SignInOutcome WaitForSignIn(string? previousUsername)
     {
-        DateTimeOffset start = wait.Now();
-        while (wait.Now() - start < TrelloSignInWait.Limit)
+        string? username = null;
+        SignInOutcome outcome = wait.PollUntil(() =>
         {
-            if (wait.CancelRequested())
-            {
-                session.Console.WriteStatus("Trello sign-in cancelled. Connect again to retry.");
-                return TrelloSignInOutcome.Cancelled;
-            }
-
-            wait.Delay(TrelloSignInWait.PollInterval);
             ApiResult<TrelloConnectionStatus> polled = session.Call(ct => session.Client.GetTrelloConnectionAsync(ct));
             if (polled.Value is { Connected: true } status && (previousUsername is null || status.Username != previousUsername))
             {
-                session.Console.WriteStatus($"Connected to Trello as {status.Username ?? "your account"}.");
-                return TrelloSignInOutcome.Connected;
+                username = status.Username;
+                return SignInPoll.Connected;
             }
-        }
 
-        session.Console.WriteStatus("Trello sign-in timed out. Connect again to retry.");
-        return TrelloSignInOutcome.TimedOut;
+            return SignInPoll.Pending;
+        });
+
+        session.Console.WriteStatus(outcome switch
+        {
+            SignInOutcome.Connected => $"Connected to Trello as {username ?? "your account"}.",
+            SignInOutcome.Cancelled => "Trello sign-in cancelled. Connect again to retry.",
+            _ => "Trello sign-in timed out. Connect again to retry.",
+        });
+        return outcome;
     }
 
     private (int Interval, bool AutoReady)? Schedule()

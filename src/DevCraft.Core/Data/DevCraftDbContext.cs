@@ -1,10 +1,14 @@
 using DevCraft.Core.Domain;
+using DevCraft.Core.Domain.ManagerSync;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Core.Data;
 
 public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : DbContext(options)
 {
+    /// <summary>Longest Manager origin stored; short enough for a unique index on every provider.</summary>
+    public const int OriginMaxLength = 512;
+
     public DbSet<WorkItem> WorkItems => Set<WorkItem>();
     public DbSet<WorkItemProject> WorkItemProjects => Set<WorkItemProject>();
     public DbSet<Project> Projects => Set<Project>();
@@ -37,6 +41,10 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
     public DbSet<TrelloWatcher> TrelloWatchers => Set<TrelloWatcher>();
     public DbSet<TrelloCardFailure> TrelloCardFailures => Set<TrelloCardFailure>();
     public DbSet<SchemaInfo> SchemaInfo => Set<SchemaInfo>();
+    public DbSet<ManagerSyncSettings> ManagerSyncSettings => Set<ManagerSyncSettings>();
+    public DbSet<ManagerSyncState> ManagerSyncStates => Set<ManagerSyncState>();
+    public DbSet<ManagerSyncRecord> ManagerSyncRecords => Set<ManagerSyncRecord>();
+    public DbSet<ManagerDirectiveJournalEntry> ManagerDirectiveJournal => Set<ManagerDirectiveJournalEntry>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -53,6 +61,10 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
         configurationBuilder.Properties<AgentRunEndReason>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<RepoCleanupStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ProjectLinkSource>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ManagerSyncConnectionStatus>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ManagerSyncEntityType>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ManagerDirectiveState>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ManagerDirectiveOutcome>().HaveConversion<string>().HaveMaxLength(32);
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -102,6 +114,7 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
             entity.HasOne(l => l.Agent).WithMany().HasForeignKey(l => l.AgentId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(l => l.ReviewAgent).WithMany().HasForeignKey(l => l.ReviewAgentId).OnDelete(DeleteBehavior.SetNull);
             entity.Property(l => l.AgentProcessId).HasMaxLength(64);
+            entity.Property(l => l.Origin).HasMaxLength(32);
         });
 
         modelBuilder.Entity<SALogEntry>()
@@ -159,6 +172,46 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
             entity.Property(w => w.BoardName).HasMaxLength(400);
             entity.Property(w => w.IntakeListName).HasMaxLength(400);
             entity.Property(w => w.ImportedListName).HasMaxLength(400);
+        });
+
+        ConfigureManagerSync(modelBuilder);
+    }
+
+    /// <summary>Schema version 10: Manager settings, state, sync records and the directive journal (WI-128).</summary>
+    private static void ConfigureManagerSync(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ManagerSyncSettings>(entity =>
+        {
+            entity.Property(s => s.Id).ValueGeneratedNever();
+            entity.Property(s => s.CustomOrigin).HasMaxLength(OriginMaxLength);
+            entity.Property(s => s.ClientIdOverride).HasMaxLength(255);
+            entity.Property(s => s.InstallationName).HasMaxLength(255);
+        });
+
+        modelBuilder.Entity<ManagerSyncState>(entity =>
+        {
+            entity.Property(s => s.Id).ValueGeneratedNever();
+            entity.Property(s => s.Origin).HasMaxLength(OriginMaxLength);
+            entity.Property(s => s.DiscoveredClientId).HasMaxLength(255);
+            entity.Property(s => s.TokenUrl).HasMaxLength(ManagerSyncState.TokenUrlMaxLength);
+            entity.Property(s => s.ProtocolVersion).HasMaxLength(32);
+        });
+
+        modelBuilder.Entity<ManagerSyncRecord>(entity =>
+        {
+            entity.Property(r => r.DtoHash).HasMaxLength(64);
+            entity.HasIndex(r => new { r.EntityType, r.SourceId }).IsUnique();
+        });
+
+        modelBuilder.Entity<ManagerDirectiveJournalEntry>(entity =>
+        {
+            entity.ToTable("ManagerDirectiveJournal");
+            entity.Property(j => j.DirectiveId).HasMaxLength(64);
+            entity.Property(j => j.Origin).HasMaxLength(OriginMaxLength);
+            entity.Property(j => j.Type).HasMaxLength(64);
+            entity.Property(j => j.TargetType).HasMaxLength(32);
+            entity.HasIndex(j => new { j.Origin, j.DirectiveId }).IsUnique();
+            entity.HasIndex(j => j.State);
         });
     }
 

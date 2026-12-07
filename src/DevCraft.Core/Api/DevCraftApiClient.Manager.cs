@@ -1,0 +1,27 @@
+using DevCraft.Core.Api.Contracts;
+
+namespace DevCraft.Core.Api;
+
+public sealed partial class DevCraftApiClient
+{
+    public Task<ApiResult<ManagerSettingsView>> GetManagerSettingsAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<ManagerSettingsView>("/api/manager/settings", cancellationToken);
+
+    public Task<ApiResult<ManagerSettingsSaveResponse>> SaveManagerSettingsAsync(ManagerSettingsRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<ManagerSettingsSaveResponse>(HttpMethod.Put, "/api/manager/settings", request, cancellationToken);
+
+    public Task<ApiResult<ManagerStatusView>> GetManagerStatusAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<ManagerStatusView>("/api/manager/status", cancellationToken);
+
+    public Task<ApiResult<ManagerConnectResponse>> ConnectManagerAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<ManagerConnectResponse>(HttpMethod.Post, "/api/manager/connect", null, cancellationToken);
+
+    public Task<ApiResult<ManagerDisconnectResponse>> DisconnectManagerAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<ManagerDisconnectResponse>(HttpMethod.Delete, "/api/manager/connection", null, cancellationToken);
+
+    public Task<ApiResult> SyncManagerNowAsync(CancellationToken cancellationToken = default) =>
+        SendRawAsync(HttpMethod.Post, "/api/manager/sync", null, cancellationToken);
+
+    public Task<ApiResult> ReconcileManagerAsync(CancellationToken cancellationToken = default) =>
+        SendRawAsync(HttpMethod.Post, "/api/manager/reconcile", null, cancellationToken);
+}

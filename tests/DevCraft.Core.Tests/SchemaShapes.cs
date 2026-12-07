@@ -39,6 +39,11 @@ internal static class SchemaShapes
         (9, "LogSummaries", "LegacySummarized"),
         .. from column in SchemaV10.AgentRunColumns
            select (10, SchemaV10.Table, (string?)column.Name),
+        (11, "FeatureLogs", "Origin"),
+        (11, "ManagerSyncSettings", null),
+        (11, "ManagerSyncStates", null),
+        (11, "ManagerSyncRecords", null),
+        (11, "ManagerDirectiveJournal", null),
     ];
 
     /// <summary>Removes everything added after <paramref name="version"/> and records that version.</summary>
@@ -57,6 +62,22 @@ internal static class SchemaShapes
         context.Database.ExecuteSqlRaw(
             "INSERT INTO \"SchemaInfo\" (\"Id\", \"Version\", \"CreatedAt\") VALUES (1, {0}, '2026-12-01 00:00:00')",
             recordedVersion ?? version);
+    }
+
+    /// <summary>
+    /// A context for SQL Server or MySQL that is never opened: enough to plan the upgrade SQL for that provider and to
+    /// read the EF model it is generated from.
+    /// </summary>
+    public static DevCraftDbContext ProviderContext(string provider)
+    {
+        var builder = new DbContextOptionsBuilder<DevCraftDbContext>();
+        _ = provider switch
+        {
+            "SqlServer" => builder.UseSqlServer("Server=unused.invalid;Database=DevCraft;Trusted_Connection=True"),
+            "MySql" => builder.UseMySQL("Server=unused.invalid;Database=devcraft;User=devcraft"),
+            _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "SqlServer or MySql."),
+        };
+        return new DevCraftDbContext(builder.Options);
     }
 
     /// <summary>Each column of <paramref name="table"/> with its declared type and nullability, sorted by name.</summary>

@@ -118,7 +118,12 @@ internal sealed class GitSandbox : IDisposable
         return (process.ExitCode, output.Result + error.Result);
     }
 
-    /// <summary>Local settings, so git run by the code under test (with the machine's config) behaves the same.</summary>
+    /// <summary>
+    /// Local settings, so git run by the code under test (with the machine's config) behaves the same. Line-ending
+    /// conversion is turned off locally because the sandbox's own git ignores the system config: otherwise, on a machine
+    /// with a system <c>core.autocrlf=true</c> (the Windows runners), the code under test checks files out with CRLF
+    /// and the sandbox's git then reports them as modified.
+    /// </summary>
     private void Configure(string path)
     {
         Must(path, "config", "user.name", "DevCraft Test");

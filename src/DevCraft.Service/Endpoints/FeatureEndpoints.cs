@@ -4,6 +4,7 @@ using DevCraft.Core.Automation;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Workflow;
+using DevCraft.Service.Operations;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Service.Endpoints;
@@ -53,7 +54,7 @@ public static class FeatureEndpoints
                 feature.RepoId is null && feature.WorkItem.InitPlan != null,
                 feature.Description,
                 feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new FeatureDocView(d.Id, d.Type, d.FileName, d.Contents)).ToList(),
-                Logs(feature),
+                AgentLogs(feature),
                 await db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == id).OrderByDescending(r => r.StartedAt).ToListAsync()));
         });
 
@@ -108,108 +109,25 @@ public static class FeatureEndpoints
             return Results.Ok(new { doc.Id, doc.Type, doc.Contents });
         });
 
-        features.MapPost("/{id:guid}/log", (Guid id, CommentRequest body, Actions actions) =>
-            string.IsNullOrWhiteSpace(body.Comment)
-                ? Task.FromResult(ApiResults.Bad("Content is required."))
-                : actions.Workflow(id, w => w.Comment(id, LogAuthor.Operator, body.Comment!)));
+        features.MapPost("/{id:guid}/log", async (Guid id, CommentRequest body, FeatureOperations operations) =>
+            ApiResults.From(await operations.CommentAsync(id, body.Comment, OperationContext.Operator)));
 
-        features.MapPost("/{id:guid}/run", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator, AutomationOptions options) =>
-        {
-            if (options.Stopping)
-            {
-                return ApiResults.From(WorkflowResult.Fail(RunMessages.Stopping));
-            }
+        features.MapPost("/{id:guid}/run", async (Guid id, FeatureOperations operations) =>
+            ApiResults.From(await operations.RunAsync(id, OperationContext.Operator)));
 
-            await using var db = await factory.CreateDbContextAsync();
-            var feature = await db.Features.FirstOrDefaultAsync(f => f.Id == id);
-            if (feature is null)
-            {
-                return ApiResults.NotFound("Feature");
-            }
+        features.MapPost("/{id:guid}/unblock", async (Guid id, CommentRequest body, FeatureOperations operations) =>
+            ApiResults.From(await operations.UnblockAsync(id, body.Comment, OperationContext.Operator)));
 
-            if (feature.IsActive || !FeatureLifecycle.IsOpen(feature.Status) || feature.Status == FeatureStatus.Approval)
-            {
-                return ApiResults.From(WorkflowResult.Fail("This Feature is not waiting for the operator."));
-            }
+        features.MapPost("/{id:guid}/return", async (Guid id, CommentRequest body, FeatureOperations operations) =>
+            ApiResults.From(await operations.ReturnAsync(id, body.Comment, OperationContext.Operator)));
 
-            feature.RunRequested = true;
-            await db.SaveChangesAsync();
-            events.Publish("feature", id);
-            coordinator.Trigger();
-            return ApiResults.From(WorkflowResult.Success);
-        });
-
-        features.MapPost("/{id:guid}/unblock", (Guid id, CommentRequest body, Actions actions) =>
-            actions.Workflow(id, w => w.Unblock(id, body.Comment)));
-
-        features.MapPost("/{id:guid}/return", (Guid id, CommentRequest body, Actions actions) =>
-            actions.Workflow(id, w => w.ReturnToImplementation(id, body.Comment ?? "")));
-
-        // Approval -> Complete. The merge check runs before the gate; every call that changes state runs inside it, stops the
-        // Feature's runs (a review may be working in its copy) and clears the run request first (D9, D18).
-        features.MapPost("/{id:guid}/complete", async (Guid id, FeatureCompleteRequest body, IDbContextFactory<DevCraftDbContext> factory, PullRequestService prs,
-            TickCoordinator coordinator, EventHub events) =>
-        {
-            await using var db = await factory.CreateDbContextAsync();
-            var feature = await db.Features.Include(f => f.Repo).ThenInclude(r => r!.RepoGroup).FirstOrDefaultAsync(f => f.Id == id);
-            if (feature is null)
-            {
-                return ApiResults.NotFound("Feature");
-            }
-
-            var merged = await MergedAsync(feature, body.Confirmed, prs);
-            if (!merged && !body.Confirmed)
-            {
-                return ApiResults.From(new FeatureWorkflow(db, SystemClock.Instance).CompleteFromApproval(id, merged, confirmed: false));
-            }
-
-            var result = await coordinator.WithEngineAsync((engine, gated) =>
-            {
-                if (gated.Features.AsNoTracking().FirstOrDefault(f => f.Id == id)?.Status != FeatureStatus.Approval)
-                {
-                    return WorkflowResult.Fail("The Feature is no longer in Approval; refresh the board.");
-                }
-
-                Settle(engine, gated, id);
-                return new FeatureWorkflow(gated, SystemClock.Instance).CompleteFromApproval(id, merged, body.Confirmed);
-            }, CancellationToken.None);
-            return Released(id, result, coordinator, events);
-        });
+        // Approval -> Complete; the merge check, the gate and run stopping live in the shared operation (D9, D18).
+        features.MapPost("/{id:guid}/complete", async (Guid id, FeatureCompleteRequest body, FeatureOperations operations) =>
+            ApiResults.From(await operations.CompleteAsync(id, body.Confirmed, OperationContext.Operator)));
 
         // Implementation -> Approval or Complete by hand (Req 23-25). Unconfirmed calls only answer with what applies.
-        features.MapPost("/{id:guid}/move", async (Guid id, FeatureMoveRequest body, IDbContextFactory<DevCraftDbContext> factory, PullRequestService prs,
-            TickCoordinator coordinator, EventHub events) =>
-        {
-            await using var db = await factory.CreateDbContextAsync();
-            var feature = await db.Features.Include(f => f.Repo).ThenInclude(r => r!.RepoGroup).FirstOrDefaultAsync(f => f.Id == id);
-            if (feature is null)
-            {
-                return ApiResults.NotFound("Feature");
-            }
-
-            var target = body.Target ?? FeatureStatus.Implementation;
-            var merged = target == FeatureStatus.Complete && await MergedAsync(feature, body.Confirmed, prs);
-            var busy = feature.RunRequested || await db.AgentRuns.AnyAsync(r => r.FeatureId == id && r.EndedAt == null);
-            if (!body.Confirmed)
-            {
-                return ApiResults.From(new FeatureWorkflow(db, SystemClock.Instance).ManualMove(id, target, merged, busy, confirmed: false));
-            }
-
-            var result = await coordinator.WithEngineAsync((engine, gated) =>
-            {
-                var workflow = new FeatureWorkflow(gated, SystemClock.Instance);
-                // Re-checked inside the gate: a stale request or a bad target fails before any run is stopped.
-                var check = workflow.ManualMove(id, target, merged, busy, confirmed: false);
-                if (check.Warning is null)
-                {
-                    return check;
-                }
-
-                Settle(engine, gated, id);
-                return workflow.ManualMove(id, target, merged, busy, confirmed: true);
-            }, CancellationToken.None);
-            return Released(id, result, coordinator, events);
-        });
+        features.MapPost("/{id:guid}/move", async (Guid id, FeatureMoveRequest body, FeatureOperations operations) =>
+            ApiResults.From(await operations.MoveAsync(id, body.Target, body.Confirmed, OperationContext.Operator)));
 
         features.MapPost("/{id:guid}/cancel", async (Guid id, TickCoordinator coordinator, EventHub events) =>
         {
@@ -240,25 +158,6 @@ public static class FeatureEndpoints
         });
 
         features.MapPost("/{id:guid}/images", UploadImage).DisableAntiforgery();
-    }
-
-    private static async Task<bool> MergedAsync(Feature feature, bool confirmed, PullRequestService prs)
-    {
-        if (string.IsNullOrWhiteSpace(feature.PullRequestUrl) || confirmed)
-        {
-            return false;
-        }
-
-        var directory = feature.Repo is null ? Path.GetTempPath() : WorkingCopyAllocator.PathOf(feature.Repo);
-        return await prs.IsMergedAsync(Directory.Exists(directory) ? directory : Path.GetTempPath(), feature.PullRequestUrl!);
-    }
-
-    /// <summary>Stops every open run of the Feature through the engine and clears its run request, before a status change.</summary>
-    private static void Settle(AutomationEngine engine, DevCraftDbContext db, Guid featureId)
-    {
-        engine.StopRuns(featureId, null);
-        db.Features.Single(f => f.Id == featureId).RunRequested = false;
-        db.SaveChanges();
     }
 
     private static IResult Released(Guid id, WorkflowResult result, TickCoordinator coordinator, EventHub events)
@@ -350,9 +249,18 @@ public static class FeatureEndpoints
             l.Content,
             l.LogDate,
             l.AgentProcessId,
-            l.Agent?.Name ?? l.ReviewAgent?.Name ?? "Operator",
+            l.Origin == LogAuthor.ManagerOrigin ? LogAuthor.Manager.DisplayName : l.Agent?.Name ?? l.ReviewAgent?.Name ?? "Operator",
             l.AgentId,
-            l.ReviewAgentId)).ToList();
+            l.ReviewAgentId,
+            l.Origin)).ToList();
+
+    /// <summary>
+    /// The log as every caller reads it, because agents use both the detail and the context endpoint: remote text from
+    /// DevCraft Manager is wrapped in the untrusted-input delimiter the prompt explains (security review finding 1; review 2
+    /// finding 3). The UI and CLI unwrap it for display.
+    /// </summary>
+    private static List<FeatureLogView> AgentLogs(Feature feature) =>
+        Logs(feature).Select(l => l.Origin == LogAuthor.ManagerOrigin ? l with { Content = RemoteInstructionText.Wrap(l.Content) } : l).ToList();
 
     private static Task<Feature?> LoadFull(DevCraftDbContext db, Guid id) =>
         db.Features.AsNoTracking()
@@ -418,7 +326,7 @@ public static class FeatureEndpoints
                 project.Governance,
             },
             docs = feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new { d.Type, d.FileName, d.Contents }),
-            logs = Logs(feature),
+            logs = AgentLogs(feature),
             standards,
             architectures,
             governance = projectGovernance.Concat(agentGovernance).DistinctBy(g => g.Name),
@@ -469,27 +377,5 @@ public static class FeatureEndpoints
         var relative = $"images/{id}/{name}";
         var alt = Path.GetFileNameWithoutExtension(file.FileName).Replace("[", "").Replace("]", "");
         return Results.Ok(new { path = relative, markdown = $"![{alt}]({relative})" });
-    }
-
-    /// <summary>Runs a workflow call, then notifies the board and wakes the loop.</summary>
-    public sealed class Actions(IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator)
-    {
-        public async Task<IResult> Workflow(Guid featureId, Func<FeatureWorkflow, WorkflowResult> action)
-        {
-            await using var db = await factory.CreateDbContextAsync();
-            if (!await db.Features.AnyAsync(f => f.Id == featureId))
-            {
-                return ApiResults.NotFound("Feature");
-            }
-
-            var result = action(new FeatureWorkflow(db, SystemClock.Instance));
-            if (result.Ok)
-            {
-                events.Publish("feature", featureId);
-                coordinator.Trigger();
-            }
-
-            return ApiResults.From(result);
-        }
     }
 }

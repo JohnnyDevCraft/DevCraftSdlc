@@ -15,7 +15,7 @@ The installer creates `~/.DevCraft`, copies the DevCraft binary and profile seed
 By default, the installer chooses the highest published DevCraft SemVer release, including prereleases such as beta builds. To install a specific release, set `DEVCRAFT_VERSION`, for example:
 
 ```sh
-DEVCRAFT_VERSION="2.0.0-beta.13" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
+DEVCRAFT_VERSION="2.0.0-beta.14" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
 ```
 
 After installation, refresh your shell:
@@ -41,7 +41,7 @@ The command works in both Windows PowerShell 5.1 and PowerShell 7. Set `DEVCRAFT
 To install a specific release, set `DEVCRAFT_VERSION` before running the installer:
 
 ```powershell
-$env:DEVCRAFT_VERSION="2.0.0-beta.13"; $env:DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc"; iwr https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.ps1 -UseB | iex
+$env:DEVCRAFT_VERSION="2.0.0-beta.14"; $env:DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc"; iwr https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.ps1 -UseB | iex
 ```
 
 Open a new PowerShell window after installation, then run:
@@ -172,6 +172,11 @@ open the app the first time with right-click, Open (or `xattr -dr com.apple.quar
 Agents run unattended with full access in your own login shell (so they have your `PATH`, `gh`, and tracker tools).
 Agent systems, models and thinking levels are found by scanning for `claude` and `codex` (Agents > Agent Systems >
 Rescan, or DevCraft Settings > Rescan Agents).
+
+### DevCraft Manager
+
+The service can sync your work to DevCraft Manager and apply directives sent from it. It is off until you connect.
+See [MANAGER-SETUP.md](MANAGER-SETUP.md) for setup, what is sent, remote directives, troubleshooting and rollback.
 
 ## Release
 

@@ -246,6 +246,25 @@ public sealed class TickCoordinator(
             _gate.Release();
         }
     }
+
+    /// <summary>
+    /// The awaitable form of <see cref="WithEngineAsync{T}(Func{AutomationEngine, DevCraftDbContext, T}, CancellationToken)"/>,
+    /// for work that commits a transaction under the lock. The lock is not re-entrant: never call this from inside it (WI-128 A6).
+    /// </summary>
+    public async Task<T> WithEngineAsync<T>(Func<AutomationEngine, DevCraftDbContext, Task<T>> action, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
+            return await action(engine, db);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 }
 
 /// <summary>Writes every API change (POST, PUT, PATCH, DELETE) with its status and duration to the service log (TASK-014).</summary>

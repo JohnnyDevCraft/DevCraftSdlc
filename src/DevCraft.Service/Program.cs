@@ -5,6 +5,7 @@ using DevCraft.Core.Data;
 using DevCraft.Core.Logging;
 using DevCraft.Service;
 using DevCraft.Service.Endpoints;
+using DevCraft.Service.Operations;
 using Microsoft.Extensions.FileProviders;
 
 // `devcraft-service mcp`: the DevCraft MCP server on stdin/stdout. Nothing else may write to stdout in this mode.
@@ -35,6 +36,7 @@ builder.Services.AddSingleton<IShellRunner>(sp => sp.GetRequiredService<Operator
 builder.Services.AddSingleton(_ => new ServiceLogWriter(
     Path.Combine(environment.DataFolder, "logs"), () => environment.Config.Logging, secrets: [environment.Token]));
 builder.Services.AddSingleton<IServiceActivityLog>(sp => sp.GetRequiredService<ServiceLogWriter>());
+builder.Services.AddSingleton<ILogSecretRegistry>(sp => sp.GetRequiredService<ServiceLogWriter>());
 builder.Services.AddSingleton<ILoggerProvider>(sp => new ServiceLogLoggerProvider(sp.GetRequiredService<IServiceActivityLog>()));
 builder.Services.AddSingleton(_ => SessionPlatform.ProcessTable());
 builder.Services.AddSingleton(sp => SessionPlatform.SessionControl(
@@ -58,14 +60,27 @@ builder.Services.AddSingleton<EventHub>();
 builder.Services.AddSingleton<TickCoordinator>();
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = ServiceShutdown.HostTimeout);
 builder.Services.AddSingleton<RunEndpoints.Reporter>();
-builder.Services.AddSingleton<FeatureEndpoints.Actions>();
+builder.Services.AddSingleton<OperationRunner>();
+builder.Services.AddSingleton<FeatureOperations>();
+builder.Services.AddSingleton<WorkItemOperations>();
 builder.Services.AddHttpClient("trello", client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddManagerSyncApi();
 builder.Services.AddSingleton(_ => DevCraft.Core.Secrets.SecretStores.ForCurrentPlatform());
 builder.Services.AddSingleton<DevCraft.Core.Watchers.ITrelloApiFactory>(sp =>
     new DevCraft.Core.Watchers.TrelloHttpApiFactory(() => sp.GetRequiredService<IHttpClientFactory>().CreateClient("trello")));
 builder.Services.AddSingleton(sp => new DevCraft.Core.Watchers.TrelloConnection(
     sp.GetRequiredService<DevCraft.Core.Secrets.ISecretStore>(), sp.GetRequiredService<DevCraft.Core.Watchers.ITrelloApiFactory>(), DevCraft.Core.SystemClock.Instance));
 builder.Services.AddSingleton<TrelloWatcherMonitor>();
+builder.Services.AddSingleton<DevCraft.Core.IClock>(DevCraft.Core.SystemClock.Instance);
+builder.Services.AddSingleton(_ => new DevCraft.Core.ManagerSync.ManagerErrorRedactor(
+    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), environment.DataFolder));
+builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerOriginChange>();
+builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerSyncSettingsStore>();
+builder.Services.AddSingleton<DevCraft.Core.ManagerSync.ManagerSyncStatusReader>();
+builder.Services.AddManagerSyncConnection();
+builder.Services.AddManagerSyncEngine();
+// After the sync engine: it replaces the no-op directive processor with the executor (WI-128 Phase 10).
+builder.Services.AddManagerDirectives();
 builder.Services.AddHostedService<LoopService>();
 builder.Services.AddHostedService<TrelloWatcherService>();
 builder.Services.AddHostedService<FirstRunService>();
@@ -176,6 +191,7 @@ WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
 TrelloEndpoints.Map(app);
 AssistEndpoints.Map(app);
+ManagerEndpoints.Map(app);
 
 // The API reference agents read (R2.7): once every endpoint is mapped, and again on each settings save.
 AssistEndpoints.WriteApiReference(endpointSources, environment, app.Services.GetRequiredService<IServiceActivityLog>());

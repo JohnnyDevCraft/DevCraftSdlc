@@ -10,9 +10,13 @@ namespace DevCraft.Core.Data;
 /// </summary>
 public static class DatabaseInitializer
 {
-    public const int CurrentSchemaVersion = 10;
+    public const int CurrentSchemaVersion = 11;
 
-    public static void Initialize(DevCraftDbContext context)
+    /// <summary>
+    /// Creates a new database at the current version, or upgrades an older one. <paramref name="beforeUpgrade"/> runs
+    /// with the stored version only when an upgrade is about to start; if it throws, nothing is upgraded.
+    /// </summary>
+    public static void Initialize(DevCraftDbContext context, Action<int>? beforeUpgrade = null)
     {
         context.Database.EnsureCreated();
 
@@ -33,6 +37,7 @@ public static class DatabaseInitializer
 
         if (version < CurrentSchemaVersion)
         {
+            beforeUpgrade?.Invoke(version.Value);
             SchemaUpgrader.Upgrade(context, version.Value);
         }
     }

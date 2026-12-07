@@ -5,6 +5,8 @@ namespace DevCraft.Cli.Tests.Beta12;
 /// <summary>Answers every headless command with a scripted reply and keeps what it was asked to run.</summary>
 public sealed class FakeShellRunner(Func<string, string, ShellResult> respond) : IShellRunner
 {
+    private const string WindowsPromptPrefix = "Get-Content -Raw -LiteralPath '";
+
     public List<(string CommandLine, string WorkingDirectory, string? Prompt)> Commands { get; } = [];
 
     public Task<ShellResult> RunAsync(string commandLine, string workingDirectory, CancellationToken cancellationToken = default)
@@ -14,23 +16,21 @@ public sealed class FakeShellRunner(Func<string, string, ShellResult> respond) :
         return Task.FromResult(respond(commandLine, workingDirectory));
     }
 
+    public string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
+
     /// <summary>
-    /// The prompt file the command feeds on stdin: <c>cmd &lt; 'file'</c> on Linux and macOS, and
-    /// <c>Get-Content -Raw -LiteralPath 'file' | cmd</c> on Windows (see <c>AgentCommandBuilder.Build</c>).
+    /// The prompt file a command line feeds to the agent, in either form <see cref="AgentCommandBuilder"/> builds: piped
+    /// by <c>Get-Content</c> in PowerShell on Windows, or redirected with <c>&lt;</c> elsewhere.
     /// </summary>
-    private static string? PromptFile(string commandLine)
+    public static string? PromptFile(string commandLine)
     {
-        const string windowsMarker = "Get-Content -Raw -LiteralPath ";
-        if (commandLine.StartsWith(windowsMarker, StringComparison.Ordinal))
+        if (commandLine.StartsWith(WindowsPromptPrefix, StringComparison.Ordinal))
         {
-            var rest = commandLine[windowsMarker.Length..];
-            var pipe = rest.IndexOf(" | ", StringComparison.Ordinal);
-            return (pipe < 0 ? rest : rest[..pipe]).Trim().Trim('\'', '"');
+            var end = commandLine.IndexOf('\'', WindowsPromptPrefix.Length);
+            return end < 0 ? null : commandLine[WindowsPromptPrefix.Length..end];
         }
 
         var start = commandLine.LastIndexOf('<');
         return start < 0 ? null : commandLine[(start + 1)..].Trim().Trim('\'', '"');
     }
-
-    public string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
 }

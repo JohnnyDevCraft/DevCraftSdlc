@@ -84,7 +84,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
     }
 
     /// <summary>Returns a blocked Feature to the status recorded on its latest Block entry (CL-028).</summary>
-    public WorkflowResult Unblock(Guid featureId, string? comment)
+    public WorkflowResult Unblock(Guid featureId, string? comment, LogAuthor? author = null)
     {
         var feature = Load(featureId);
         if (feature is null || feature.Status != FeatureStatus.Blocked)
@@ -100,7 +100,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
         if (!string.IsNullOrWhiteSpace(comment))
         {
-            AddLog(feature, LogType.Comment, FeatureStatus.Blocked, comment, LogAuthor.Operator);
+            AddLog(feature, LogType.Comment, FeatureStatus.Blocked, comment, author ?? LogAuthor.Operator);
         }
 
         SetStatus(feature, block.Status);
@@ -108,12 +108,29 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         return WorkflowResult.Success;
     }
 
+    /// <summary>
+    /// The Run rule (UI-9, UI-16): only an idle, open Feature outside Approval waits for the operator's Run. Changes
+    /// nothing; the caller sets the run request.
+    /// </summary>
+    public WorkflowResult CanRun(Guid featureId)
+    {
+        var feature = Load(featureId);
+        if (feature is null)
+        {
+            return WorkflowResult.Fail("Feature not found.");
+        }
+
+        return feature.IsActive || !FeatureLifecycle.IsOpen(feature.Status) || feature.Status == FeatureStatus.Approval
+            ? WorkflowResult.Fail("This Feature is not waiting for the operator.")
+            : WorkflowResult.Success;
+    }
+
     public FeatureLog? LatestBlock(Guid featureId) =>
         db.FeatureLogs.Where(l => l.FeatureId == featureId && l.Type == LogType.Block)
             .OrderByDescending(l => l.LogDate)
             .FirstOrDefault();
 
-    public WorkflowResult CompleteFromApproval(Guid featureId, bool pullRequestMerged, bool confirmed)
+    public WorkflowResult CompleteFromApproval(Guid featureId, bool pullRequestMerged, bool confirmed, LogAuthor? author = null)
     {
         var feature = Load(featureId);
         if (feature is null || feature.Status != FeatureStatus.Approval)
@@ -123,10 +140,10 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
         if (!pullRequestMerged && !confirmed)
         {
-            return WorkflowResult.NeedsConfirmation($"{PullRequestNotMerged} Complete anyway?");
+            return WorkflowResult.NeedsConfirmation($"{PullRequestNotMerged} Complete anyway?", ConfirmationReasons.PullRequestNotMerged);
         }
 
-        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : "Completed with an unmerged pull request.", LogAuthor.Operator);
+        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : "Completed with an unmerged pull request.", author ?? LogAuthor.Operator);
         SetStatus(feature, FeatureStatus.Complete);
         feature.CompleteDate = clock.UtcNow;
         MarkCopyForCleanup(feature);
@@ -140,7 +157,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
     /// Complete the complete date and copy cleanup) and rolls the Work Item up. It never creates or merges a pull request.
     /// The caller stops runs and clears the run request first.
     /// </summary>
-    public WorkflowResult ManualMove(Guid featureId, FeatureStatus target, bool pullRequestMerged, bool hasActiveRunOrRequest, bool confirmed)
+    public WorkflowResult ManualMove(Guid featureId, FeatureStatus target, bool pullRequestMerged, bool hasActiveRunOrRequest, bool confirmed, LogAuthor? author = null)
     {
         var feature = Load(featureId);
         if (feature is null)
@@ -161,28 +178,40 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         if (!confirmed)
         {
             var reasons = new List<string> { $"Move {feature.Name} from Implementation to {target}?" };
+            var flags = ConfirmationReasons.MoveItself;
             if (hasActiveRunOrRequest)
             {
                 reasons.Add("An agent is running or a run is requested; it will be stopped.");
+                flags |= ConfirmationReasons.StopsRun;
             }
 
             var hasPullRequest = !string.IsNullOrWhiteSpace(feature.PullRequestUrl);
             if (target == FeatureStatus.Complete)
             {
                 reasons.Add("This skips Approval.");
-                reasons.Add(!hasPullRequest
-                    ? "No pull request exists; unpushed commits will keep the copy from being recycled."
-                    : pullRequestMerged ? "" : PullRequestNotMerged);
+                flags |= ConfirmationReasons.SkipsApproval;
+                if (!hasPullRequest)
+                {
+                    reasons.Add("No pull request exists; unpushed commits will keep the copy from being recycled.");
+                    flags |= ConfirmationReasons.PullRequestMissing;
+                }
+                else if (!pullRequestMerged)
+                {
+                    reasons.Add(PullRequestNotMerged);
+                    flags |= ConfirmationReasons.PullRequestNotMerged;
+                }
             }
             else if (!hasPullRequest)
             {
                 reasons.Add("No pull request will be created; if the Feature is later returned to Implementation, DevCraft will create the pending pull request.");
+                flags |= ConfirmationReasons.PullRequestMissing;
             }
 
-            return WorkflowResult.NeedsConfirmation(string.Join(" ", reasons.Where(r => r.Length > 0)));
+            return WorkflowResult.NeedsConfirmation(string.Join(" ", reasons), flags);
         }
 
-        AddLog(feature, LogType.Complete, FeatureStatus.Implementation, $"Moved from Implementation to {target} by the operator.", LogAuthor.Operator);
+        var by = author ?? LogAuthor.Operator;
+        AddLog(feature, LogType.Complete, FeatureStatus.Implementation, $"Moved from Implementation to {target} by {by.DisplayName}.", by);
         SetStatus(feature, target);
         if (target == FeatureStatus.Complete)
         {
@@ -194,7 +223,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         return WorkflowResult.Success;
     }
 
-    public WorkflowResult ReturnToImplementation(Guid featureId, string comment)
+    public WorkflowResult ReturnToImplementation(Guid featureId, string comment, LogAuthor? author = null)
     {
         var feature = Load(featureId);
         if (feature is null || feature.Status != FeatureStatus.Approval)
@@ -207,7 +236,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail("A comment is required.");
         }
 
-        AddLog(feature, LogType.Comment, FeatureStatus.Approval, comment, LogAuthor.Operator);
+        AddLog(feature, LogType.Comment, FeatureStatus.Approval, comment, author ?? LogAuthor.Operator);
         SetStatus(feature, FeatureStatus.Implementation);
         Save(feature);
         return WorkflowResult.Success;
@@ -256,6 +285,8 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             AgentId = author.AgentId,
             ReviewAgentId = author.ReviewAgentId,
             AgentProcessId = author.ProcessId,
+            // WI-128 R33: the one place a log entry is built, so remote input is always marked.
+            Origin = author.Origin,
         };
         db.FeatureLogs.Add(log);
         return log;

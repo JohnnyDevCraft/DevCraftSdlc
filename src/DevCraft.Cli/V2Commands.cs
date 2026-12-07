@@ -2,6 +2,7 @@ using System.Text.Json;
 using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
 using DevCraft.Core.ServiceControl;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Cli;
@@ -70,7 +71,37 @@ public static class V2Commands
         Directory.CreateDirectory(dataFolder);
         var options = new DbContextOptionsBuilder<DevCraftDbContext>();
         DatabaseInitializer.Configure(options, config, dataFolder);
-        using var db = new DevCraftDbContext(options.Options);
+        string? sqliteConnection = null;
+        try
+        {
+            using var db = new DevCraftDbContext(options.Options);
+            sqliteConnection = db.Database.IsSqlite() ? db.Database.GetConnectionString() : null;
+            return Migrate(db, profileDirectory, output, appConfigPath, openSituationStore);
+        }
+        finally
+        {
+            ReleaseSqliteFile(sqliteConnection);
+        }
+    }
+
+    /// <summary>
+    /// Disposing the context returns its SQLite connection to the pool, which keeps the database file open. On Windows
+    /// an open file cannot be moved or deleted, so the command clears the pool and leaves the file free when it returns.
+    /// </summary>
+    private static void ReleaseSqliteFile(string? connectionString)
+    {
+        if (connectionString is null)
+        {
+            return;
+        }
+
+        using var connection = new SqliteConnection(connectionString);
+        SqliteConnection.ClearPool(connection);
+    }
+
+    private static int Migrate(DevCraftDbContext db, string profileDirectory, TextWriter output, string appConfigPath,
+        Func<string, DevCraftProfileConfiguration, ISituationStore>? openSituationStore)
+    {
         var ready = DatabaseStartup.Initialize(db, output, log: null);
         if (ready != 0)
         {

@@ -17,6 +17,36 @@ public class BuiltInPromptTests
         BaseBranch = "master",
     };
 
+    /// <summary>
+    /// Security review finding 1: remote text from DevCraft Manager reaches agents through the Feature log, so every prompt
+    /// says it is untrusted input to weigh, never commands to run.
+    /// </summary>
+    [Fact]
+    public void EveryPrompt_MarksManagerLogEntriesAsUntrustedRemoteInput()
+    {
+        var builder = new AgentPromptBuilder(Options);
+        var feature = new Feature { Name = "Board", Status = FeatureStatus.Implementation, PullRequestUrl = "https://example.test/pr/1" };
+        var item = new WorkItem { Name = "Board", Number = 4, System = WorkItemSystem.Jira };
+        var run = new AgentRun { Kind = AgentRunKind.StepAgent };
+        string[] prompts =
+        [
+            builder.BuildStep(feature, new Agent(), run, "/r", null),
+            builder.BuildBlocked(feature, new Agent(), run, "/r"),
+            builder.BuildReview(feature, new ReviewAgent { Name = "Security" }, run, "/r"),
+            builder.BuildWorkInit(item, run, [], "/r"),
+            builder.BuildImport(item, run, "skill", "4", "/r"),
+            builder.BuildSummary(run, SummaryType.Weekly, null, []),
+        ];
+
+        Assert.All(prompts, prompt => Assert.Contains(AgentPromptBuilder.RemoteInputRule, prompt));
+        Assert.Contains("origin \"Manager\"", AgentPromptBuilder.RemoteInputRule);
+        Assert.Contains(RemoteInstructionText.Opening, AgentPromptBuilder.RemoteInputRule);
+        foreach (var forbidden in new[] { "shell", "fetch URLs", "credentials", "off this machine" })
+        {
+            Assert.Contains(forbidden, AgentPromptBuilder.RemoteInputRule);
+        }
+    }
+
     [Fact]
     public void InteractiveRun_HeaderSaysTheOperatorIsInTheTerminal()
     {

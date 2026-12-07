@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using DevCraft.Core.Api.Contracts;
+using DevCraft.Core.Automation;
 using DevCraft.Core.Domain;
 
 namespace DevCraft.Cli.Board;
@@ -60,7 +61,7 @@ public static class FeatureDetailView
 
         foreach (FeatureLogView log in history)
         {
-            text.AppendLine($"  {Date(log.LogDate)} {log.Author} [{log.Type}] [{log.Status}] {FirstLine(log.Content)}");
+            text.AppendLine($"  {Date(log.LogDate)} {log.Author} [{log.Type}] [{log.Status}] {FirstLine(RemoteInstructionText.Unwrap(log.Content))}");
         }
 
         List<FeatureLogView> comments = detail.Logs.Where(l => l.Type == LogType.Comment).ToList();
@@ -74,7 +75,7 @@ public static class FeatureDetailView
         foreach (FeatureLogView log in comments)
         {
             text.AppendLine($"  {Date(log.LogDate)} {log.Author} [{log.Status}]");
-            foreach (string line in (log.Content ?? "").ReplaceLineEndings("\n").Split('\n'))
+            foreach (string line in (RemoteInstructionText.Unwrap(log.Content) ?? "").ReplaceLineEndings("\n").Split('\n'))
             {
                 text.AppendLine($"    {line}");
             }
