@@ -62,6 +62,17 @@ public static class FeatureReadEndpoints
 
             return ReadResults.From(await reads.ReadResourceAsync(id, kind, resourceId, runId, offset, length, cancellationToken));
         });
+
+        features.MapGet(FeatureReadRoutes.HandoffTemplate, async (Guid id, HttpRequest request, FeatureReadService reads, CancellationToken cancellationToken) =>
+        {
+            if (!TryRunId(request, out var runId, out var error))
+            {
+                return ReadResults.Bad(error);
+            }
+
+            var cursor = request.Query["cursor"].ToString();
+            return ReadResults.From(await reads.HandoffAsync(id, runId, string.IsNullOrEmpty(cursor) ? null : cursor, cancellationToken));
+        });
     }
 
     /// <summary>The optional <c>runId</c> query value.</summary>

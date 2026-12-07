@@ -51,7 +51,7 @@ public sealed partial class FeatureReadService
         var summary = await Summary(db, featureId, cancellationToken);
         var rows = await LogIndexQuery.Page(db.FeatureLogs.AsNoTracking(), featureId, LogIndexRequest.Default, null, LogIndexRequest.DefaultLimit + 1)
             .Select(LogIndexQuery.Row).ToListAsync(cancellationToken);
-        var handoff = await HandoffLinkFor(db, feature, agent, runId, cancellationToken);
+        var handoff = await HandoffLinkFor(db, feature, run, runId, cancellationToken);
 
         var shell = new FeatureBootstrap(
             new FeatureEssentials(feature.Id, feature.Name, feature.Status, feature.Branch, feature.PullRequestUrl, feature.Repo is null ? null : WorkingCopyAllocator.PathOf(feature.Repo)),
@@ -287,7 +287,10 @@ public sealed partial class FeatureReadService
         return resources;
     }
 
-    /// <summary>The handoff's path; Phase 5 adds its summary.</summary>
-    private static Task<HandoffLink> HandoffLinkFor(DevCraftDbContext db, Feature feature, ResolvedAgent agent, Guid? runId, CancellationToken cancellationToken) =>
-        Task.FromResult(new HandoffLink(FeatureReadRoutes.Handoff(feature.Id, runId)));
+    /// <summary>The handoff's path and summary (WI-8 TASK-507), for the run the bootstrap is for or the active run.</summary>
+    private static async Task<HandoffLink> HandoffLinkFor(DevCraftDbContext db, Feature feature, AgentRun? run, Guid? runId, CancellationToken cancellationToken)
+    {
+        var plan = await new HandoffResolver(db).ResolveAsync(feature, run, cancellationToken);
+        return new HandoffLink(FeatureReadRoutes.Handoff(feature.Id, runId), plan.Entries.Count, plan.BoundaryCertain, plan.ReturnInstructionId, plan.NewestLogId);
+    }
 }
