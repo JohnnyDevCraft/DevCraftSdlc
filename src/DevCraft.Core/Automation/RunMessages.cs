@@ -14,6 +14,14 @@ public static class RunMessages
     /// <summary>What the operator does after a resolver failed, timed out or could not start (WI-133 R4.3).</summary>
     public const string ResolverAction = "Press Run to retry, or answer in the Feature log and Unblock.";
 
+    /// <summary>
+    /// A confirmed input wait (WI-133 R6.3, R6.4, Analysis A10). Labelled as the agent's last message, never as a question
+    /// the agent asked, and sanitized before it is saved.
+    /// </summary>
+    public static string InputWait(string? sanitizedLastMessage) => sanitizedLastMessage is null
+        ? "The agent stopped at its prompt without reporting. DevCraft has no record of its last message."
+        : $"The agent stopped at its prompt without reporting. Its last message, sanitized: {sanitizedLastMessage}";
+
     public static string TimedOut(TimeSpan timeout) => $"The agent was stopped after the {timeout.TotalMinutes:0}-minute timeout.";
 
     public static string TerminalFellBack(string preferred, string? used) =>

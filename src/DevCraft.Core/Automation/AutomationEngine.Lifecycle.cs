@@ -15,6 +15,12 @@ public sealed partial class AutomationEngine
 {
     private static readonly TimeSpan InlinePoll = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>
+    /// How long a wait marker must stand, with no operator input, before it is a confirmed wait (WI-133 PD8, Analysis A1).
+    /// A constant, not a setting: it gives an operator who reads or replies time before the session is ended (R1.6).
+    /// </summary>
+    public static readonly TimeSpan InputWaitGrace = TimeSpan.FromMinutes(5);
+
     /// <summary>Stops every open run of a Feature or Work Item (CL-032, Spec R6.2) and closes them Canceled.</summary>
     public void StopRuns(Guid? featureId, Guid? workItemId)
     {
@@ -92,6 +98,11 @@ public sealed partial class AutomationEngine
             DateTime? due = run.StopRequestedAt is { } requested
                 ? run.StopForcedAt is null ? requested + options.StopGrace : null
                 : run.Reported ? (run.ReportedAt ?? now) + options.ReportSettle : null;
+            if (due is null && options.InputWaitsSeen.TryGetValue(run.Id, out var seen))
+            {
+                due = seen + InputWaitGrace;
+            }
+
             if (due is { } at)
             {
                 var wait = (at > now ? at - now : TimeSpan.Zero) + TimeSpan.FromSeconds(1);
@@ -165,10 +176,40 @@ public sealed partial class AutomationEngine
             return;
         }
 
+        if (InputWaitConfirmed(run, identity, now))
+        {
+            RequestStop(run, identity, AgentRunEndReason.InputWait);
+            return;
+        }
+
         if (IsTimeBound(run) && now - run.StartedAt > options.AgentTimeout)
         {
             RequestStop(run, identity, AgentRunEndReason.Timeout);
         }
+    }
+
+    /// <summary>
+    /// A confirmed wait (WI-133 PD8, R6.3): a Feature run's wait marker has stood <see cref="InputWaitGrace"/>, on the
+    /// engine clock from when the loop first saw it, and the run still has not reported. Operator input clears the
+    /// marker and so the grace (R1.6). Without a marker nothing happens: silence is never a wait (R6.5).
+    /// </summary>
+    private bool InputWaitConfirmed(AgentRun run, SessionIdentity identity, DateTime now)
+    {
+        if (run.FeatureId is null || !sessions.WaitRecorded(identity))
+        {
+            options.InputWaitsSeen.TryRemove(run.Id, out _);
+            return false;
+        }
+
+        var seen = options.InputWaitsSeen.GetOrAdd(run.Id, now);
+        if (now - seen < InputWaitGrace)
+        {
+            return false;
+        }
+
+        // A report that landed through the API since this tick loaded the run wins; the marker is ignored.
+        db.Entry(run).Reload();
+        return !run.Reported && run.EndedAt is null && run.StopRequestedAt is null;
     }
 
     /// <summary>
@@ -376,6 +417,18 @@ public sealed partial class AutomationEngine
         }
     }
 
+    private static T? Try<T>(Func<T> read) where T : class
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private static Exception? Try(Action action)
     {
         try
@@ -438,6 +491,9 @@ public sealed partial class AutomationEngine
     /// <summary>The session is over: close its window, then the run, with the outcome its stop reason maps to.</summary>
     private void Finish(AgentRun run, SessionIdentity identity, bool windowClosed = false, Exception? windowError = null)
     {
+        // Read before the run closes, which removes the markers (TASK-040).
+        var lastMessage = run.EndReason == AgentRunEndReason.InputWait ? Try(() => sessions.LastMessage(identity)) : null;
+
         if (!windowClosed)
         {
             windowError = Try(() => sessions.CloseWindow(identity));
@@ -455,6 +511,10 @@ public sealed partial class AutomationEngine
         {
             case AgentRunEndReason.Timeout when outcome == AgentRunOutcome.TimedOut:
                 NoteFailure(run, RunMessages.TimedOut(options.AgentTimeout));
+                break;
+            case AgentRunEndReason.InputWait when outcome == AgentRunOutcome.Failed:
+                // A StepAgent blocks, a resolver escalates, a review comments (R6.3, R1.7): NoteFailure's rules.
+                NoteFailure(run, RunMessages.InputWait(LastMessageSanitizer.Sanitize(lastMessage, [options.ApiToken])));
                 break;
             case AgentRunEndReason.Cancel:
                 NoteOnFeature(run, RunMessages.Canceled, block: false);
@@ -478,6 +538,7 @@ public sealed partial class AutomationEngine
         _ when run.Reported => run.Outcome ?? AgentRunOutcome.Completed,
         AgentRunEndReason.Timeout => AgentRunOutcome.TimedOut,
         AgentRunEndReason.ServiceStop or AgentRunEndReason.Restart => AgentRunOutcome.Released,
+        AgentRunEndReason.InputWait => AgentRunOutcome.Failed,
         AgentRunEndReason.Report => run.Outcome ?? AgentRunOutcome.Completed,
         _ => AgentRunOutcome.Failed,
     };

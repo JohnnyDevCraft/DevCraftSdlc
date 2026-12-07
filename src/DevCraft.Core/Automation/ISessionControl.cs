@@ -47,6 +47,21 @@ public interface ISessionControl
     void CloseWindow(SessionIdentity identity);
 
     /// <summary>
+    /// The run's Claude Code hooks wrote a wait marker (<c>.wait</c>): the agent sits at its prompt. Cleared by operator
+    /// input. A signal only; the engine acts on it after the input-wait grace (WI-133 R6.3, PD8). False by default for
+    /// sessions with no verified signal.
+    /// </summary>
+    bool WaitRecorded(SessionIdentity identity) => false;
+
+    /// <summary>The agent's last message as its Stop hook recorded it (<c>.last</c>), unsanitized; null when none.</summary>
+    string? LastMessage(SessionIdentity identity) => null;
+
+    /// <summary>Removes the run's wait and last-message markers when the run closes (WI-133 TASK-040).</summary>
+    void ClearWaitMarkers(SessionIdentity identity)
+    {
+    }
+
+    /// <summary>
     /// A run recorded before 2.0.0-beta.13 (no identity) whose PID is alive and still runs that run's own script
     /// (<c>&lt;runId&gt;.sh</c>, <c>.command</c> or <c>.ps1</c>). Such a window is kept and never signalled (TASK-068).
     /// </summary>

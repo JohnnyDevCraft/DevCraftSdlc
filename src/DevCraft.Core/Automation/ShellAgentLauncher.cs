@@ -31,6 +31,9 @@ public sealed class ShellAgentLauncher(
     /// <summary>Raised once per run when its supervisor script writes the exit marker, so the service can tick at once (R6.3).</summary>
     public event Action<Guid>? Exited;
 
+    /// <summary>Raised when a run's hooks write a wait marker, so the loop starts the input-wait grace at once (WI-133 TASK-038).</summary>
+    public event Action<Guid>? WaitMarked;
+
     private IProcessTable Processes => _processes ??= SessionPlatform.ProcessTable();
 
     public SessionIdentity Start(AgentLaunch launch)
@@ -41,7 +44,8 @@ public sealed class ShellAgentLauncher(
         var markers = SessionMarkers.For(folder, launch.RunId);
         markers.Clear();
         var script = markers.Base + TerminalCommand.ScriptExtension(_platform);
-        var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, mcp, launch.OperatorPresent);
+        var command = AgentCommandBuilder.BuildInteractive(launch.System, launch.Model, launch.ThinkingLevel, launch.PromptFile, shell, mcp, launch.OperatorPresent,
+            WaitHooks(launch, markers));
         var title = launch.Title ?? "DevCraft agent";
         if (_platform == TerminalPlatform.Windows)
         {
@@ -81,6 +85,29 @@ public sealed class ShellAgentLauncher(
             $"{launch.System.Name} opened in a console window. Terminal: {ProcessTerminalOpener.Describe(opened)} (terminal id {opened.Id ?? "unknown"}, script PID {pid}, session {entry.SessionId?.ToString() ?? "n/a"}).",
             null, Related(launch), Details(launch, command, null, "")));
         return identity;
+    }
+
+    /// <summary>
+    /// Writes the run's hook script and settings when the input-wait signal applies, and returns the settings file
+    /// (WI-133 TASK-036, TASK-037). A claude Feature run whose arguments turn hooks off is timeout-only, logged once.
+    /// </summary>
+    private string? WaitHooks(AgentLaunch launch, SessionMarkers markers)
+    {
+        if (InputWaitSignal.Applies(launch.System, launch.FeatureRun, _platform))
+        {
+            WritePrivate(markers.Hook, InputWaitSignal.HookScript(markers, shell), OwnerOnly);
+            WritePrivate(markers.Settings, InputWaitSignal.Settings(markers.Hook, shell), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            return markers.Settings;
+        }
+
+        if (launch.FeatureRun && _platform != TerminalPlatform.Windows && InputWaitSignal.IsClaude(launch.System))
+        {
+            _log.Write(new ServiceLogEntry(Guid.NewGuid(), _log.Now, _log.Now, LogLevel.Information, "Agent", "interactive",
+                $"{launch.System.Name}'s interactive arguments pass --settings or --bare, so run {launch.RunId} gets no input-wait hooks: it is timeout-only.",
+                null, Related(launch), null));
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -152,20 +179,22 @@ public sealed class ShellAgentLauncher(
     }
 
     /// <summary>Creates the script with mode 0700 from its first byte, so it is never writable by others.</summary>
-    private static void WriteExecutable(string script, string contents)
+    private static void WriteExecutable(string script, string contents) => WritePrivate(script, contents, OwnerOnly);
+
+    private static void WritePrivate(string file, string contents, UnixFileMode mode)
     {
         if (OperatingSystem.IsWindows())
         {
-            File.WriteAllText(script, contents);
+            File.WriteAllText(file, contents);
             return;
         }
 
-        File.Delete(script);
-        using var stream = new FileStream(script, new FileStreamOptions
+        File.Delete(file);
+        using var stream = new FileStream(file, new FileStreamOptions
         {
             Mode = FileMode.CreateNew,
             Access = FileAccess.Write,
-            UnixCreateMode = OwnerOnly,
+            UnixCreateMode = mode,
         });
         using var writer = new StreamWriter(stream);
         writer.Write(contents);
@@ -224,14 +253,16 @@ public sealed class ShellAgentLauncher(
         return new InvalidOperationException(message);
     }
 
-    /// <summary>Watches a run-log folder for exit markers, so an agent exit or a closed window is handled in about a second.</summary>
+    /// <summary>Watches a run-log folder for exit and wait markers, so an agent exit, a closed window or a wait is handled in about a second.</summary>
     private void Watch(string folder)
     {
         _watchers.GetOrAdd(folder, path =>
         {
-            var watcher = new FileSystemWatcher(path, "*" + SessionMarkers.ExitExtension) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
-            watcher.Created += (_, e) => OnExitMarker(e.FullPath);
-            watcher.Changed += (_, e) => OnExitMarker(e.FullPath);
+            var watcher = new FileSystemWatcher(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
+            watcher.Filters.Add("*" + SessionMarkers.ExitExtension);
+            watcher.Filters.Add("*" + SessionMarkers.WaitExtension);
+            watcher.Created += (_, e) => OnMarker(e.FullPath);
+            watcher.Changed += (_, e) => OnMarker(e.FullPath);
             watcher.EnableRaisingEvents = true;
             return watcher;
         });
@@ -239,6 +270,21 @@ public sealed class ShellAgentLauncher(
 
     /// <summary>How many exited runs are remembered to raise <see cref="Exited"/> once each.</summary>
     internal const int MaxRemembered = 256;
+
+    private void OnMarker(string path)
+    {
+        if (path.EndsWith(SessionMarkers.WaitExtension, StringComparison.Ordinal))
+        {
+            if (SessionMarkers.RunIdOf(path) is Guid waiting)
+            {
+                WaitMarked?.Invoke(waiting);
+            }
+
+            return;
+        }
+
+        OnExitMarker(path);
+    }
 
     private void OnExitMarker(string path)
     {

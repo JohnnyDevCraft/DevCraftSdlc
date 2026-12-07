@@ -42,6 +42,12 @@ public sealed class UnixSessionControl(
 
     public bool ExitRecorded(SessionIdentity identity) => File.Exists(Markers(identity).Exit);
 
+    public bool WaitRecorded(SessionIdentity identity) => File.Exists(Markers(identity).Wait);
+
+    public string? LastMessage(SessionIdentity identity) => Markers(identity).ReadLastMessage();
+
+    public void ClearWaitMarkers(SessionIdentity identity) => Markers(identity).ClearWait();
+
     public IReadOnlyList<int> Members(SessionIdentity identity) =>
         SessionOwnership.Owned(identity, table).Where(p => p.Pid != identity.LeaderPid).Select(p => p.Pid).ToList();
 

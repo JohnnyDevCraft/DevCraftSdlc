@@ -8,6 +8,7 @@ namespace DevCraft.Core.Automation;
 /// The operator drives this session (AI Assistance, a CLI conversation, attended WorkItem Init), so the opening message may
 /// say they are watching. False for every managed Feature run and every unattended run (WI-133 R1.4, R1.5).
 /// </param>
+/// <param name="FeatureRun">A managed Feature run (step, resolver or review): only these may get the input-wait hooks (WI-133 TASK-037).</param>
 public sealed record AgentLaunch(
     Guid RunId,
     AgentSystem System,
@@ -17,7 +18,8 @@ public sealed record AgentLaunch(
     string PromptFile,
     string LogFile,
     string? Title = null,
-    bool OperatorPresent = false);
+    bool OperatorPresent = false,
+    bool FeatureRun = false);
 
 /// <summary>
 /// Starts tracked agent runs, each in its own interactive terminal window (Spec R1). There is no headless launch: a

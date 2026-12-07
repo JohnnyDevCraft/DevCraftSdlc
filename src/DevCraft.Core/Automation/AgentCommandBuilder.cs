@@ -26,21 +26,33 @@ public static class AgentCommandBuilder
     /// The command for an interactive session (RT-13): the system's interactive arguments, the model and thinking
     /// level, and a short opening message that points the agent at the prompt file.
     /// </summary>
-    public static string BuildInteractive(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell, Mcp.McpLaunch? mcp = null, bool operatorPresent = false)
+    /// <param name="waitSettingsFile">
+    /// The run's Claude Code hook settings, when <see cref="InputWaitSignal.Applies"/> (WI-133 TASK-037); the settings
+    /// and the question-tool ban go right after the interactive arguments.
+    /// </param>
+    public static string BuildInteractive(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell, Mcp.McpLaunch? mcp = null, bool operatorPresent = false, string? waitSettingsFile = null)
     {
-        var arguments = !string.IsNullOrWhiteSpace(system.InteractiveArguments)
-            ? system.InteractiveArguments.Trim()
-            : AgentSystemScanner.KnownSystems.FirstOrDefault(k => string.Equals(k.Executable, Path.GetFileNameWithoutExtension(system.Executable), StringComparison.OrdinalIgnoreCase))?.InteractiveArguments
-              ?? throw new InvalidOperationException($"{system.Name} has no interactive arguments. Set them on the agent system to run it in a console window.");
-
+        var arguments = InteractiveArgumentsOf(system);
         var parts = new List<string> { ExecutableToken(system, shell, OperatingSystem.IsWindows()) };
         AddMcp(parts, system, mcp, shell);
         parts.Add(arguments);
+        if (waitSettingsFile is not null)
+        {
+            parts.Add(InputWaitSignal.Arguments(waitSettingsFile, shell));
+        }
+
         AddValue(parts, system.ModelArg, model, shell);
         AddValue(parts, system.ThinkingLevelArg, thinkingLevel, shell);
         parts.Add(shell.Quote(OpeningMessage(promptFile, operatorPresent)));
         return string.Join(' ', parts);
     }
+
+    /// <summary>The system's interactive arguments, else the known system's; throws when there are none.</summary>
+    public static string InteractiveArgumentsOf(AgentSystem system) =>
+        !string.IsNullOrWhiteSpace(system.InteractiveArguments)
+            ? system.InteractiveArguments.Trim()
+            : AgentSystemScanner.KnownSystems.FirstOrDefault(k => string.Equals(k.Executable, Path.GetFileNameWithoutExtension(system.Executable), StringComparison.OrdinalIgnoreCase))?.InteractiveArguments
+              ?? throw new InvalidOperationException($"{system.Name} has no interactive arguments. Set them on the agent system to run it in a console window.");
 
     /// <summary>
     /// The first message of an interactive session (WI-133 R1.4, R1.5). Only a session the operator drives says they are

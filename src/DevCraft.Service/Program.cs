@@ -101,6 +101,7 @@ using (var scope = app.Services.CreateScope())
 var launcher = app.Services.GetRequiredService<ShellAgentLauncher>();
 var coordinator = app.Services.GetRequiredService<TickCoordinator>();
 launcher.Exited += _ => coordinator.Trigger();
+launcher.WaitMarked += _ => coordinator.Trigger();
 // Every stop (systemd, launchd, the Windows service manager, Ctrl+C, POST /api/service/stop) stops the agent sessions
 // DevCraft owns before the process exits (Spec R6.1). The callback blocks the shutdown until it returns.
 app.Lifetime.ApplicationStopping.Register(() => coordinator.StopForShutdownAsync(ServiceShutdown.Budget).GetAwaiter().GetResult());

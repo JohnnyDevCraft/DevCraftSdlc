@@ -292,6 +292,19 @@ public sealed partial class AutomationEngine(
     {
         run.EndedAt = clock.UtcNow;
         run.Outcome = outcome;
+        options.InputWaitsSeen.TryRemove(run.Id, out _);
+        if (RunSessions.IdentityOf(run) is { } identity)
+        {
+            try
+            {
+                sessions.ClearWaitMarkers(identity);
+            }
+            catch (Exception exception)
+            {
+                _log.Log(LogLevel.Warning, "Automation", "session", $"The wait markers of run {run.Id} could not be removed: {exception.Message}", relatedIds: RunIds(run));
+            }
+        }
+
         if (run.FeatureId is Guid featureId && run.Kind is AgentRunKind.StepAgent or AgentRunKind.Blocked)
         {
             var feature = db.Features.Single(f => f.Id == featureId);
@@ -799,7 +812,8 @@ public sealed partial class AutomationEngine(
                 promptFile,
                 Path.Combine(options.RunLogFolder, $"{run.Id:N}.log"),
                 WindowTitle(run, feature),
-                OperatorPresent: run.Attended && !AgentPromptBuilder.IsFeatureRun(run.Kind)));
+                OperatorPresent: run.Attended && !AgentPromptBuilder.IsFeatureRun(run.Kind),
+                FeatureRun: AgentPromptBuilder.IsFeatureRun(run.Kind)));
         }
         catch (Exception exception)
         {

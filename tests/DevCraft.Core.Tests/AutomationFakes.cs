@@ -96,6 +96,26 @@ internal sealed class FakeAgentLauncher : IAgentLauncher, ISessionControl
 
     public IReadOnlyList<int> Members(SessionIdentity identity) => Stragglers.GetValueOrDefault(identity.LeaderPid) ?? [];
 
+    /// <summary>Runs whose Claude Code hooks wrote a wait marker (WI-133 TASK-036).</summary>
+    public HashSet<Guid> Waiting { get; } = [];
+
+    /// <summary>The last message the Stop hook recorded, per run.</summary>
+    public Dictionary<Guid, string> LastMessages { get; } = [];
+
+    public bool WaitRecorded(SessionIdentity identity) => Waiting.Contains(identity.RunId);
+
+    public string? LastMessage(SessionIdentity identity) => LastMessages.GetValueOrDefault(identity.RunId);
+
+    /// <summary>Runs whose wait markers were removed; kept out of <see cref="Calls"/>, which tests compare in order.</summary>
+    public List<Guid> WaitCleared { get; } = [];
+
+    public void ClearWaitMarkers(SessionIdentity identity)
+    {
+        WaitCleared.Add(identity.RunId);
+        Waiting.Remove(identity.RunId);
+        LastMessages.Remove(identity.RunId);
+    }
+
     public void RequestStop(SessionIdentity identity)
     {
         Calls.Add(("RequestStop", identity));

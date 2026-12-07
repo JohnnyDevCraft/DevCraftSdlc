@@ -30,4 +30,10 @@ public enum AgentRunEndReason
 
     /// <summary>The terminal could not be opened or the session could not be recorded.</summary>
     LaunchFailed,
+
+    /// <summary>
+    /// The agent stopped at its prompt without reporting: a Claude Code wait marker stood for the input-wait grace with no
+    /// operator input (WI-133 R6.3, PD8). Stored as text, so no schema change; never sent to DevCraft Manager (PD2).
+    /// </summary>
+    InputWait,
 }
