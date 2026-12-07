@@ -194,7 +194,7 @@ The first real connection to `https://manage.xelseor.com` needs two things on th
 | **Reconnect required** | The sign-in was revoked or expired on Manager. Press **Connect** again. |
 | **Disconnected by Manager** or **Disabled by Manager** | The installation was disconnected or disabled on the Manager website. Re-enable it there, then press **Connect**. |
 | "A full sync is needed; this Manager does not support it yet (WI-129)" | Manager lost track of this installation's data (for example after a server restore). Affected types pause until the Manager publishes `safe-full-sync`. |
-| A record stays under **Held records** | Read the reason. Remote URL missing: add it to the Project. A Manager validation message: fix the field it names. "Manager server error on this record (WI-129)": a Manager defect; the rest of the sync continues. |
+| A record stays under **Held records** | Read the reason. Remote URL missing: add it to the Project. A Manager validation message: fix the field it names. "Manager server error on this record (WI-129)": a Manager defect; the rest of the sync continues. About once an hour DevCraft sends that record alone, after the others, and releases it when Manager accepts it. |
 | The status page says "This service does not support Manager" | The desktop app is newer than the service. Upgrade the service to beta.14. |
 
 ## Testing against a local Manager
