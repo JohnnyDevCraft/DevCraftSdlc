@@ -88,4 +88,36 @@ describe('ManagerAlertBanner', () => {
     const { element } = await render(() => Promise.reject(new Error('404')));
     expect(element.querySelector('.manager-alert')).toBeNull();
   });
+
+  // PR #8 review 3, nit N2: refreshes may overlap, and a failed read must not hide a warning already shown.
+  it('ignores a response that started before a newer one', async () => {
+    let resolveOld!: (s: ManagerStatus) => void;
+    // The constructor and render() each read once before the two overlapping refreshes.
+    const reads: (() => Promise<ManagerStatus>)[] = [
+      async () => status(),
+      async () => status(),
+      () => new Promise<ManagerStatus>((resolve) => (resolveOld = resolve)),
+      async () => status({ directivesEnabled: true }),
+    ];
+    const { fixture, element } = await render(() => reads.shift()!());
+
+    const older = fixture.componentInstance.refresh();
+    await fixture.componentInstance.refresh();
+    resolveOld(status());
+    await older;
+    fixture.detectChanges();
+
+    expect(element.querySelector('.manager-alert')!.textContent).toContain('Remote directives are on');
+  });
+
+  it('keeps the last warning when a later read fails', async () => {
+    let fail = false;
+    const { fixture, element } = await render(() => (fail ? Promise.reject(new Error('down')) : Promise.resolve(status({ directivesEnabled: true }))));
+
+    fail = true;
+    await fixture.componentInstance.refresh();
+    fixture.detectChanges();
+
+    expect(element.querySelector('.manager-alert')!.textContent).toContain('Remote directives are on');
+  });
 });

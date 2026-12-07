@@ -71,9 +71,17 @@ export class ManagerAlertBannerComponent {
       .subscribe(() => void this.refresh());
   }
 
+  /** Numbers each refresh, so a response that started before a newer one is ignored (PR #8 review 3, nit N2). */
+  private latest = 0;
+
+  /** Reads the status again. A failed read keeps the last alerts: a transient error must not hide a warning. */
   async refresh(): Promise<void> {
+    const request = ++this.latest;
     try {
       const status = await this.api.managerStatus();
+      if (request !== this.latest) {
+        return;
+      }
       const alerts: string[] = [];
       if (status.isCustomOrigin) {
         alerts.push(customOriginAlert(status.effectiveOrigin));
@@ -83,7 +91,7 @@ export class ManagerAlertBannerComponent {
       }
       this.alerts.set(alerts);
     } catch {
-      this.alerts.set([]);
+      // Keep what is shown until a read succeeds.
     }
   }
 }
