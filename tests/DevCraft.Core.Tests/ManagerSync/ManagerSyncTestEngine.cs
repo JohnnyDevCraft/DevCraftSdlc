@@ -15,7 +15,7 @@ internal sealed class ManagerSyncTestEngine
         Tracker = tracker ?? new ManagerBatchFailureTracker();
         Scanner = db.Scanner();
         Store = db.Store();
-        Outbox = new ManagerOutbox(db, ManagerSyncGraph.Mapper());
+        Outbox = new ManagerOutbox(db, ManagerSyncGraph.Mapper(), db.Clock);
         Runner = new ManagerSessionRunner(Api, new ManagerBatchBuilder(), Store, Tracker);
         Pusher = new ManagerSyncPusher(Outbox, Runner, Tracker);
     }

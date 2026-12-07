@@ -11,6 +11,8 @@ namespace DevCraft.Core.ManagerSync;
 /// dependency order), then live records parents first (dependency order). A batch holds one entity type, at most
 /// <see cref="DefaultMaxRecords"/> records and aims at a <see cref="DefaultTargetBytes"/> <c>records</c> body; a record
 /// larger than the target goes alone. Full and Reconciliation sessions get a batch for every type, empty ones included (R25).
+/// A probe (<see cref="ManagerOutgoingRecord.Probe"/>) goes alone, after the rest of its type, so a record that still fails
+/// cannot fail its siblings' batch (PR #8 review 3, item 1).
 /// </summary>
 public sealed class ManagerBatchBuilder(int maxRecords = ManagerBatchBuilder.DefaultMaxRecords, int targetBytes = ManagerBatchBuilder.DefaultTargetBytes)
 {
@@ -31,7 +33,8 @@ public sealed class ManagerBatchBuilder(int maxRecords = ManagerBatchBuilder.Def
 
         foreach (var type in ManagerSyncEntityTypes.DependencyOrder)
         {
-            batches.AddRange(Chunk(type, byType[type].Where(r => !r.Deleted).OrderBy(r => r.Revision)));
+            batches.AddRange(Chunk(type, byType[type].Where(r => !r.Deleted && !r.Probe).OrderBy(r => r.Revision)));
+            batches.AddRange(byType[type].Where(r => !r.Deleted && r.Probe).OrderBy(r => r.Revision).Select(probe => Create(type, [probe])));
             if (syncType != ManagerSyncType.Incremental && !byType[type].Any())
             {
                 batches.Add(Create(type, []));

@@ -9,7 +9,9 @@ namespace DevCraft.Core.ManagerSync;
 /// Only a batch whose body says <c>Processed</c> acknowledges its records, at the revision sent. A 422 or 413 is bisected
 /// under new numbers until the refused record is alone, and that record is held with Manager's reason; the same is done
 /// for a type that got a 5xx on <see cref="ManagerBatchFailureTracker.Threshold"/> consecutive healthy cycles (A11), except
-/// that a 5xx on both halves of a split stops the session with nothing held, because it is not one record's fault. Any other
+/// that a 5xx on both halves of a split stops the session with nothing held, because it is not one record's fault. A probe
+/// (a record held for a 5xx whose retry window ended, sent alone after the rest of its type) that gets a 5xx on a healthy
+/// cycle is held again at once and the session goes on: its siblings already passed (PR #8 review 3, item 1). Any other
 /// failure stops the session. It completes as <c>Completed</c> only when every batch was processed. Nothing is resumed:
 /// an interrupted session is simply replaced by the next one, which sends whatever is still unacknowledged.
 /// </summary>
@@ -145,6 +147,9 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
                 return await IsolateAsync(run, batch, error, ManagerSyncHoldReasons.TooLarge, isolatingServerErrors, cancellationToken);
             case ManagerSyncErrorKind.ServerFailure when isolatingServerErrors:
                 return await IsolateServerFailureAsync(run, batch, error, cancellationToken);
+            case ManagerSyncErrorKind.ServerFailure when run.Plan.HeartbeatHealthy && batch.Records is [{ Probe: true } probe]:
+                await HoldAsync(run, probe, ManagerSyncHoldReasons.ServerError, cancellationToken);
+                return null;
             case ManagerSyncErrorKind.ServerFailure when run.Plan.HeartbeatHealthy:
                 // A session stops at its first failing batch, so each type counts at most once per session.
                 run.FailedTypes.Add(batch.EntityType);

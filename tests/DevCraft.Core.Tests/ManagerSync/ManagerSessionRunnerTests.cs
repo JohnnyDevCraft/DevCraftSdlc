@@ -423,4 +423,66 @@ public class ManagerSessionRunnerTests
         Assert.Null(row.HeldReason);
         Assert.Equal(row.Revision, row.AcknowledgedRevision);
     }
+
+    /// <summary>
+    /// PR #8 review 3, item 1: a held record that still makes Manager fail after the retry window is sent alone, after the
+    /// rest of its type, and held again in that same cycle; every other record of its type and of the types after it is
+    /// acknowledged, so a record that stays poisoned never stops the push.
+    /// </summary>
+    [Fact]
+    public async Task StillPoisonedRecordIsHeldAgainInTheRetryCycleWithoutStoppingThePush()
+    {
+        using var db = new ManagerSyncDb();
+        var items = Enumerable.Range(1, 40).Select(i => new WorkItem { Number = i, Name = $"Item {i}", DateCreated = ManagerSyncDb.Start }).ToList();
+        db.Write(context => context.WorkItems.AddRange(items));
+        var bad = items[17];
+        var engine = new ManagerSyncTestEngine(db);
+        engine.Api.OnPutBatch = call => call.Contains(bad.Id)
+            ? FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.ServerFailure, 500, "down")
+            : null;
+        for (var cycle = 0; cycle < ManagerBatchFailureTracker.Threshold; cycle++)
+        {
+            await engine.ScanAndPushAsync();
+        }
+
+        Assert.Equal(ManagerSyncHoldReasons.ServerError, db.Record(ManagerSyncEntityType.WorkItems, bad.Id).HeldReason);
+
+        // The record is never fixed. After the window, a sibling of its type and a later tree both need sending.
+        db.Clock.UtcNow += ManagerSyncHoldReasons.ServerErrorRetryAfter + TimeSpan.FromMinutes(1);
+        db.Write(context => context.WorkItems.Single(w => w.Id == items[3].Id).Name = "Item 4 edited");
+        db.AddTree("Later", "https://github.com/o/later.git", 99);
+        var before = engine.Api.Batches.Count;
+        var retried = await engine.ScanAndPushAsync();
+
+        Assert.Null(retried.Error);
+        Assert.Equal(ManagerSyncHoldReasons.ServerError, db.Record(ManagerSyncEntityType.WorkItems, bad.Id).HeldReason);
+        Assert.All(db.Records().Where(r => r.SourceId != bad.Id), r => Assert.Equal(r.Revision, r.AcknowledgedRevision));
+        var probes = engine.Api.Batches.Skip(before).Where(c => c.Contains(bad.Id)).ToList();
+        Assert.Single(Assert.Single(probes).Batch.Records);
+    }
+
+    /// <summary>PR #8 review 3, item 1: a probe that fails while the heartbeat fails is not held again; the outage stops the session.</summary>
+    [Fact]
+    public async Task ProbeFailingDuringAnOutageIsNotHeldAgain()
+    {
+        using var db = new ManagerSyncDb();
+        var items = Enumerable.Range(1, 8).Select(i => new WorkItem { Number = i, Name = $"Item {i}", DateCreated = ManagerSyncDb.Start }).ToList();
+        db.Write(context => context.WorkItems.AddRange(items));
+        var bad = items[5];
+        var engine = new ManagerSyncTestEngine(db);
+        engine.Api.OnPutBatch = call => call.Contains(bad.Id)
+            ? FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.ServerFailure, 500, "down")
+            : null;
+        for (var cycle = 0; cycle < ManagerBatchFailureTracker.Threshold; cycle++)
+        {
+            await engine.ScanAndPushAsync();
+        }
+
+        var heldAt = db.Record(ManagerSyncEntityType.WorkItems, bad.Id).UpdatedAt;
+        db.Clock.UtcNow += ManagerSyncHoldReasons.ServerErrorRetryAfter + TimeSpan.FromMinutes(1);
+        var outage = await engine.ScanAndPushAsync(heartbeatHealthy: false);
+
+        Assert.Equal(ManagerSyncErrorKind.ServerFailure, outage.Error!.Kind);
+        Assert.Equal(heldAt, db.Record(ManagerSyncEntityType.WorkItems, bad.Id).UpdatedAt);
+    }
 }

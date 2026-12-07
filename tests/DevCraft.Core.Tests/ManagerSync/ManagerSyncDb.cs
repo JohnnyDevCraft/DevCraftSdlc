@@ -40,7 +40,7 @@ internal sealed class ManagerSyncDb : IDbContextFactory<DevCraftDbContext>, IDis
     public ManagerSyncRecordStore Store() => new(this, Clock);
 
     /// <summary>The outbox the pusher reads pending records from.</summary>
-    public ManagerOutbox Outbox() => new(this, ManagerSyncGraph.Mapper());
+    public ManagerOutbox Outbox() => new(this, ManagerSyncGraph.Mapper(), Clock);
 
     /// <summary>Acknowledges one record at <paramref name="revision"/>, as a Processed batch would; true when accepted.</summary>
     public async Task<bool> AcknowledgeAsync(ManagerSyncEntityType type, Guid id, long revision) =>

@@ -11,10 +11,17 @@ public static class ManagerSyncHoldReasons
     public const string ServerError = "Manager server error on this record (WI-129)";
 
     /// <summary>
-    /// How long a <see cref="ServerError"/> hold is kept before the record is sent again unedited. A 5xx can be fixed on the
-    /// server without the record changing, so unlike a 422 or 413 this hold must not last until the record is edited.
+    /// How long a <see cref="ServerError"/> hold is kept before the record is sent again unedited, as a probe. A 5xx can be
+    /// fixed on the server without the record changing, so unlike a 422 or 413 this hold must not last until the record is
+    /// edited. The record stays held while it is probed: <see cref="ManagerOutbox"/> sends it alone after the rest of its
+    /// type, a <c>Processed</c> answer releases it, and a 5xx on a healthy cycle holds it again for another window (PR #8
+    /// review 3, item 1).
     /// </summary>
     public static readonly TimeSpan ServerErrorRetryAfter = TimeSpan.FromHours(1);
+
+    /// <summary>True when a record held with <paramref name="reason"/> since <paramref name="heldAt"/> is due to be probed at <paramref name="now"/>.</summary>
+    public static bool IsProbeDue(string? reason, DateTime heldAt, DateTime now) =>
+        reason == ServerError && now - heldAt >= ServerErrorRetryAfter;
 
     private const int MessageLimit = 500;
 

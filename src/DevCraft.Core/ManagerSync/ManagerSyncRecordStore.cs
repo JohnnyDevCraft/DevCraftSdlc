@@ -12,8 +12,8 @@ public sealed class ManagerSyncRecordStore(IDbContextFactory<DevCraftDbContext> 
 {
     /// <summary>
     /// Records that Manager processed every record of one batch (it came back <c>Processed</c>) at the revision sent, in one
-    /// save. A revision newer than the record's, or older than one already acknowledged, is refused. Returns how many were
-    /// acknowledged.
+    /// save. A revision newer than the record's, or older than one already acknowledged, is refused. A probe's 5xx hold is
+    /// released, as Manager has now processed the record (PR #8 review 3, item 1). Returns how many were acknowledged.
     /// </summary>
     public async Task<int> MarkAcknowledgedAsync(IReadOnlyList<(ManagerSyncRef Ref, long Revision)> sent, CancellationToken cancellationToken = default)
     {
@@ -28,6 +28,11 @@ public sealed class ManagerSyncRecordStore(IDbContextFactory<DevCraftDbContext> 
                 if (rows.TryGetValue(reference.SourceId, out var row) && revision <= row.Revision && revision >= (row.AcknowledgedRevision ?? long.MinValue))
                 {
                     row.AcknowledgedRevision = revision;
+                    if (row.HeldReason == ManagerSyncHoldReasons.ServerError)
+                    {
+                        row.HeldReason = null;
+                    }
+
                     row.UpdatedAt = clock.UtcNow;
                     count++;
                 }
@@ -39,8 +44,9 @@ public sealed class ManagerSyncRecordStore(IDbContextFactory<DevCraftDbContext> 
     }
 
     /// <summary>
-    /// Holds a record because Manager refused it (for example a 422, a 413 or repeated 5xx). The hold stays until the record
-    /// changes; the scanner then tries it again.
+    /// Holds a record because Manager refused it (for example a 422, a 413 or repeated 5xx). A 422 or 413 hold stays until
+    /// the record changes; the scanner then tries it again. A 5xx hold is also probed after
+    /// <see cref="ManagerSyncHoldReasons.ServerErrorRetryAfter"/>, counted from now (PR #8 review 3, nit N4).
     /// </summary>
     public async Task<bool> SetHeldAsync(ManagerSyncEntityType type, Guid id, string reason, CancellationToken cancellationToken = default)
     {

@@ -144,7 +144,7 @@ public sealed class ManagerChangeScanner(
         }
 
         var previous = row.HeldReason;
-        var reason = ManagerSyncValidator.CheckOwn(item.Dto) ?? KeptServerHold(row, changed, now) ?? InheritedHold(item, parentHold);
+        var reason = ManagerSyncValidator.CheckOwn(item.Dto) ?? KeptServerHold(row, changed) ?? InheritedHold(item, parentHold);
         if (reason != previous)
         {
             row.HeldReason = reason;
@@ -159,19 +159,14 @@ public sealed class ManagerChangeScanner(
     }
 
     /// <summary>
-    /// A hold set from a Manager response stays until the record changes; validator holds are recomputed. A 5xx hold is
-    /// also released once <see cref="ManagerSyncHoldReasons.ServerErrorRetryAfter"/> has passed since it was set, so a
-    /// record held during a server fault is sent again after Manager is fixed without anyone editing it.
+    /// A hold set from a Manager response stays until the record changes; validator holds are recomputed. A 5xx hold is not
+    /// released here when its retry window ends: <see cref="ManagerOutbox"/> sends the still-held record as a probe, and only
+    /// Manager processing it releases it (<see cref="ManagerSyncHoldReasons.ServerErrorRetryAfter"/>, PR #8 review 3, item 1).
     /// </summary>
-    private static string? KeptServerHold(ManagerSyncRecord row, bool changed, DateTime now)
+    private static string? KeptServerHold(ManagerSyncRecord row, bool changed)
     {
         var previous = row.HeldReason;
-        if (previous is null || changed || ManagerSyncValidator.IsValidatorReason(previous))
-        {
-            return null;
-        }
-
-        return previous == ManagerSyncHoldReasons.ServerError && now - row.UpdatedAt >= ManagerSyncHoldReasons.ServerErrorRetryAfter ? null : previous;
+        return previous is null || changed || ManagerSyncValidator.IsValidatorReason(previous) ? null : previous;
     }
 
     private static string? InheritedHold(ManagerSyncItem item, Func<ManagerSyncRef, string?> parentHold)
