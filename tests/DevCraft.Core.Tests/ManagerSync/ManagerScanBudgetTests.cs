@@ -9,13 +9,19 @@ namespace DevCraft.Core.Tests.ManagerSync;
 /// features, 694 documents of about 10 MB, 156 logs; about 1,300 records) stays within 500 ms. It runs alone, outside
 /// the parallel test classes, so the time measured is the scan's and not the machine's load. A warm-up scan of a small
 /// tree runs first: the service scans every interval, so the budget is for code that is already compiled, and on a slow
-/// CI runner first-call JIT alone could otherwise take most of it.
+/// CI runner first-call JIT alone could otherwise take most of it. Shared CI runners are noisy (one ubuntu run took 673 ms
+/// for a scan that takes about 200 ms locally, PR #8 review 3, nit N5), so on CI the budget is
+/// <see cref="CiBudgetMilliseconds"/>: it still catches a scan that grows by an order of magnitude without failing at random.
 /// </summary>
 [Collection(ManagerScanBudgetCollection.Name)]
 public class ManagerScanBudgetTests(ITestOutputHelper output)
 {
-    private const int BudgetMilliseconds = 500;
+    private const int LocalBudgetMilliseconds = 500;
+    private const int CiBudgetMilliseconds = 2_000;
     private const int TargetDocumentBytes = 10 * 1024 * 1024;
+
+    private static readonly int BudgetMilliseconds =
+        string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")) ? LocalBudgetMilliseconds : CiBudgetMilliseconds;
 
     [Fact]
     public async Task ScanOfTenMegabyteFixtureIsWithinBudget()
@@ -38,7 +44,7 @@ public class ManagerScanBudgetTests(ITestOutputHelper output)
         var changed = await scanner.ScanAsync();
         oneChange.Stop();
 
-        output.WriteLine($"records {records}; first scan {first.ElapsedMilliseconds} ms; unchanged scan {steady.ElapsedMilliseconds} ms; one change {oneChange.ElapsedMilliseconds} ms");
+        output.WriteLine($"budget {BudgetMilliseconds} ms; records {records}; first scan {first.ElapsedMilliseconds} ms; unchanged scan {steady.ElapsedMilliseconds} ms; one change {oneChange.ElapsedMilliseconds} ms");
         Assert.Equal(records, initial.Created);
         Assert.Equal(records, unchanged.Unchanged);
         Assert.Equal(1, changed.Changed);
