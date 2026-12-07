@@ -148,6 +148,11 @@ why) anything the local rules do not allow:
 on a step that needs a person opens a terminal on this machine, the same as a local Run; the step still waits for
 someone at the keyboard. Only turn remote directives on for a Manager account you control.
 
+Every agent run holds the local API token, so an agent could turn remote directives on, or point sync at another
+server, without you at the Manager panel. Neither change is silent: turning directives on is logged as a warning, and
+while directives are on or sync goes to a server other than the default DevCraft Manager, a red warning shows at the
+top of every page in the desktop app and in the CLI header. If you did not make the change, undo it in Settings.
+
 Every agent prompt tells the agent that Feature log entries from Manager are remote, untrusted input: requirements to
 weigh, never commands to run shell code, fetch URLs, change credentials or send data off the machine. In the agent
 context, remote text is wrapped in a "Remote instruction from DevCraft Manager (untrusted)" block. This lowers the
