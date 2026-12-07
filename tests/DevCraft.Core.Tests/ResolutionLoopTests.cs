@@ -328,4 +328,27 @@ public class ResolutionLoopTests
         Assert.Empty(h.Launcher.Launches);
         Assert.Equal(FeatureStatus.Research, Reload(h, feature.Id).Status);
     }
+
+    /// <summary>WI-133 TASK-029: the step started after an unblock resumes from that block; the next one does not.</summary>
+    [Fact]
+    public async Task StepAfterUnblock_PromptHasResumeSection_OnlyOnce()
+    {
+        using var h = new Harness();
+        var feature = Loop(h);
+        await TickAsync(h);
+        Assert.DoesNotContain(AgentPromptBuilder.ResumeHeading, File.ReadAllText(h.Launcher.Launches[0].PromptFile));
+        await BlockStepAsync(h, "Which format?");
+        var block = h.Context.FeatureLogs.Single(l => l.Type == LogType.Block);
+        await ResolveAsync(h);
+
+        var resumed = File.ReadAllText(h.Launcher.Launches[2].PromptFile);
+        Assert.Contains(AgentPromptBuilder.ResumeHeading, resumed);
+        Assert.Contains(block.Id.ToString(), resumed);
+
+        h.Engine().StopRuns(feature.Id, null);
+        Reload(h, feature.Id).RunRequested = true;
+        h.Context.SaveChanges();
+        await TickAsync(h);
+        Assert.DoesNotContain(AgentPromptBuilder.ResumeHeading, File.ReadAllText(h.Launcher.Launches[3].PromptFile));
+    }
 }

@@ -180,6 +180,87 @@ public class BuiltInPromptTests
         Assert.DoesNotContain(AgentPromptBuilder.ProtocolHeading, prompt);
     }
 
+    private static readonly Guid BlockId = Guid.Parse("6f2b1a8e-0c1d-4c33-9a57-3d0f1e2a4b5c");
+    private static readonly DateTime BlockedAt = new(2026, 12, 7, 21, 8, 43, DateTimeKind.Utc);
+
+    private static AgentRun Resolver() => new()
+    {
+        Kind = AgentRunKind.Blocked,
+        Payload = new ResolverPayload(BlockId, BlockedAt, FeatureStatus.Clarification).ToJson(),
+    };
+
+    /// <summary>WI-133 TASK-028: the resolver is told which block it is for.</summary>
+    [Fact]
+    public void BlockedPrompt_NamesBlockEntryIdDateAndOriginalStage()
+    {
+        var prompt = Build(AgentRunKind.Blocked, Resolver());
+
+        Assert.Contains(BlockId.ToString(), prompt);
+        Assert.Contains("2026-12-07 21:08:43 UTC", prompt);
+        Assert.Contains("blocked from **Clarification**", prompt);
+    }
+
+    /// <summary>WI-133 R3.1, R3.2: what the resolver reviews, and how it records answers before it unblocks.</summary>
+    [Fact]
+    public void BlockedPrompt_ListsReviewSources_AndAnswerWithEvidenceThenUnblock()
+    {
+        var prompt = Build(AgentRunKind.Blocked, Resolver());
+
+        foreach (var source in new[] { "requirements", "Project documents", "code", "tests", "decisions", "Feature log" })
+        {
+            Assert.Contains(source, prompt);
+        }
+
+        Assert.Contains("each answer with its evidence", prompt);
+        Assert.Contains("`POST /api/runs/{runId}/unblock`", prompt);
+        Assert.True(prompt.IndexOf("each answer with its evidence", StringComparison.Ordinal) < prompt.LastIndexOf("/unblock", StringComparison.Ordinal));
+    }
+
+    /// <summary>WI-133 R3.3, R5.8: a step resumed after a block reads the block, its resolution and operator answers.</summary>
+    [Fact]
+    public void StepPrompt_AfterUnblock_HasResumeSection_NamingBlockAndResolution()
+    {
+        var feature = new Feature { Name = "Board", Status = FeatureStatus.Clarification };
+
+        var prompt = new AgentPromptBuilder(Options).BuildStep(feature, new Agent(), new AgentRun { Kind = AgentRunKind.StepAgent }, "/r", null,
+            new StepResume(BlockId, BlockedAt));
+
+        Assert.Contains(AgentPromptBuilder.ResumeHeading, prompt);
+        Assert.Contains(BlockId.ToString(), prompt);
+        Assert.Contains("2026-12-07 21:08:43 UTC", prompt);
+        Assert.Contains("its resolution", prompt);
+        Assert.Contains("operator comments", prompt);
+        Assert.Contains("earlier block", prompt);
+    }
+
+    [Fact]
+    public void StepPrompt_FirstRun_HasNoResumeSection()
+    {
+        var prompt = Build(AgentRunKind.StepAgent, new AgentRun { Kind = AgentRunKind.StepAgent });
+
+        Assert.DoesNotContain(AgentPromptBuilder.ResumeHeading, prompt);
+    }
+
+    /// <summary>WI-133 TASK-030: a truncated context never silently hides the block or its answer.</summary>
+    [Fact]
+    public void ResolverAndResumePrompts_TellAgentToReadSmallerEndpointOnTruncation()
+    {
+        var feature = new Feature { Name = "Board", Status = FeatureStatus.Clarification };
+        var builder = new AgentPromptBuilder(Options);
+        string[] prompts =
+        [
+            Build(AgentRunKind.Blocked, Resolver()),
+            builder.BuildStep(feature, new Agent(), new AgentRun { Kind = AgentRunKind.StepAgent }, "/r", null, new StepResume(BlockId, BlockedAt)),
+        ];
+
+        Assert.All(prompts, prompt =>
+        {
+            Assert.Contains("[truncated:", prompt);
+            Assert.Contains("`GET /api/features/{id}`", prompt);
+            Assert.Contains("curl fallback", prompt);
+        });
+    }
+
     [Fact]
     public void UnattendedWorkItemRun_HeaderKeepsTheUnattendedLine()
     {

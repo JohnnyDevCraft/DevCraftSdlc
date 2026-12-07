@@ -680,11 +680,28 @@ public sealed partial class AutomationEngine(
             var skill = feature.Status == FeatureStatus.Implementation
                 ? db.Skills.FirstOrDefault(s => s.Name == AgentPromptBuilder.PrCreationSkillName)?.Content
                 : null;
-            prompt = prompts.BuildStep(feature, agent, run, workingDirectory, skill);
+            prompt = prompts.BuildStep(feature, agent, run, workingDirectory, skill, ResumeOf(feature));
         }
 
         feature.RunRequested = false;
         return Launch(run, agent.System, agent.Model.Value, agent.ThinkingLevel?.Value, workingDirectory, prompt, feature, new LogAuthor(agent.Id), started);
+    }
+
+    /// <summary>
+    /// The block a step run resumes from (WI-133 TASK-029): the latest Block entry was written from this stage and no step
+    /// run of this stage has started since, so the Feature was unblocked back to it.
+    /// </summary>
+    private StepResume? ResumeOf(Feature feature)
+    {
+        var block = _features.LatestBlock(feature.Id);
+        if (block?.LogDate is not { } blockedAt || block.Status != feature.Status)
+        {
+            return null;
+        }
+
+        var resumedBefore = db.AgentRuns.Any(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.StepAgent
+                                                  && r.Status == feature.Status && r.StartedAt > blockedAt);
+        return resumedBefore ? null : new StepResume(block.Id, blockedAt);
     }
 
     private void AddReviewCandidates(List<(DateTime, Guid?, Func<bool>)> candidates)
