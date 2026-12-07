@@ -417,7 +417,7 @@ public sealed partial class AutomationEngine
         }
     }
 
-    private static T? Try<T>(Func<T> read) where T : class
+    private static string? TryRead(Func<string?> read)
     {
         try
         {
@@ -492,7 +492,7 @@ public sealed partial class AutomationEngine
     private void Finish(AgentRun run, SessionIdentity identity, bool windowClosed = false, Exception? windowError = null)
     {
         // Read before the run closes, which removes the markers (TASK-040).
-        var lastMessage = run.EndReason == AgentRunEndReason.InputWait ? Try(() => sessions.LastMessage(identity)) : null;
+        var lastMessage = run.EndReason == AgentRunEndReason.InputWait ? TryRead(() => sessions.LastMessage(identity)) : null;
 
         if (!windowClosed)
         {

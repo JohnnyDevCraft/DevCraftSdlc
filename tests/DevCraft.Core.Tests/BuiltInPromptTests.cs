@@ -63,7 +63,7 @@ public class BuiltInPromptTests
         return kind switch
         {
             AgentRunKind.Blocked => builder.BuildBlocked(feature, agent ?? new Agent(), run, "/r"),
-            AgentRunKind.Review => builder.BuildReview(feature, new ReviewAgent { Name = "Code", PersonaPrompt = agent?.PersonaPrompt }, run, "/r"),
+            AgentRunKind.Review => builder.BuildReview(feature, new ReviewAgent { Name = "Code", PersonaPrompt = agent?.PersonaPrompt ?? "" }, run, "/r"),
             _ => builder.BuildStep(feature, agent ?? new Agent(), run, "/r", null),
         };
     }
