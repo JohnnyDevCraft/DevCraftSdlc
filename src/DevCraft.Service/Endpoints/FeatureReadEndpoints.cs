@@ -26,5 +26,15 @@ public static class FeatureReadEndpoints
 
         features.MapGet(FeatureReadRoutes.LogSummaryTemplate, async (Guid id, FeatureReadService reads, CancellationToken cancellationToken) =>
             ReadResults.From(await reads.SummaryAsync(id, cancellationToken)));
+
+        features.MapGet(FeatureReadRoutes.LogEntryTemplate, async (Guid id, Guid logId, HttpRequest request, FeatureReadService reads, CancellationToken cancellationToken) =>
+        {
+            if (!ChunkRange.TryParse(request, out var offset, out var length, out var error))
+            {
+                return ReadResults.Bad(error);
+            }
+
+            return ReadResults.From(await reads.ReadLogEntryAsync(id, logId, offset, length, cancellationToken));
+        });
     }
 }
