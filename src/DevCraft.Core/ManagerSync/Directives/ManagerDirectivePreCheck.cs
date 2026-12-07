@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using DevCraft.Core.Automation;
 using DevCraft.Core.Data;
 using DevCraft.Core.ManagerSync.Api;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +36,11 @@ public sealed class ManagerDirectivePreCheck(IDbContextFactory<DevCraftDbContext
         if (directive.Instructions is { } instructions && Encoding.UTF8.GetByteCount(instructions) > MaxInstructionsBytes)
         {
             return ManagerDirectiveMessages.InstructionsTooLong;
+        }
+
+        if (RemoteInstructionText.ImitatesMarkers(directive.Instructions))
+        {
+            return ManagerDirectiveMessages.InstructionsImitateMarkers;
         }
 
         if (serverClock.HasExpired(directive.ExpiresAt, clock.UtcNow))

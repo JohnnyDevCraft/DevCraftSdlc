@@ -12,6 +12,10 @@ public static class ManagerDirectiveMessages
     public const string InstructionsTooLong =
         "The directive's instructions are longer than 8 KB; DevCraft accepts at most 8 KB of remote text per directive.";
 
+    /// <summary>Instructions that imitate the untrusted-block markers (PR #8 review 3, security finding 1).</summary>
+    public const string InstructionsImitateMarkers =
+        "The directive's instructions imitate DevCraft's remote instruction markers; DevCraft does not accept them.";
+
     public const string Expired = "The directive expired before DevCraft could run it.";
 
     public const string ReturnTransition = "ReturnFeature only returns a Feature from Approval to Implementation.";
