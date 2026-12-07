@@ -343,4 +343,84 @@ public class ManagerSessionRunnerTests
         Assert.Equal(ManagerSyncHoldReasons.ServerError, db.Record(ManagerSyncEntityType.WorkItems, bad.Id).HeldReason);
         Assert.Single(db.Records(), r => r.HeldReason is not null);
     }
+
+    [Fact]
+    public async Task BatchOutageOnHealthyCyclesHoldsNothing()
+    {
+        using var db = new ManagerSyncDb();
+        db.AddProject();
+        db.Write(context => context.WorkItems.AddRange(Enumerable.Range(1, 40).Select(i => new WorkItem { Number = i, Name = $"Item {i}", DateCreated = ManagerSyncDb.Start })));
+        var engine = new ManagerSyncTestEngine(db);
+        engine.Api.OnPutBatch = _ => FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.ServerFailure, 500, "down");
+
+        // The heartbeat answers, but every batch fails: an outage of the batch endpoint, not a poison record.
+        for (var cycle = 0; cycle < ManagerBatchFailureTracker.Threshold * 3; cycle++)
+        {
+            var push = await engine.ScanAndPushAsync();
+            Assert.Equal(ManagerSyncErrorKind.ServerFailure, push.Error!.Kind);
+        }
+
+        Assert.DoesNotContain(db.Records(), r => r.HeldReason is not null);
+
+        // When Manager recovers, everything syncs without any record being edited.
+        engine.Api.OnPutBatch = null;
+        var recovered = await engine.ScanAndPushAsync();
+        Assert.Null(recovered.Error);
+        Assert.All(db.Records(), r => Assert.Equal(r.Revision, r.AcknowledgedRevision));
+    }
+
+    [Fact]
+    public async Task BothHalvesFailingStopsTheIsolationWithoutHolding()
+    {
+        using var db = new ManagerSyncDb();
+        var items = Enumerable.Range(1, 40).Select(i => new WorkItem { Number = i, Name = $"Item {i}", DateCreated = ManagerSyncDb.Start }).ToList();
+        db.Write(context => context.WorkItems.AddRange(items));
+        var engine = new ManagerSyncTestEngine(db);
+        var (first, second) = (items[3], items[33]);
+        engine.Api.OnPutBatch = call => call.Contains(first.Id) || call.Contains(second.Id)
+            ? FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.ServerFailure, 500, "down")
+            : null;
+
+        for (var cycle = 0; cycle < ManagerBatchFailureTracker.Threshold; cycle++)
+        {
+            var push = await engine.ScanAndPushAsync();
+            Assert.Equal(ManagerSyncErrorKind.ServerFailure, push.Error!.Kind);
+        }
+
+        Assert.DoesNotContain(db.Records(), r => r.HeldReason is not null);
+    }
+
+    [Fact]
+    public async Task ServerErrorHoldIsRetriedAfterTheRetryWindow()
+    {
+        using var db = new ManagerSyncDb();
+        var items = Enumerable.Range(1, 40).Select(i => new WorkItem { Number = i, Name = $"Item {i}", DateCreated = ManagerSyncDb.Start }).ToList();
+        db.Write(context => context.WorkItems.AddRange(items));
+        var bad = items[17];
+        var engine = new ManagerSyncTestEngine(db);
+        var poisoned = true;
+        engine.Api.OnPutBatch = call => poisoned && call.Contains(bad.Id)
+            ? FakeManagerApi.Fail<ManagerSyncBatchResult>(ManagerSyncErrorKind.ServerFailure, 500, "down")
+            : null;
+        for (var cycle = 0; cycle < ManagerBatchFailureTracker.Threshold; cycle++)
+        {
+            await engine.ScanAndPushAsync();
+        }
+
+        Assert.Equal(ManagerSyncHoldReasons.ServerError, db.Record(ManagerSyncEntityType.WorkItems, bad.Id).HeldReason);
+
+        // Manager is fixed. Inside the window the hold stays; after it the record is sent again unedited.
+        poisoned = false;
+        db.Clock.UtcNow += ManagerSyncHoldReasons.ServerErrorRetryAfter - TimeSpan.FromMinutes(1);
+        await engine.ScanAndPushAsync();
+        Assert.Equal(ManagerSyncHoldReasons.ServerError, db.Record(ManagerSyncEntityType.WorkItems, bad.Id).HeldReason);
+
+        db.Clock.UtcNow += TimeSpan.FromMinutes(2);
+        var retried = await engine.ScanAndPushAsync();
+
+        Assert.Null(retried.Error);
+        var row = db.Record(ManagerSyncEntityType.WorkItems, bad.Id);
+        Assert.Null(row.HeldReason);
+        Assert.Equal(row.Revision, row.AcknowledgedRevision);
+    }
 }

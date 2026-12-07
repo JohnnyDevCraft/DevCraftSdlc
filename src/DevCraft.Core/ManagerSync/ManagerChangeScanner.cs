@@ -144,7 +144,7 @@ public sealed class ManagerChangeScanner(
         }
 
         var previous = row.HeldReason;
-        var reason = ManagerSyncValidator.CheckOwn(item.Dto) ?? KeptServerHold(previous, changed) ?? InheritedHold(item, parentHold);
+        var reason = ManagerSyncValidator.CheckOwn(item.Dto) ?? KeptServerHold(row, changed, now) ?? InheritedHold(item, parentHold);
         if (reason != previous)
         {
             row.HeldReason = reason;
@@ -158,9 +158,21 @@ public sealed class ManagerChangeScanner(
         return row;
     }
 
-    /// <summary>A hold set from a Manager response stays until the record changes; validator holds are recomputed.</summary>
-    private static string? KeptServerHold(string? previous, bool changed) =>
-        previous is not null && !changed && !ManagerSyncValidator.IsValidatorReason(previous) ? previous : null;
+    /// <summary>
+    /// A hold set from a Manager response stays until the record changes; validator holds are recomputed. A 5xx hold is
+    /// also released once <see cref="ManagerSyncHoldReasons.ServerErrorRetryAfter"/> has passed since it was set, so a
+    /// record held during a server fault is sent again after Manager is fixed without anyone editing it.
+    /// </summary>
+    private static string? KeptServerHold(ManagerSyncRecord row, bool changed, DateTime now)
+    {
+        var previous = row.HeldReason;
+        if (previous is null || changed || ManagerSyncValidator.IsValidatorReason(previous))
+        {
+            return null;
+        }
+
+        return previous == ManagerSyncHoldReasons.ServerError && now - row.UpdatedAt >= ManagerSyncHoldReasons.ServerErrorRetryAfter ? null : previous;
+    }
 
     private static string? InheritedHold(ManagerSyncItem item, Func<ManagerSyncRef, string?> parentHold)
     {

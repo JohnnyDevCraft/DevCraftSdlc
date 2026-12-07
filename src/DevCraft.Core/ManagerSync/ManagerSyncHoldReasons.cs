@@ -10,6 +10,12 @@ public static class ManagerSyncHoldReasons
     /// <summary>A record that made Manager fail on 3 consecutive cycles while it was otherwise up (A11).</summary>
     public const string ServerError = "Manager server error on this record (WI-129)";
 
+    /// <summary>
+    /// How long a <see cref="ServerError"/> hold is kept before the record is sent again unedited. A 5xx can be fixed on the
+    /// server without the record changing, so unlike a 422 or 413 this hold must not last until the record is edited.
+    /// </summary>
+    public static readonly TimeSpan ServerErrorRetryAfter = TimeSpan.FromHours(1);
+
     private const int MessageLimit = 500;
 
     /// <summary>A 422 for this record alone, with Manager's message.</summary>

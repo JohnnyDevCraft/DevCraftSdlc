@@ -8,7 +8,8 @@ namespace DevCraft.Core.ManagerSync;
 /// checked on return, because Manager hands back an existing session as it is. Batch numbers rise and are never reused.
 /// Only a batch whose body says <c>Processed</c> acknowledges its records, at the revision sent. A 422 or 413 is bisected
 /// under new numbers until the refused record is alone, and that record is held with Manager's reason; the same is done
-/// for a type that got a 5xx on <see cref="ManagerBatchFailureTracker.Threshold"/> consecutive healthy cycles (A11). Any other
+/// for a type that got a 5xx on <see cref="ManagerBatchFailureTracker.Threshold"/> consecutive healthy cycles (A11), except
+/// that a 5xx on both halves of a split stops the session with nothing held, because it is not one record's fault. Any other
 /// failure stops the session. It completes as <c>Completed</c> only when every batch was processed. Nothing is resumed:
 /// an interrupted session is simply replaced by the next one, which sends whatever is still unacknowledged.
 /// </summary>
@@ -112,10 +113,15 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
     }
 
     /// <summary>Sends one batch; returns the error that stops the session, or null when the batch is done (processed or isolated).</summary>
-    private async Task<ManagerSyncError?> SendAsync(Run run, ManagerBuiltBatch batch, bool isolatingServerErrors, CancellationToken cancellationToken)
+    private async Task<ManagerSyncError?> SendAsync(Run run, ManagerBuiltBatch batch, bool isolatingServerErrors, CancellationToken cancellationToken) =>
+        await PutAsync(run, batch, cancellationToken) is { } error
+            ? await HandleFailureAsync(run, batch, error, isolatingServerErrors, cancellationToken)
+            : null;
+
+    /// <summary>Puts one batch and acknowledges it when processed; returns the failure, or null when processed.</summary>
+    private async Task<ManagerSyncError?> PutAsync(Run run, ManagerBuiltBatch batch, CancellationToken cancellationToken)
     {
-        var plan = run.Plan;
-        var result = await api.PutBatchAsync(plan.Context, run.SessionId, run.NextBatchNumber++, batch.Batch, cancellationToken);
+        var result = await api.PutBatchAsync(run.Plan.Context, run.SessionId, run.NextBatchNumber++, batch.Batch, cancellationToken);
         if (result.Succeeded && result.Value!.IsProcessed)
         {
             run.Processed += await store.MarkAcknowledgedAsync([.. batch.Records.Select(r => (r.Ref, r.Revision))], cancellationToken);
@@ -123,13 +129,14 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         }
 
         run.AllProcessed = false;
-        if (result.Succeeded)
-        {
-            return new ManagerSyncError(ManagerSyncErrorKind.Unexpected, result.HttpStatus,
-                $"Manager did not process the {batch.Batch.EntityType} batch (status {result.Value!.Status}).");
-        }
+        return result.Succeeded
+            ? new ManagerSyncError(ManagerSyncErrorKind.Unexpected, result.HttpStatus,
+                $"Manager did not process the {batch.Batch.EntityType} batch (status {result.Value!.Status}).")
+            : result.Error!;
+    }
 
-        var error = result.Error!;
+    private async Task<ManagerSyncError?> HandleFailureAsync(Run run, ManagerBuiltBatch batch, ManagerSyncError error, bool isolatingServerErrors, CancellationToken cancellationToken)
+    {
         switch (error.Kind)
         {
             case ManagerSyncErrorKind.Validation:
@@ -137,13 +144,9 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
             case ManagerSyncErrorKind.PayloadTooLarge:
                 return await IsolateAsync(run, batch, error, ManagerSyncHoldReasons.TooLarge, isolatingServerErrors, cancellationToken);
             case ManagerSyncErrorKind.ServerFailure when isolatingServerErrors:
-                return await IsolateAsync(run, batch, error, _ => ManagerSyncHoldReasons.ServerError, true, cancellationToken);
-            case ManagerSyncErrorKind.ServerFailure when plan.HeartbeatHealthy:
-                if (run.FailedTypes.Contains(batch.EntityType))
-                {
-                    return error;
-                }
-
+                return await IsolateServerFailureAsync(run, batch, error, cancellationToken);
+            case ManagerSyncErrorKind.ServerFailure when run.Plan.HeartbeatHealthy:
+                // A session stops at its first failing batch, so each type counts at most once per session.
                 run.FailedTypes.Add(batch.EntityType);
                 if (tracker.RecordFailure(batch.EntityType) < ManagerBatchFailureTracker.Threshold)
                 {
@@ -151,7 +154,7 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
                 }
 
                 tracker.Clear(batch.EntityType);
-                return await IsolateAsync(run, batch, error, _ => ManagerSyncHoldReasons.ServerError, true, cancellationToken);
+                return await IsolateServerFailureAsync(run, batch, error, cancellationToken);
             case ManagerSyncErrorKind.EpochConflict:
                 run.Conflicts.Add(batch.EntityType);
                 return error;
@@ -179,13 +182,7 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
 
         if (batch.Records.Count == 1)
         {
-            var record = batch.Records[0];
-            run.Blocked.Add(record.Ref);
-            if (await store.SetHeldAsync(record.Ref.EntityType, record.Ref.SourceId, reason(record), cancellationToken))
-            {
-                run.Held++;
-            }
-
+            await HoldAsync(run, batch.Records[0], reason(batch.Records[0]), cancellationToken);
             return null;
         }
 
@@ -200,13 +197,75 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         return null;
     }
 
+    /// <summary>
+    /// Bisects a batch that keeps getting a 5xx (A11). A poison record shows as one half failing and the other passing, so
+    /// only then is the failing half followed down to the record, which is held. When both halves fail, or the batch is a
+    /// single record with no passing sibling to compare with, the failure is not limited to one record (for example the
+    /// batch endpoint is down while the heartbeat still answers): the session stops as a server failure and nothing is held.
+    /// </summary>
+    private async Task<ManagerSyncError?> IsolateServerFailureAsync(Run run, ManagerBuiltBatch batch, ManagerSyncError error, CancellationToken cancellationToken)
+    {
+        if (batch.Records.Count < 2)
+        {
+            return error;
+        }
+
+        var failures = new List<(ManagerBuiltBatch Half, ManagerSyncError Error)>(2);
+        foreach (var half in builder.Split(batch))
+        {
+            if (await PutAsync(run, half, cancellationToken) is { } failure)
+            {
+                failures.Add((half, failure));
+            }
+        }
+
+        if (failures.Count == 2 && failures.All(f => f.Error.Kind == ManagerSyncErrorKind.ServerFailure))
+        {
+            return failures[0].Error;
+        }
+
+        foreach (var (half, failure) in failures)
+        {
+            var stop = failure.Kind == ManagerSyncErrorKind.ServerFailure
+                ? await ServerFailingHalfAsync(run, half, failure, cancellationToken)
+                : await HandleFailureAsync(run, half, failure, true, cancellationToken);
+            if (stop is not null)
+            {
+                return stop;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A half that got a 5xx while its sibling passed: a lone record is the poison record; a larger half is bisected again.</summary>
+    private async Task<ManagerSyncError?> ServerFailingHalfAsync(Run run, ManagerBuiltBatch half, ManagerSyncError error, CancellationToken cancellationToken)
+    {
+        if (half.Records.Count == 1)
+        {
+            await HoldAsync(run, half.Records[0], ManagerSyncHoldReasons.ServerError, cancellationToken);
+            return null;
+        }
+
+        return await IsolateServerFailureAsync(run, half, error, cancellationToken);
+    }
+
+    private async Task HoldAsync(Run run, ManagerOutgoingRecord record, string reason, CancellationToken cancellationToken)
+    {
+        run.Blocked.Add(record.Ref);
+        if (await store.SetHeldAsync(record.Ref.EntityType, record.Ref.SourceId, reason, cancellationToken))
+        {
+            run.Held++;
+        }
+    }
+
     private sealed class Run(ManagerSessionPlan plan, Guid sessionId, List<ManagerSyncEntityType> failedTypes)
     {
         public ManagerSessionPlan Plan { get; } = plan;
 
         public Guid SessionId { get; } = sessionId;
 
-        /// <summary>Types that got a 5xx on a healthy cycle in this session; each counts once toward isolation.</summary>
+        /// <summary>Types that got a 5xx on a healthy cycle in this session (at most one, as the session then stops).</summary>
         public List<ManagerSyncEntityType> FailedTypes { get; } = failedTypes;
 
         public List<ManagerSyncEntityType> Conflicts { get; } = [];
