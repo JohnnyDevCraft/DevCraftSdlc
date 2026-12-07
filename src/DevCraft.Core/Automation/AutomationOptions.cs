@@ -10,6 +10,9 @@ public sealed class AutomationOptions
     public int MaxConcurrentAgents { get; set; } = 2;
     public TimeSpan AgentTimeout { get; set; } = TimeSpan.FromMinutes(60);
 
+    /// <summary>Automatic block resolution attempts per Feature and original stage (WI-133 R5.2); 0 means none.</summary>
+    public int MaxBlockResolutionAttempts { get; set; } = 2;
+
     /// <summary>
     /// Kept for the <c>ReportedGrace</c> setting name. Interactive runs no longer use it: a reported run is asked to stop
     /// after <see cref="ReportSettle"/> and forced after <see cref="StopGrace"/> (Spec R4.2).
@@ -69,6 +72,7 @@ public sealed class AutomationOptions
         DataFolder = dataFolder,
         MaxConcurrentAgents = Math.Max(1, config.Automation.MaxConcurrentAgents),
         AgentTimeout = TimeSpan.FromMinutes(Math.Max(1, config.Automation.AgentTimeoutMinutes)),
+        MaxBlockResolutionAttempts = Math.Max(0, config.Automation.MaxBlockResolutionAttempts),
         StopGrace = TimeSpan.FromSeconds(Math.Clamp(config.Automation.StopGraceSeconds, 1, (int)MaxStopGrace.TotalSeconds)),
         ApiBaseUrl = $"http://127.0.0.1:{config.Api.Port}",
         ApiToken = apiToken,

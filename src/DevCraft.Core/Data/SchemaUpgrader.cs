@@ -150,6 +150,8 @@ public static class SchemaUpgrader
         9 => SchemaV10.AgentRunColumns.Select(c => (SchemaV10.Table, c.Name, c.Add(provider, SchemaV10.Table, c.Name))),
         // Version 11 (WI-128, 2.0.0-beta.14): remote input marker on the Feature log (D9, R33). No data step.
         10 => [("FeatureLogs", "Origin", AddShortTextColumn(provider, "FeatureLogs", "Origin"))],
+        // Version 12 (WI-133): automatic resolution attempt count and escalation time on Features (R5.1, R5.4). No data step.
+        11 => SchemaV12.FeatureColumns.Select(c => (SchemaV12.Table, c.Name, c.Add(provider, SchemaV12.Table, c.Name))),
         _ => [],
     };
 

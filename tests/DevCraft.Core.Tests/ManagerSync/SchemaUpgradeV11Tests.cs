@@ -39,7 +39,7 @@ public class SchemaUpgradeV11Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(11, context.SchemaInfo.Select(s => s.Version).Single());
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Select(s => s.Version).Single());
             var shapeAfter = SchemaShapes.Describe(context);
             foreach (var table in NewTables)
             {
