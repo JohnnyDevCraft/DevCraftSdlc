@@ -5,14 +5,15 @@ namespace DevCraft.Core.Tests.BoundedReads;
 
 public class BoundedReadReferenceTests
 {
+    /// <summary>The routes as the running service reports them: with their <c>:guid</c> constraints.</summary>
     private static string Reference() => ApiReferenceWriter.Render("http://127.0.0.1:5517", "/data/api-token",
     [
-        new("GET", FeatureReadRoutes.Pattern(FeatureReadRoutes.LogsTemplate)),
-        new("GET", FeatureReadRoutes.Pattern(FeatureReadRoutes.LogSummaryTemplate)),
-        new("GET", FeatureReadRoutes.Pattern(FeatureReadRoutes.LogEntryTemplate)),
-        new("GET", FeatureReadRoutes.Pattern(FeatureReadRoutes.BootstrapTemplate)),
-        new("GET", FeatureReadRoutes.Pattern(FeatureReadRoutes.ResourceTemplate)),
-        new("GET", FeatureReadRoutes.Pattern(FeatureReadRoutes.HandoffTemplate)),
+        new("GET", FeatureReadRoutes.Prefix + FeatureReadRoutes.LogsTemplate),
+        new("GET", FeatureReadRoutes.Prefix + FeatureReadRoutes.LogSummaryTemplate),
+        new("GET", FeatureReadRoutes.Prefix + FeatureReadRoutes.LogEntryTemplate),
+        new("GET", FeatureReadRoutes.Prefix + FeatureReadRoutes.BootstrapTemplate),
+        new("GET", FeatureReadRoutes.Prefix + FeatureReadRoutes.ResourceTemplate),
+        new("GET", FeatureReadRoutes.Prefix + FeatureReadRoutes.HandoffTemplate),
     ]);
 
     [Fact]
@@ -20,11 +21,11 @@ public class BoundedReadReferenceTests
     {
         var text = Reference();
 
-        Assert.Contains("| `GET /api/features/{id}/logs` | `limit=`", text, StringComparison.Ordinal);
-        Assert.Contains("| `GET /api/features/{id}/logs/{logId}` | `offset=`", text, StringComparison.Ordinal);
-        Assert.Contains("| `GET /api/features/{id}/bootstrap` | `runId=`", text, StringComparison.Ordinal);
-        Assert.Contains("| `GET /api/features/{id}/resources/{kind}/{resourceId}` | `runId=`", text, StringComparison.Ordinal);
-        Assert.Contains("| `GET /api/features/{id}/handoff` | `runId=`", text, StringComparison.Ordinal);
+        Assert.Contains("| `GET /api/features/{id:guid}/logs` | `limit=`", text, StringComparison.Ordinal);
+        Assert.Contains("| `GET /api/features/{id:guid}/logs/{logId:guid}` | `offset=`", text, StringComparison.Ordinal);
+        Assert.Contains("| `GET /api/features/{id:guid}/bootstrap` | `runId=`", text, StringComparison.Ordinal);
+        Assert.Contains("| `GET /api/features/{id:guid}/resources/{kind}/{resourceId}` | `runId=`", text, StringComparison.Ordinal);
+        Assert.Contains("| `GET /api/features/{id:guid}/handoff` | `runId=`", text, StringComparison.Ordinal);
     }
 
     [Fact]

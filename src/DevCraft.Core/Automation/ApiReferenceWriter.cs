@@ -8,7 +8,7 @@ public sealed record ApiEndpointInfo(string Method, string Route);
 /// Writes <c>~/.DevCraft/DevCraft-API.md</c> (R2.7, ANALYSIS-012): every mapped endpoint, the token-file rule (never the
 /// token), hand-written guidance with <c>curl</c> examples, and the operations that need the operator's approval.
 /// </summary>
-public static class ApiReferenceWriter
+public static partial class ApiReferenceWriter
 {
     public const string FileName = "DevCraft-API.md";
 
@@ -78,7 +78,9 @@ public static class ApiReferenceWriter
             var approval = endpoint.Method == "DELETE" || ApprovalPrefixes.Any(p => endpoint.Route.StartsWith(p, StringComparison.OrdinalIgnoreCase) && endpoint.Method != "GET")
                 ? "ask first"
                 : "";
-            text.AppendLine($"| `{key}` | {QueryParameters.GetValueOrDefault(key, "")} | {approval} |");
+            // The service reports routes with their constraints ({id:guid}); the parameter table is keyed without them.
+            var parameters = QueryParameters.GetValueOrDefault($"{endpoint.Method} {RouteConstraint().Replace(endpoint.Route, "{$1}")}", "");
+            text.AppendLine($"| `{key}` | {parameters} | {approval} |");
         }
 
         return text.ToString().ReplaceLineEndings("\n");
@@ -104,6 +106,9 @@ public static class ApiReferenceWriter
             DevCraft's default agent prompts use this order. When DevCraft is upgraded, existing agent personas are left unchanged; DevCraft's runtime prompt still sends every agent down this path, and operators may refresh personas from the new defaults.
             """;
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\{(\w+):[^}]+\}")]
+    private static partial System.Text.RegularExpressions.Regex RouteConstraint();
 
     /// <summary>Writes the reference into the profile folder when its content changed; returns whether it wrote.</summary>
     public static bool Write(string profileFolder, string content)

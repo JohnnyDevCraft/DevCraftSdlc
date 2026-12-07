@@ -64,7 +64,7 @@ public sealed class LogIndexApiTests : IClassFixture<ServiceFactory>
     {
         var featureId = FeatureSeed.Feature(_factory);
         FeatureSeed.Comments(_factory, featureId, 12, start: FeatureSeed.Base);
-        var updated = _factory.WithDb(db => db.Database.ExecuteSqlRaw($"UPDATE FeatureLogs SET LogDate = '2026-03-01 12:00:00' WHERE FeatureId = '{featureId.ToString().ToUpperInvariant()}'"));
+        var updated = _factory.WithDb(db => db.Database.ExecuteSqlRaw("UPDATE FeatureLogs SET LogDate = '2026-03-01 12:00:00' WHERE FeatureId = {0}", featureId.ToString().ToUpperInvariant()));
         Assert.Equal(12, updated);
 
         var first = await Traverse(featureId, "limit=5");
