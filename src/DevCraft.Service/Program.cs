@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
@@ -58,6 +57,10 @@ builder.Services.AddSingleton<TickCoordinator>();
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = ServiceShutdown.HostTimeout);
 builder.Services.AddSingleton<RunEndpoints.Reporter>();
 builder.Services.AddSingleton<OperationRunner>();
+// Bounded, lossless Feature reads (WI-8): one cursor key per process, the token for redacting served text.
+builder.Services.AddSingleton(_ => DevCraft.Core.FeatureReads.LogCursor.CreateRandom());
+builder.Services.AddSingleton(sp => new DevCraft.Core.FeatureReads.FeatureReadService(
+    sp.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<DevCraftDbContext>>(), environment.Token, sp.GetRequiredService<DevCraft.Core.FeatureReads.LogCursor>()));
 builder.Services.AddSingleton<FeatureOperations>();
 builder.Services.AddSingleton<WorkItemOperations>();
 builder.Services.AddHttpClient("trello", client => client.Timeout = TimeSpan.FromSeconds(30));
@@ -184,6 +187,7 @@ app.MapPost("/api/loop/tick", async (TickCoordinator tick) => Results.Ok(await t
 
 RunEndpoints.Map(app);
 FeatureEndpoints.Map(app);
+FeatureReadEndpoints.Map(app);
 WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
 TrelloEndpoints.Map(app);
