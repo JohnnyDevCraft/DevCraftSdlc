@@ -15,6 +15,9 @@ public partial interface IDevCraftApiClient
     /// <summary><c>GET /api/features/{id}/context</c>: everything an agent needs about the Feature.</summary>
     Task<ApiResult<JsonObject>> GetFeatureContextAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary><c>GET /api/features/{id}/bootstrap</c>: the bounded starting point for an agent (WI-8).</summary>
+    Task<ApiResult<JsonObject>> GetFeatureBootstrapAsync(Guid id, Guid? runId = null, CancellationToken cancellationToken = default);
+
     Task<ApiResult> SaveFeatureDocAsync(Guid id, FileType type, string contents, CancellationToken cancellationToken = default);
 
     /// <summary>Posts an operator comment to the Feature log.</summary>
