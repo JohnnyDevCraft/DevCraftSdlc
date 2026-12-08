@@ -28,7 +28,8 @@ Builds on 2.0.0-beta.14. The version number is assigned at release.
 - The agent timeout now bounds every managed Feature run, attended or not.
 - Claude Code Feature runs on macOS and Linux get hooks that detect the agent sitting at its prompt. After a 5-minute
   grace with no input from you, DevCraft saves the agent's last message (sanitized), stops the session safely, and the
-  run ends with the new `InputWait` reason. Codex, Windows, argument sets with `--settings` or `--bare`, and the Claude
+  run ends with the new `InputWait` reason. The agent working again (any tool use, for example after you answer a
+  permission prompt) clears the wait, and a new wait restarts the grace. The hook files are removed when the run ends. Codex, Windows, argument sets with `--settings` or `--bare`, and the Claude
   Code trust dialog stay timeout-only. See [docs/terminals.md](../terminals.md).
 
 ## Database

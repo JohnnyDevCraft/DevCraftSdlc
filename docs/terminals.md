@@ -147,17 +147,22 @@ into the window; that is optional and never required.
   the limit.
 - **Why a blocked Feature is not moving.** The Board, Feature details and the CLI show one reason: waiting for Run, Run
   queued, no Blocked agent, limit reached, copy quarantined, Blocked run running, or awaiting operator (a Blocked run
-  already tried this block, or there is no working copy).
+  already tried this block, or there is no working copy). At level None the limit is never the reason shown, because it
+  does not bind there.
 
-**The Claude Code wait signal.** For Feature runs of `claude` on macOS and Linux, DevCraft adds a per-run `--settings`
-file and `--disallowedTools AskUserQuestion`. The settings run a small DevCraft-written hook script from the private runs
-folder: `Stop` records the agent's last message, `UserPromptSubmit` (anything you type) clears the markers, and
-`Notification` for `idle_prompt`, `permission_prompt` or `elicitation_dialog` writes a wait marker. A wait marker that
-stands for 5 minutes (a constant, not a setting) with no input from you, on a run that has not reported, is a confirmed
-wait: DevCraft saves the last message, sanitized and labelled as the agent's last message, stops the session with the
+**The Claude Code wait signal.** For Feature runs of `claude` on macOS and Linux, DevCraft adds
+`--disallowedTools AskUserQuestion` and a per-run `--settings` file, in that order (`--disallowedTools` takes several
+values, so the single-value `--settings` always comes last). The settings run a small DevCraft-written hook script from
+the private runs folder: `Stop` records the agent's last message, `UserPromptSubmit` (anything you type) clears the
+markers, `PreToolUse` and `PostToolUse` (the agent working again, for example after you answer a permission prompt)
+clear the wait marker, and `Notification` for `idle_prompt`, `permission_prompt` or `elicitation_dialog` writes a wait
+marker if none stands. A wait marker that stands for 5 minutes (a constant, not a setting) with no input from you, on a
+run that has not reported, is a confirmed wait; a marker written again restarts the 5 minutes, even between two loop
+passes. Then DevCraft saves the last message, sanitized and labelled as the agent's last message, stops the session with the
 normal stop sequence, and ends the run with `InputWait`. Claude Code sends `idle_prompt` about 60 s after a turn ends,
 so a confirmed wait comes about 6 minutes after the agent stopped. A long build or tool call never writes a marker and is
-never stopped by this. A report that arrives first always wins. Verified with Claude Code 2.1.337.
+never stopped by this. A report that arrives first always wins. The hook files are removed when the run ends. Verified
+with Claude Code 2.1.337.
 
 **Timeout only.** These have no verified wait signal and end only at the timeout: Codex, every run on Windows, a Claude
 Code system whose interactive arguments already pass `--settings` or `--bare` (DevCraft logs this once per run), and the
