@@ -77,6 +77,13 @@ public static class BlockedState
             return BlockedReason.RunQueued;
         }
 
+        if (facts.Automation == AutomationLevel.None)
+        {
+            // At level None only the operator's Run starts a resolver and the limit does not bind it (R5.5, A14), so the
+            // limit is never the reason shown (PR #11 review nit 2).
+            return facts.ResolverTried ? BlockedReason.AwaitingOperator : BlockedReason.WaitingForRun;
+        }
+
         if (facts.LimitReached)
         {
             return BlockedReason.LimitReached;

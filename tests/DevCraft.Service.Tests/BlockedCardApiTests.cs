@@ -45,6 +45,8 @@ public class BlockedCardApiTests : IClassFixture<ServiceFactory>
                 item.AutomationLevel = AutomationLevel.Gated;
                 break;
             case "LimitReached":
+                // Gated with a gated agent: at level None the limit never binds, so it is never the reason (PR #11 review nit 2).
+                item.AutomationLevel = AutomationLevel.Gated;
                 feature.ResolutionAttempts = 99;
                 break;
             case "Quarantined":

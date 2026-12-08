@@ -30,6 +30,8 @@ public class BlockedStateTests
         { "running", BlockedReason.ResolverRunning },
         { "tried", BlockedReason.AwaitingOperator },
         { "no-copy", BlockedReason.AwaitingOperator },
+        { "none-limit", BlockedReason.WaitingForRun },
+        { "none-limit-tried", BlockedReason.AwaitingOperator },
     };
 
     [Theory]
@@ -47,6 +49,9 @@ public class BlockedStateTests
             "quarantined" => Facts(quarantined: true),
             "running" => Facts(running: true, limit: true),
             "tried" => Facts(tried: true),
+            // PR #11 review nit 2: at level None the limit does not bind (R5.5, A14), so it is never the reason shown.
+            "none-limit" => Facts(automation: AutomationLevel.None, limit: true),
+            "none-limit-tried" => Facts(automation: AutomationLevel.None, limit: true, tried: true),
             _ => Facts(copy: false),
         };
 
