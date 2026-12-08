@@ -49,6 +49,9 @@ jobs:
           cache: npm
           cache-dependency-path: src/DevCraft.UI/package-lock.json
 
+      - name: Check version matches Directory.Build.props
+        run: npm run version:check
+
       - name: Install
         run: npm ci
 
@@ -95,6 +98,9 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Sync version from Directory.Build.props
+        run: npm run version:sync
 
       - name: Build installers
         run: npm run ${{ matrix.script }}

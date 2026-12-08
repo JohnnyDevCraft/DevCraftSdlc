@@ -12,10 +12,10 @@ DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://ra
 
 The installer creates `~/.DevCraft`, copies the DevCraft binary and profile seed files into it, preserves an existing `soul.md`, and adds `~/.DevCraft` to the shell path.
 
-By default, the installer chooses the highest published DevCraft SemVer release, including prereleases such as beta builds. To install a specific release, set `DEVCRAFT_VERSION`, for example:
+By default, the installer chooses the highest published DevCraft SemVer release, including prereleases such as beta builds. To install a specific release, set `DEVCRAFT_VERSION`. Replace `<version>` with a version from the [Releases page](https://github.com/JohnnyDevCraft/DevCraftSdlc/releases), without the leading `v`:
 
 ```sh
-DEVCRAFT_VERSION="2.0.0-beta.14" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
+DEVCRAFT_VERSION="<version>" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
 ```
 
 After installation, refresh your shell:
@@ -38,10 +38,10 @@ Run the same command again to upgrade. It replaces `devcraft.exe`, even while De
 
 The command works in both Windows PowerShell 5.1 and PowerShell 7. Set `DEVCRAFT_NO_MODIFY_PATH` to any value before running the installer to leave the user PATH unchanged.
 
-To install a specific release, set `DEVCRAFT_VERSION` before running the installer:
+To install a specific release, set `DEVCRAFT_VERSION` before running the installer. Replace `<version>` with a version from the [Releases page](https://github.com/JohnnyDevCraft/DevCraftSdlc/releases), without the leading `v`:
 
 ```powershell
-$env:DEVCRAFT_VERSION="2.0.0-beta.14"; $env:DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc"; iwr https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.ps1 -UseB | iex
+$env:DEVCRAFT_VERSION="<version>"; $env:DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc"; iwr https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.ps1 -UseB | iex
 ```
 
 Open a new PowerShell window after installation, then run:
@@ -180,15 +180,22 @@ See [MANAGER-SETUP.md](MANAGER-SETUP.md) for setup, what is sent, remote directi
 
 ## Release
 
-DevCraft releases are published from Git tags.
+`Directory.Build.props` holds the one product version. The CLI, the service, the core library and the desktop app all
+report it, and the tests compare everything that reports a version with it.
 
-1. Push the repository to GitHub.
-2. Commit and push these changes.
-3. Create and push a version tag:
+A merge to `master` publishes that version. The Release workflow tests the commit, publishes self-contained binaries for
+macOS, Linux and Windows (each packaged with the `profile` seed folder and the installer script), builds the desktop
+installers, and attaches everything to a GitHub Release. The workflow creates the `v<version>` tag on the merged commit.
+If that version's tag already exists, the merge publishes nothing.
 
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
+A pushed `v*.*.*` tag also runs the workflow, and it must match the `<Version>` in `Directory.Build.props` or the run
+fails. Do not create the tag or the GitHub Release by hand before the merge: the workflow then sees the tag and skips
+publishing, which leaves a release with no assets.
 
-GitHub Actions will test the project, publish self-contained binaries for macOS, Linux, and Windows, package each binary with the `profile` seed folder and installer script, and attach the packages to the GitHub Release.
+### Bumping the version
+
+1. Set the new version in the `<Version>` element of `Directory.Build.props` (`X.Y.Z` or `X.Y.Z-prerelease`).
+2. Run `npm run version:sync` in `src/DevCraft.UI`. It copies the version into `package.json` and `package-lock.json`;
+   CI fails with `npm run version:check` if you forget.
+3. Add the release notes as `docs/release-notes/<version>.md`.
+4. Commit, open a pull request and merge it to `master`.

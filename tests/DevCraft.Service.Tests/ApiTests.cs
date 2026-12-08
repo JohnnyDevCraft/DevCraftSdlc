@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DevCraft.Cli.Tests.Versioning;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -144,7 +145,7 @@ public class ApiTests : IClassFixture<ServiceFactory>
     {
         var health = await _factory.CreateClient().GetFromJsonAsync<JsonObject>("/api/health");
 
-        Assert.Equal("2.0.0-beta.14", health!["version"]!.GetValue<string>());
+        Assert.Equal(ProductVersionFile.Read(ProductVersionFile.RepoPropsPath()), health!["version"]!.GetValue<string>());
     }
 
     [Fact]

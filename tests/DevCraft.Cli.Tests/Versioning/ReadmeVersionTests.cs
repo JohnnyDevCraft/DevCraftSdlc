@@ -1,0 +1,77 @@
+using System.Text.RegularExpressions;
+
+namespace DevCraft.Cli.Tests.Versioning;
+
+/// <summary>
+/// The README never presents a specific release as current, describes how a merge to master publishes the props
+/// version, and documents the one bump operation; doc headings carry no version (WI-136). Keyword checks, not prose
+/// snapshots.
+/// </summary>
+public sealed class ReadmeVersionTests
+{
+    private static string RepoText(string relative) =>
+        File.ReadAllText(Path.Combine(Path.GetDirectoryName(ProductVersionFile.RepoPropsPath())!, relative))
+            .Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    private static string[] ReadmeLines() => RepoText("README.md").Split('\n');
+
+    private static string ReleaseSection()
+    {
+        string readme = RepoText("README.md");
+        int start = readme.IndexOf("\n## Release\n", StringComparison.Ordinal);
+        Assert.True(start >= 0, "README.md has no '## Release' section.");
+        int end = readme.IndexOf("\n## ", start + 1, StringComparison.Ordinal);
+        return end < 0 ? readme[start..] : readme[start..end];
+    }
+
+    [Fact]
+    public void ReadmeInstallerExamplesUsePlaceholder()
+    {
+        string[] lines = ReadmeLines();
+
+        Assert.Single(lines, line => line.StartsWith("DEVCRAFT_VERSION=\"<version>\" ", StringComparison.Ordinal));
+        Assert.Single(lines, line => line.StartsWith("$env:DEVCRAFT_VERSION=\"<version>\";", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ReadmeHasNoLiteralInstallerVersion()
+    {
+        Regex literal = new("DEVCRAFT_VERSION=[\"']?\\d");
+
+        Assert.DoesNotContain(ReadmeLines(), line => literal.IsMatch(line));
+    }
+
+    [Fact]
+    public void ReadmeReleaseSectionDescribesMasterPublishFlow()
+    {
+        string release = ReleaseSection();
+
+        Assert.Contains("merge to `master`", release);
+        Assert.Contains("must match the `<Version>` in `Directory.Build.props`", release);
+        Assert.Contains("Do not create the tag or the GitHub Release by hand", release);
+    }
+
+    [Fact]
+    public void ReadmeDocumentsSingleBumpOperation()
+    {
+        string release = ReleaseSection();
+        int bump = release.IndexOf("### Bumping the version", StringComparison.Ordinal);
+
+        Assert.True(bump >= 0, "README.md '## Release' has no '### Bumping the version' steps.");
+        string steps = release[bump..];
+        Assert.Contains("`Directory.Build.props`", steps);
+        Assert.Contains("npm run version:sync", steps);
+        Assert.Contains("docs/release-notes/", steps);
+        Assert.Contains("merge", steps);
+    }
+
+    [Theory]
+    [InlineData("MANAGER-SETUP.md")]
+    [InlineData("docs/parity-inventory.md")]
+    public void DocHeadingsCarryNoVersion(string relative)
+    {
+        string heading = RepoText(relative).Split('\n')[0];
+
+        Assert.DoesNotMatch(new Regex(@"\d+\.\d+\.\d+"), heading);
+    }
+}

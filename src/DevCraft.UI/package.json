@@ -1,17 +1,19 @@
 {
   "name": "devcraft-ui",
-  "version": "2.0.0-beta.14",
+  "version": "2.0.0-beta.17",
   "scripts": {
     "ng": "ng",
     "serve": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test --watch=false",
-    "start": "ng build && electron .",
-    "dist": "ng build && electron-builder --publish never",
-    "dist:mac": "ng build && electron-builder --mac --publish never",
-    "dist:win": "ng build && electron-builder --win --publish never",
-    "dist:linux": "ng build && electron-builder --linux --publish never"
+    "test": "node --test scripts/sync-version.test.mjs && ng test --watch=false",
+    "version:sync": "node scripts/sync-version.mjs",
+    "version:check": "node scripts/sync-version.mjs --check",
+    "start": "npm run version:sync && ng build && electron .",
+    "dist": "npm run version:sync && ng build && electron-builder --publish never",
+    "dist:mac": "npm run version:sync && ng build && electron-builder --mac --publish never",
+    "dist:win": "npm run version:sync && ng build && electron-builder --win --publish never",
+    "dist:linux": "npm run version:sync && ng build && electron-builder --linux --publish never"
   },
   "private": true,
   "packageManager": "npm@11.19.1",
