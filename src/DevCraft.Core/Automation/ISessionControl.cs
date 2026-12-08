@@ -47,11 +47,12 @@ public interface ISessionControl
     void CloseWindow(SessionIdentity identity);
 
     /// <summary>
-    /// The run's Claude Code hooks wrote a wait marker (<c>.wait</c>): the agent sits at its prompt. Cleared by operator
-    /// input. A signal only; the engine acts on it after the input-wait grace (WI-133 R6.3, PD8). False by default for
-    /// sessions with no verified signal.
+    /// When the run's Claude Code hooks wrote the wait marker (<c>.wait</c>) that stands now, or null when there is none:
+    /// the agent sits at its prompt. Operator input or agent activity removes it. A signal only; the engine acts on it
+    /// after the input-wait grace, restarted whenever this time changes (WI-133 R6.3, PD8; PR #11 review 3). Null by
+    /// default for sessions with no verified signal.
     /// </summary>
-    bool WaitRecorded(SessionIdentity identity) => false;
+    DateTime? WaitRecordedAt(SessionIdentity identity) => null;
 
     /// <summary>The agent's last message as its Stop hook recorded it (<c>.last</c>), unsanitized; null when none.</summary>
     string? LastMessage(SessionIdentity identity) => null;

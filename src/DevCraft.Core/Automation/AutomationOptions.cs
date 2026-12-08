@@ -45,10 +45,11 @@ public sealed class AutomationOptions
     private bool _stopping;
 
     /// <summary>
-    /// When the loop first saw each open run's wait marker, on the engine clock (WI-133 PD8). Runtime state shared by the
-    /// engines of successive ticks, like <see cref="Stopping"/>; a restart starts the grace again.
+    /// When the loop first saw each open run's current wait marker, on the engine clock, with the marker's write time
+    /// (WI-133 PD8; PR #11 review 3). Runtime state shared by the engines of successive ticks, like <see cref="Stopping"/>;
+    /// a restart starts the grace again.
     /// </summary>
-    public System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTime> InputWaitsSeen { get; } = new();
+    public System.Collections.Concurrent.ConcurrentDictionary<Guid, InputWaitSeen> InputWaitsSeen { get; } = new();
 
     public string ApiBaseUrl { get; set; } = "http://127.0.0.1:5517";
     public string ApiToken { get; set; } = "";
@@ -94,3 +95,6 @@ public sealed class AutomationOptions
         Soul = soul,
     };
 }
+
+/// <summary>A wait marker as the loop saw it: the marker's write time and, on the engine clock, when the loop first saw that marker.</summary>
+public readonly record struct InputWaitSeen(DateTime RecordedAt, DateTime SeenAt);

@@ -27,7 +27,23 @@ public class InputWaitSignalTests
     {
         var command = AgentCommandBuilder.BuildInteractive(Claude(), "opus", null, "/data/prompts/run.md", Unix, waitSettingsFile: "/data/runs/abc.settings.json");
 
-        Assert.Contains("--dangerously-skip-permissions --settings '/data/runs/abc.settings.json' --disallowedTools AskUserQuestion --model 'opus'", command);
+        Assert.Contains("--dangerously-skip-permissions --disallowedTools AskUserQuestion --settings '/data/runs/abc.settings.json' --model 'opus'", command);
+    }
+
+    /// <summary>
+    /// PR #11 review 1: --disallowedTools is variadic, so it must never be the last option before the opening message.
+    /// With no model and no thinking level, the single-value --settings still sits right before the message.
+    /// </summary>
+    [Fact]
+    public void ClaudeFeatureRun_NoModelNoThinking_OpeningMessageFollowsSingleValueSettings()
+    {
+        var system = Claude();
+        system.ModelArg = "";
+
+        var command = AgentCommandBuilder.BuildInteractive(system, "", null, "/data/prompts/run.md", Unix, waitSettingsFile: "/data/runs/abc.settings.json");
+
+        var opening = Unix.Quote(AgentCommandBuilder.OpeningMessage("/data/prompts/run.md", operatorPresent: false));
+        Assert.EndsWith($"--disallowedTools AskUserQuestion --settings '/data/runs/abc.settings.json' {opening}", command);
     }
 
     [Fact]
@@ -72,13 +88,26 @@ public class InputWaitSignalTests
     [Fact]
     public void Settings_HasStopPromptAndNotificationHooks_RunningTheRunScript()
     {
-        var settings = JsonNode.Parse(InputWaitSignal.Settings("/data/runs/abc.hook.sh", Unix))!["hooks"]!;
+        var settings = JsonNode.Parse(InputWaitSignal.Settings("/data/runs/abc.hook.sh"))!["hooks"]!;
 
         Assert.Contains("'/data/runs/abc.hook.sh' stop", settings["Stop"]![0]!["hooks"]![0]!["command"]!.GetValue<string>());
         Assert.Contains("'/data/runs/abc.hook.sh' prompt", settings["UserPromptSubmit"]![0]!["hooks"]![0]!["command"]!.GetValue<string>());
         var notification = settings["Notification"]![0]!;
         Assert.Equal("idle_prompt|permission_prompt|elicitation_dialog", notification["matcher"]!.GetValue<string>());
         Assert.Contains("'/data/runs/abc.hook.sh' wait", notification["hooks"]![0]!["command"]!.GetValue<string>());
+    }
+
+    /// <summary>PR #11 review 2: any tool use after a permission prompt or an elicitation is agent activity and clears the wait.</summary>
+    [Theory]
+    [InlineData("PreToolUse")]
+    [InlineData("PostToolUse")]
+    public void Settings_ToolUseHooks_RunTheActiveWord_ForEveryTool(string hook)
+    {
+        var settings = JsonNode.Parse(InputWaitSignal.Settings("/data/runs/abc.hook.sh"))!["hooks"]!;
+
+        var entry = settings[hook]![0]!;
+        Assert.Equal("*", entry["matcher"]!.GetValue<string>());
+        Assert.Contains("'/data/runs/abc.hook.sh' active", entry["hooks"]![0]!["command"]!.GetValue<string>());
     }
 
     [Fact]
@@ -113,7 +142,7 @@ public class InputWaitSignalTests
 
         using var directory = new TestDirectory();
         var markers = SessionMarkers.For(directory.Path, Guid.NewGuid());
-        File.WriteAllText(markers.Hook, InputWaitSignal.HookScript(markers, Unix));
+        File.WriteAllText(markers.Hook, InputWaitSignal.HookScript(markers));
 
         Sh(markers.Hook, "stop", """{"last_assistant_message":"A or B?"}""");
         Assert.Contains("A or B?", File.ReadAllText(markers.Last));
@@ -128,6 +157,49 @@ public class InputWaitSignalTests
         Assert.False(File.Exists(markers.Last));
     }
 
+    /// <summary>PR #11 review 2: answering a permission prompt is not a prompt submit; the next tool use clears the wait.</summary>
+    [Fact]
+    public void HookScript_PermissionPrompt_ThenToolUse_ClearsWait_KeepsLast()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var directory = new TestDirectory();
+        var markers = SessionMarkers.For(directory.Path, Guid.NewGuid());
+        File.WriteAllText(markers.Hook, InputWaitSignal.HookScript(markers));
+        Sh(markers.Hook, "stop", """{"last_assistant_message":"A or B?"}""");
+        Sh(markers.Hook, "wait", """{"notification_type":"permission_prompt"}""");
+        Assert.True(File.Exists(markers.Wait));
+
+        Sh(markers.Hook, "active", """{"tool_name":"Bash"}""");
+
+        Assert.False(File.Exists(markers.Wait));
+        Assert.True(File.Exists(markers.Last));
+    }
+
+    /// <summary>PR #11 review 3: a repeated notification leaves the marker's write time alone, so it never extends the grace.</summary>
+    [Fact]
+    public void HookScript_RepeatedWait_KeepsTheFirstWriteTime()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var directory = new TestDirectory();
+        var markers = SessionMarkers.For(directory.Path, Guid.NewGuid());
+        File.WriteAllText(markers.Hook, InputWaitSignal.HookScript(markers));
+        Sh(markers.Hook, "wait", """{"notification_type":"idle_prompt"}""");
+        var first = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(markers.Wait, first);
+
+        Sh(markers.Hook, "wait", """{"notification_type":"idle_prompt"}""");
+
+        Assert.Equal(first, File.GetLastWriteTimeUtc(markers.Wait));
+    }
+
     [Fact]
     public void UnixSessionControl_ReadsAndClearsWaitMarkers()
     {
@@ -136,16 +208,25 @@ public class InputWaitSignalTests
         var markers = SessionMarkers.For(directory.Path, runId);
         var sessions = new UnixSessionControl(directory.Path, new FakeProcessTable(), TimeSpan.FromSeconds(1), sleep: _ => { });
         var identity = new SessionIdentity(runId, 1, DateTime.UtcNow, 1, "t", null, null);
-        Assert.False(sessions.WaitRecorded(identity));
+        Assert.Null(sessions.WaitRecordedAt(identity));
         File.WriteAllText(markers.Wait, "");
+        var written = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(markers.Wait, written);
         File.WriteAllText(markers.Last, """{"last_assistant_message":"A or B?"}""");
+        File.WriteAllText(markers.Last + ".tmp", "");
+        File.WriteAllText(markers.Hook, "");
+        File.WriteAllText(markers.Settings, "");
 
-        Assert.True(sessions.WaitRecorded(identity));
+        Assert.Equal(written, sessions.WaitRecordedAt(identity));
         Assert.Equal("A or B?", sessions.LastMessage(identity));
         sessions.ClearWaitMarkers(identity);
 
+        // PR #11 review nit 4: closing the run removes every hook file, not only the wait and last markers.
         Assert.False(File.Exists(markers.Wait));
         Assert.False(File.Exists(markers.Last));
+        Assert.False(File.Exists(markers.Last + ".tmp"));
+        Assert.False(File.Exists(markers.Hook));
+        Assert.False(File.Exists(markers.Settings));
     }
 }
 

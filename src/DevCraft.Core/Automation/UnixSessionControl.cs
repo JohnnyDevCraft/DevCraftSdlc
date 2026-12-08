@@ -42,7 +42,8 @@ public sealed class UnixSessionControl(
 
     public bool ExitRecorded(SessionIdentity identity) => File.Exists(Markers(identity).Exit);
 
-    public bool WaitRecorded(SessionIdentity identity) => File.Exists(Markers(identity).Wait);
+    public DateTime? WaitRecordedAt(SessionIdentity identity) =>
+        Markers(identity).Wait is var wait && File.Exists(wait) ? File.GetLastWriteTimeUtc(wait) : null;
 
     public string? LastMessage(SessionIdentity identity) => Markers(identity).ReadLastMessage();
 

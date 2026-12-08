@@ -100,7 +100,7 @@ public sealed partial class AutomationEngine
                 : run.Reported ? (run.ReportedAt ?? now) + options.ReportSettle : null;
             if (due is null && options.InputWaitsSeen.TryGetValue(run.Id, out var seen))
             {
-                due = seen + InputWaitGrace;
+                due = seen.SeenAt + InputWaitGrace;
             }
 
             if (due is { } at)
@@ -191,18 +191,22 @@ public sealed partial class AutomationEngine
     /// <summary>
     /// A confirmed wait (WI-133 PD8, R6.3): a Feature run's wait marker has stood <see cref="InputWaitGrace"/>, on the
     /// engine clock from when the loop first saw it, and the run still has not reported. Operator input clears the
-    /// marker and so the grace (R1.6). Without a marker nothing happens: silence is never a wait (R6.5).
+    /// marker and so the grace (R1.6); a marker written again since the last tick (a new write time) restarts the grace
+    /// even when no tick saw it missing (PR #11 review 3). Without a marker nothing happens: silence is never a wait (R6.5).
     /// </summary>
     private bool InputWaitConfirmed(AgentRun run, SessionIdentity identity, DateTime now)
     {
-        if (run.FeatureId is null || !sessions.WaitRecorded(identity))
+        if (run.FeatureId is null || sessions.WaitRecordedAt(identity) is not { } recordedAt)
         {
             options.InputWaitsSeen.TryRemove(run.Id, out _);
             return false;
         }
 
-        var seen = options.InputWaitsSeen.GetOrAdd(run.Id, now);
-        if (now - seen < InputWaitGrace)
+        var seen = options.InputWaitsSeen.AddOrUpdate(
+            run.Id,
+            _ => new InputWaitSeen(recordedAt, now),
+            (_, old) => old.RecordedAt == recordedAt ? old : new InputWaitSeen(recordedAt, now));
+        if (now - seen.SeenAt < InputWaitGrace)
         {
             return false;
         }

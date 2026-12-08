@@ -102,7 +102,11 @@ internal sealed class FakeAgentLauncher : IAgentLauncher, ISessionControl
     /// <summary>The last message the Stop hook recorded, per run.</summary>
     public Dictionary<Guid, string> LastMessages { get; } = [];
 
-    public bool WaitRecorded(SessionIdentity identity) => Waiting.Contains(identity.RunId);
+    /// <summary>The wait marker's write time per run; a run in <see cref="Waiting"/> without one reports a fixed time.</summary>
+    public Dictionary<Guid, DateTime> WaitTimes { get; } = [];
+
+    public DateTime? WaitRecordedAt(SessionIdentity identity) =>
+        Waiting.Contains(identity.RunId) ? WaitTimes.GetValueOrDefault(identity.RunId) : null;
 
     public string? LastMessage(SessionIdentity identity) => LastMessages.GetValueOrDefault(identity.RunId);
 

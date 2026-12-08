@@ -95,8 +95,8 @@ public sealed class ShellAgentLauncher(
     {
         if (InputWaitSignal.Applies(launch.System, launch.FeatureRun, _platform))
         {
-            WritePrivate(markers.Hook, InputWaitSignal.HookScript(markers, shell), OwnerOnly);
-            WritePrivate(markers.Settings, InputWaitSignal.Settings(markers.Hook, shell), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            WritePrivate(markers.Hook, InputWaitSignal.HookScript(markers), OwnerOnly);
+            WritePrivate(markers.Settings, InputWaitSignal.Settings(markers.Hook), UnixFileMode.UserRead | UnixFileMode.UserWrite);
             return markers.Settings;
         }
 

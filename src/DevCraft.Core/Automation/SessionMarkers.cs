@@ -51,17 +51,22 @@ public sealed record SessionMarkers(string Base)
     /// <summary>Removes markers left by an earlier attempt with the same run id.</summary>
     public void Clear()
     {
-        foreach (var file in new[] { Pid, Go, Abort, Stop, Exit, Tty, Wait, Last, Hook, Settings })
+        foreach (var file in new[] { Pid, Go, Abort, Stop, Exit, Tty, Wait, Last, Last + ".tmp", Hook, Settings })
         {
             File.Delete(file);
         }
     }
 
-    /// <summary>Removes the wait and last-message markers when the run closes (WI-133 TASK-040).</summary>
+    /// <summary>
+    /// Removes the hook files when the run closes (WI-133 TASK-040): the wait and last-message markers, a <c>.last.tmp</c>
+    /// left by a failed move, and the run's hook script and settings (PR #11 review nit 4).
+    /// </summary>
     public void ClearWait()
     {
-        File.Delete(Wait);
-        File.Delete(Last);
+        foreach (var file in new[] { Wait, Last, Last + ".tmp", Hook, Settings })
+        {
+            File.Delete(file);
+        }
     }
 
     /// <summary>The most of a Stop payload read back.</summary>

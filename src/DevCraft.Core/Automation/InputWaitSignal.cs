@@ -7,9 +7,10 @@ namespace DevCraft.Core.Automation;
 /// <summary>
 /// The one provider with a verified input-wait signal (WI-133 R6.2, R6.3, TEST-087): Claude Code hooks, verified on
 /// 2.1.337. A per-run <c>--settings</c> file runs a DevCraft-written script on <c>Stop</c> (records the last message),
-/// <c>UserPromptSubmit</c> (operator input clears the markers) and <c>Notification</c> for <c>idle_prompt</c>,
-/// <c>permission_prompt</c> and <c>elicitation_dialog</c> (writes the wait marker). <c>--disallowedTools
-/// AskUserQuestion</c> takes away the question tool. No <c>Stop</c> continuation (PD1). Every other provider, Windows,
+/// <c>UserPromptSubmit</c> (operator input clears the markers), <c>PreToolUse</c> and <c>PostToolUse</c> (agent activity,
+/// such as work after an answered permission prompt or elicitation, clears the wait marker) and <c>Notification</c> for
+/// <c>idle_prompt</c>, <c>permission_prompt</c> and <c>elicitation_dialog</c> (writes the wait marker once, so its write
+/// time is when the wait began). <c>--disallowedTools AskUserQuestion</c> takes away the question tool. No <c>Stop</c> continuation (PD1). Every other provider, Windows,
 /// and argument sets that already pass <c>--settings</c> or <c>--bare</c> have no verified signal: timeout only.
 /// </summary>
 public static class InputWaitSignal
@@ -40,12 +41,16 @@ public static class InputWaitSignal
             .Any(token => token is "--settings" or "--bare" || token.StartsWith("--settings=", StringComparison.Ordinal));
     }
 
-    /// <summary>The arguments added after the system's interactive arguments.</summary>
+    /// <summary>
+    /// The arguments added after the system's interactive arguments. <c>--disallowedTools</c> takes every value up to the
+    /// next flag, so it goes first and the single-value <c>--settings</c> last: whatever follows (the model, or with no
+    /// model the opening message) is never read as a tool name (PR #11 review 1).
+    /// </summary>
     public static string Arguments(string settingsFile, IShellRunner shell) =>
-        $"--settings {shell.Quote(settingsFile)} --disallowedTools AskUserQuestion";
+        $"--disallowedTools AskUserQuestion --settings {shell.Quote(settingsFile)}";
 
-    /// <summary>The per-run settings file: three hooks, each running the run's script with its event word.</summary>
-    public static string Settings(string hookScript, IShellRunner shell)
+    /// <summary>The per-run settings file: each hook runs the run's script with its event word.</summary>
+    public static string Settings(string hookScript)
     {
         JsonArray Hook(string word, string? matcher = null)
         {
@@ -65,6 +70,8 @@ public static class InputWaitSignal
             {
                 ["Stop"] = Hook("stop"),
                 ["UserPromptSubmit"] = Hook("prompt"),
+                ["PreToolUse"] = Hook("active", "*"),
+                ["PostToolUse"] = Hook("active", "*"),
                 ["Notification"] = Hook("wait", NotificationMatcher),
             },
         };
@@ -76,7 +83,7 @@ public static class InputWaitSignal
     /// nothing (UserPromptSubmit output would reach the agent) and always exits 0, so it never blocks the agent. The
     /// Notification matcher is checked again against the payload in case a Claude Code version ignores it.
     /// </summary>
-    public static string HookScript(SessionMarkers markers, IShellRunner shell) => $$"""
+    public static string HookScript(SessionMarkers markers) => $$"""
         #!/bin/sh
         # DevCraft input-wait hook for one Feature run (WI-133). Written by DevCraft at launch; do not edit.
         umask 077
@@ -88,10 +95,13 @@ public static class InputWaitSignal
           prompt)
             cat > /dev/null
             rm -f "$last" "$wait" ;;
+          active)
+            cat > /dev/null
+            rm -f "$wait" ;;
           wait)
             payload=$(cat)
             case "$payload" in
-              *idle_prompt*|*permission_prompt*|*elicitation_dialog*) : > "$wait" ;;
+              *idle_prompt*|*permission_prompt*|*elicitation_dialog*) [ -e "$wait" ] || : > "$wait" ;;
             esac ;;
           *)
             cat > /dev/null ;;

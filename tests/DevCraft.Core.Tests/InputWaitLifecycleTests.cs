@@ -107,6 +107,31 @@ public class InputWaitLifecycleTests
         Assert.Null(Reload(h, run.Id).EndedAt);
     }
 
+    /// <summary>
+    /// PR #11 review 3: the operator replies and the agent goes idle again between two ticks, so the loop never sees the
+    /// marker missing. The new marker's write time restarts the grace.
+    /// </summary>
+    [Fact]
+    public async Task WaitMarker_RewrittenBetweenTicks_GraceRestarts()
+    {
+        using var h = new EngineHarness();
+        var (_, run, _) = await RunningAsync(h);
+        h.Launcher.Waiting.Add(run.Id);
+        h.Launcher.WaitTimes[run.Id] = h.Clock.UtcNow;
+        await TickAsync(h);
+        await TickAsync(h, TimeSpan.FromMinutes(4));
+
+        h.Launcher.WaitTimes[run.Id] = h.Clock.UtcNow;
+        await TickAsync(h, TimeSpan.FromMinutes(2));
+
+        Assert.Empty(h.Launcher.CallsOf("RequestStop"));
+        Assert.Null(Reload(h, run.Id).EndedAt);
+
+        await TickAsync(h, AutomationEngine.InputWaitGrace);
+        await TickAsync(h);
+        Assert.Equal(AgentRunEndReason.InputWait, Reload(h, run.Id).EndReason);
+    }
+
     [Fact]
     public async Task InputWait_Resolver_Escalates_FeatureStaysBlocked()
     {
