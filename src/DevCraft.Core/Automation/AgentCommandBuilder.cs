@@ -26,24 +26,41 @@ public static class AgentCommandBuilder
     /// The command for an interactive session (RT-13): the system's interactive arguments, the model and thinking
     /// level, and a short opening message that points the agent at the prompt file.
     /// </summary>
-    public static string BuildInteractive(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell, Mcp.McpLaunch? mcp = null)
+    /// <param name="waitSettingsFile">
+    /// The run's Claude Code hook settings, when <see cref="InputWaitSignal.Applies"/> (WI-133 TASK-037); the settings
+    /// and the question-tool ban go right after the interactive arguments.
+    /// </param>
+    public static string BuildInteractive(AgentSystem system, string? model, string? thinkingLevel, string promptFile, IShellRunner shell, Mcp.McpLaunch? mcp = null, bool operatorPresent = false, string? waitSettingsFile = null)
     {
-        var arguments = !string.IsNullOrWhiteSpace(system.InteractiveArguments)
+        var arguments = InteractiveArgumentsOf(system);
+        var parts = new List<string> { ExecutableToken(system, shell, OperatingSystem.IsWindows()) };
+        AddMcp(parts, system, mcp, shell);
+        parts.Add(arguments);
+        if (waitSettingsFile is not null)
+        {
+            parts.Add(InputWaitSignal.Arguments(waitSettingsFile, shell));
+        }
+
+        AddValue(parts, system.ModelArg, model, shell);
+        AddValue(parts, system.ThinkingLevelArg, thinkingLevel, shell);
+        parts.Add(shell.Quote(OpeningMessage(promptFile, operatorPresent)));
+        return string.Join(' ', parts);
+    }
+
+    /// <summary>The system's interactive arguments, else the known system's; throws when there are none.</summary>
+    public static string InteractiveArgumentsOf(AgentSystem system) =>
+        !string.IsNullOrWhiteSpace(system.InteractiveArguments)
             ? system.InteractiveArguments.Trim()
             : AgentSystemScanner.KnownSystems.FirstOrDefault(k => string.Equals(k.Executable, Path.GetFileNameWithoutExtension(system.Executable), StringComparison.OrdinalIgnoreCase))?.InteractiveArguments
               ?? throw new InvalidOperationException($"{system.Name} has no interactive arguments. Set them on the agent system to run it in a console window.");
 
-        var parts = new List<string> { ExecutableToken(system, shell, OperatingSystem.IsWindows()) };
-        AddMcp(parts, system, mcp, shell);
-        parts.Add(arguments);
-        AddValue(parts, system.ModelArg, model, shell);
-        AddValue(parts, system.ThinkingLevelArg, thinkingLevel, shell);
-        parts.Add(shell.Quote(OpeningMessage(promptFile)));
-        return string.Join(' ', parts);
-    }
-
-    public static string OpeningMessage(string promptFile) =>
-        $"Read the file {promptFile} and follow its instructions exactly. The operator is watching this session and may answer your questions here; when the step is done, report to DevCraft as the instructions say.";
+    /// <summary>
+    /// The first message of an interactive session (WI-133 R1.4, R1.5). Only a session the operator drives says they are
+    /// watching; a managed or unattended run is told to follow its prompt file and never to wait for an answer here.
+    /// </summary>
+    public static string OpeningMessage(string promptFile, bool operatorPresent) => operatorPresent
+        ? $"Read the file {promptFile} and follow its instructions exactly. The operator is watching this session and may answer your questions here; when the step is done, report to DevCraft as the instructions say."
+        : $"Read the file {promptFile} and follow its instructions exactly. This session may be unattended: do not wait for answers in this terminal; when the step is done, or something stays unresolved, report to DevCraft as the instructions say.";
 
     /// <summary>
     /// The resolved absolute path from the last scan when it still exists, else the bare executable (R10). A quoted

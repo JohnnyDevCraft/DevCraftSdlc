@@ -188,6 +188,15 @@ public class Feature
     /// <summary>When the Feature entered its current status; used for oldest-first ordering (OQ-38).</summary>
     public DateTime StatusChangedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    /// Automatic resolution attempts (Blocked runs started by the loop) since the last operator Run or Unblock or stage
+    /// transition (WI-133 R5.1). Null means none. Block and agent Unblock never reset it.
+    /// </summary>
+    public int? ResolutionAttempts { get; set; }
+
+    /// <summary>When the "automatic resolution stopped" entry was last written, so it is written once per block (R5.4).</summary>
+    public DateTime? ResolutionEscalatedAt { get; set; }
+
     public List<FeatureDoc> Docs { get; set; } = [];
     public List<FeatureLog> Logs { get; set; } = [];
 }
@@ -474,7 +483,8 @@ public class AgentRun
 
     /// <summary>
     /// The operator started or is expected to watch this run (Spec R1.6): automation None, a Gated step the operator ran,
-    /// or "Run Init interactively". Attended runs have no agent timeout; unattended runs keep the beta.12 timeout.
+    /// or "Run Init interactively". Since WI-133 every managed Feature run has the agent timeout, attended or not; only
+    /// attended WorkItem Init has none.
     /// </summary>
     public bool Attended { get; set; }
 

@@ -282,3 +282,80 @@ internal sealed class FakeClock : DevCraft.Core.IClock
 
     public void Advance(TimeSpan by) => UtcNow += by;
 }
+
+/// <summary>WI-133 R5.1, PD4, PD10: which Feature transitions reset the automatic resolution count.</summary>
+public class ResolutionCountWorkflowTests
+{
+    private static Feature Counted(DevCraft.Core.Data.DevCraftDbContext context, FeatureStatus status)
+    {
+        var (_, _, feature) = Seed.Feature(context, status);
+        feature.ResolutionAttempts = 2;
+        feature.ResolutionEscalatedAt = DateTime.UtcNow;
+        context.SaveChanges();
+        return feature;
+    }
+
+    [Theory]
+    [InlineData("Advance")]
+    [InlineData("MoveToApproval")]
+    [InlineData("ManualMove")]
+    [InlineData("ReturnToImplementation")]
+    public void StageChange_ResetsResolutionCount(string transition)
+    {
+        using var directory = new TestDirectory();
+        using var context = directory.CreateContext();
+        var clock = new FakeClock();
+        var workflow = new FeatureWorkflow(context, clock);
+        var feature = Counted(context, transition switch
+        {
+            "Advance" => FeatureStatus.Research,
+            "ReturnToImplementation" => FeatureStatus.Approval,
+            _ => FeatureStatus.Implementation,
+        });
+
+        var result = transition switch
+        {
+            "Advance" => workflow.Advance(feature.Id, LogAuthor.Operator, null),
+            "MoveToApproval" => workflow.MoveToApproval(feature.Id, "https://github.com/o/r/pull/1", LogAuthor.Operator),
+            "ManualMove" => workflow.ManualMove(feature.Id, FeatureStatus.Approval, false, false, confirmed: true),
+            _ => workflow.ReturnToImplementation(feature.Id, "fix it"),
+        };
+
+        Assert.True(result.Ok, result.Error);
+        var loaded = context.Features.Single(f => f.Id == feature.Id);
+        Assert.Null(loaded.ResolutionAttempts);
+        Assert.Null(loaded.ResolutionEscalatedAt);
+    }
+
+    [Fact]
+    public void Block_And_Unblock_DoNotResetResolutionCount()
+    {
+        using var directory = new TestDirectory();
+        using var context = directory.CreateContext();
+        var workflow = new FeatureWorkflow(context, new FakeClock());
+        var feature = Counted(context, FeatureStatus.Research);
+
+        workflow.Block(feature.Id, LogAuthor.Operator, "stuck");
+        Assert.Equal(2, context.Features.Single(f => f.Id == feature.Id).ResolutionAttempts);
+        workflow.Unblock(feature.Id, "answered");
+
+        Assert.Equal(2, context.Features.Single(f => f.Id == feature.Id).ResolutionAttempts);
+    }
+
+    /// <summary>PD9: every Unblock (agent or operator) clears a run request that was never consumed.</summary>
+    [Fact]
+    public void Unblock_ClearsRunRequested()
+    {
+        using var directory = new TestDirectory();
+        using var context = directory.CreateContext();
+        var workflow = new FeatureWorkflow(context, new FakeClock());
+        var feature = Counted(context, FeatureStatus.Research);
+        workflow.Block(feature.Id, LogAuthor.Operator, "stuck");
+        context.Features.Single(f => f.Id == feature.Id).RunRequested = true;
+        context.SaveChanges();
+
+        workflow.Unblock(feature.Id, null);
+
+        Assert.False(context.Features.Single(f => f.Id == feature.Id).RunRequested);
+    }
+}

@@ -49,6 +49,13 @@ public class AutomationSettings
 {
     public int MaxConcurrentAgents { get; set; } = 2;
     public int AgentTimeoutMinutes { get; set; } = 60;
+
+    /// <summary>
+    /// Automatic block resolution attempts per Feature and original stage before DevCraft stops and asks the operator
+    /// (WI-133 R5.2). 0 means no resolver starts automatically.
+    /// </summary>
+    public int MaxBlockResolutionAttempts { get; set; } = 2;
+
     public int LoopIntervalSeconds { get; set; } = 60;
 
     /// <summary>How long a stopping agent session gets to end by itself before DevCraft forces it (Spec R4.2).</summary>

@@ -112,7 +112,29 @@ export interface FeatureCard {
   noAgent: boolean;
   waitingForSlot: boolean;
   repoGroup: string | null;
+  /** Why a blocked Feature is not moving; null when it is not blocked (WI-133 R5.7). */
+  blockedReason?: BlockedReason | null;
 }
+
+export type BlockedReason =
+  | 'WaitingForRun'
+  | 'RunQueued'
+  | 'NoBlockedAgent'
+  | 'LimitReached'
+  | 'Quarantined'
+  | 'ResolverRunning'
+  | 'AwaitingOperator';
+
+/** The card text for each blocked reason and what the operator can do about it. */
+export const blockedReasonText: Record<BlockedReason, { label: string; action: string }> = {
+  WaitingForRun: { label: 'Blocked: waiting for Run', action: 'Press Run to start the Blocked agent, or answer in the Feature log and Unblock.' },
+  RunQueued: { label: 'Blocked: resolver queued', action: 'The Blocked agent starts when a slot or working copy is free.' },
+  NoBlockedAgent: { label: 'Blocked: no Blocked agent', action: 'Answer in the Feature log and Unblock, or add a Blocked agent.' },
+  LimitReached: { label: 'Blocked: resolution limit reached', action: 'Answer in the Feature log, then Unblock, or press Run to allow another attempt.' },
+  Quarantined: { label: 'Blocked: copy quarantined', action: 'Clean the working copy, or answer in the Feature log and Unblock.' },
+  ResolverRunning: { label: 'Blocked: resolver running', action: 'The Blocked agent is working on the block.' },
+  AwaitingOperator: { label: 'Blocked: awaiting operator', action: 'Read the Feature log, answer there, then Unblock, or press Run to try again.' },
+};
 
 export interface BoardColumn {
   status: FeatureStatus;
@@ -514,7 +536,7 @@ export interface AppConfig {
   dataFolder: string;
   database: { provider: 'Sqlite' | 'SqlServer' | 'MySql'; connectionString: string };
   api: { port: number };
-  automation: { maxConcurrentAgents: number; agentTimeoutMinutes: number; loopIntervalSeconds: number };
+  automation: { maxConcurrentAgents: number; agentTimeoutMinutes: number; loopIntervalSeconds: number; maxBlockResolutionAttempts?: number };
   builtInAgents: AgentChoiceSetting;
   git: { branchTemplate: string; branchVariables: Record<string, string>; baseBranch: string };
   shell: { executable: string };

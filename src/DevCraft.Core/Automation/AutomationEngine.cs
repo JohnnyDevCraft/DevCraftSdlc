@@ -221,7 +221,9 @@ public sealed partial class AutomationEngine(
             return;
         }
 
-        NoteOnFeature(run, message, block: run.Kind == AgentRunKind.StepAgent);
+        // A resolver that failed, timed out or could not start leaves the operator an action (WI-133 R4.3).
+        NoteOnFeature(run, run.Kind == AgentRunKind.Blocked ? $"{message} {RunMessages.ResolverAction}" : message,
+            block: run.Kind == AgentRunKind.StepAgent);
     }
 
     /// <summary>
@@ -290,6 +292,19 @@ public sealed partial class AutomationEngine(
     {
         run.EndedAt = clock.UtcNow;
         run.Outcome = outcome;
+        options.InputWaitsSeen.TryRemove(run.Id, out _);
+        if (RunSessions.IdentityOf(run) is { } identity)
+        {
+            try
+            {
+                sessions.ClearWaitMarkers(identity);
+            }
+            catch (Exception exception)
+            {
+                _log.Log(LogLevel.Warning, "Automation", "session", $"The wait markers of run {run.Id} could not be removed: {exception.Message}", relatedIds: RunIds(run));
+            }
+        }
+
         if (run.FeatureId is Guid featureId && run.Kind is AgentRunKind.StepAgent or AgentRunKind.Blocked)
         {
             var feature = db.Features.Single(f => f.Id == featureId);
@@ -566,11 +581,8 @@ public sealed partial class AutomationEngine(
             var agent = AgentSelector.Find(db, feature);
             if (agent is null)
             {
-                if (feature.Status != FeatureStatus.Blocked)
-                {
-                    report.NoAgent.Add(feature.Id);
-                }
-
+                // Blocked Features too, so the Board can say there is no Blocked agent (WI-133 TASK-032).
+                report.NoAgent.Add(feature.Id);
                 continue;
             }
 
@@ -587,8 +599,7 @@ public sealed partial class AutomationEngine(
             if (feature.Status == FeatureStatus.Blocked)
             {
                 kind = AgentRunKind.Blocked;
-                var blockedAt = _features.LatestBlock(feature.Id)?.LogDate;
-                if (blockedAt is null || db.AgentRuns.Any(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.Blocked && r.StartedAt >= blockedAt))
+                if (!MayStartResolver(feature))
                 {
                     continue;
                 }
@@ -597,6 +608,46 @@ public sealed partial class AutomationEngine(
             var runKind = kind;
             candidates.Add((feature.StatusChangedAt, feature.Id, () => StartFeatureRun(feature, agent, runKind)));
         }
+    }
+
+    /// <summary>
+    /// The resolver rules (WI-133 R5.1 to R5.6). The operator's Run always starts one (R5.5, PD6). Otherwise one resolver
+    /// per block: a block that already had one waits for the operator. A resolver released by a service stop or
+    /// restart does not count as having tried (PD3), but its attempt still counts, so a restart never passes the limit
+    /// (R5.6). At the limit nothing starts and one escalation entry is written per block (R5.4).
+    /// </summary>
+    private bool MayStartResolver(Feature feature)
+    {
+        var block = _features.LatestBlock(feature.Id);
+        if (block?.LogDate is not { } blockedAt)
+        {
+            return false;
+        }
+
+        // The operator's Run always grants one attempt, even at a limit of 0: the limit stops automatic starts only (PD6).
+        if (feature.RunRequested)
+        {
+            return true;
+        }
+
+        if (BlockedState.ResolverTried(db, feature.Id, blockedAt))
+        {
+            return false;
+        }
+
+        if (!ResolutionBudget.Exhausted(feature, options.MaxBlockResolutionAttempts))
+        {
+            return true;
+        }
+
+        if (ResolutionBudget.NeedsEscalation(feature, block))
+        {
+            ResolutionBudget.MarkEscalated(feature, block, clock.UtcNow);
+            _features.AddLog(feature, LogType.Comment, FeatureStatus.Blocked, ResolutionBudget.Escalation(options.MaxBlockResolutionAttempts), LogAuthor.Operator);
+            db.SaveChanges();
+        }
+
+        return false;
     }
 
     private bool PullRequestPending(Guid featureId)
@@ -620,8 +671,22 @@ public sealed partial class AutomationEngine(
         };
         var workingDirectory = WorkingCopyAllocator.PathOf(feature.Repo!);
         string prompt;
+        var started = $"{kind} run started.";
         if (kind == AgentRunKind.Blocked)
         {
+            // Counted in the save that creates the run, and visible in the history (WI-133 R5.2, TASK-021).
+            var attempt = ResolutionBudget.Count(feature);
+            var limit = options.MaxBlockResolutionAttempts;
+            started = attempt <= limit
+                ? $"Blocked run started (attempt {attempt} of {limit})."
+                : $"Blocked run started after the operator's Run (attempt {attempt}; the automatic limit is {limit}).";
+
+            // The block this resolver is for (WI-133 TASK-010): its unblock is checked against it.
+            if (_features.LatestBlock(feature.Id) is { } block)
+            {
+                run.Payload = new ResolverPayload(block.Id, block.LogDate, block.Status).ToJson();
+            }
+
             prompt = prompts.BuildBlocked(feature, agent, run, workingDirectory);
         }
         else
@@ -629,11 +694,30 @@ public sealed partial class AutomationEngine(
             var skill = feature.Status == FeatureStatus.Implementation
                 ? db.Skills.FirstOrDefault(s => s.Name == AgentPromptBuilder.PrCreationSkillName)?.Content
                 : null;
-            prompt = prompts.BuildStep(feature, agent, run, workingDirectory, skill);
+            prompt = prompts.BuildStep(feature, agent, run, workingDirectory, skill, ResumeOf(feature));
         }
 
         feature.RunRequested = false;
-        return Launch(run, agent.System, agent.Model.Value, agent.ThinkingLevel?.Value, workingDirectory, prompt, feature, new LogAuthor(agent.Id));
+        return Launch(run, agent.System, agent.Model.Value, agent.ThinkingLevel?.Value, workingDirectory, prompt, feature, new LogAuthor(agent.Id), started);
+    }
+
+    /// <summary>
+    /// The block a step run resumes from (WI-133 TASK-029): the latest Block entry was written from this stage and no step
+    /// run of this stage has started since, so the Feature was unblocked back to it. A step run a restart released does not
+    /// count: it may have ended before it read the block (PR #11 review nit 1, as <see cref="BlockedState.ResolverTried"/>).
+    /// </summary>
+    private StepResume? ResumeOf(Feature feature)
+    {
+        var block = _features.LatestBlock(feature.Id);
+        if (block?.LogDate is not { } blockedAt || block.Status != feature.Status)
+        {
+            return null;
+        }
+
+        var resumedBefore = db.AgentRuns.Any(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.StepAgent
+                                                  && r.Status == feature.Status && r.StartedAt > blockedAt
+                                                  && (r.Outcome == null || r.Outcome != AgentRunOutcome.Released));
+        return resumedBefore ? null : new StepResume(block.Id, blockedAt);
     }
 
     private void AddReviewCandidates(List<(DateTime, Guid?, Func<bool>)> candidates)
@@ -711,7 +795,8 @@ public sealed partial class AutomationEngine(
         string workingDirectory,
         string prompt,
         Feature? feature,
-        LogAuthor? author)
+        LogAuthor? author,
+        string? startMessage = null)
     {
         if (options.Stopping)
         {
@@ -737,7 +822,9 @@ public sealed partial class AutomationEngine(
                 workingDirectory,
                 promptFile,
                 Path.Combine(options.RunLogFolder, $"{run.Id:N}.log"),
-                WindowTitle(run, feature)));
+                WindowTitle(run, feature),
+                OperatorPresent: run.Attended && !AgentPromptBuilder.IsFeatureRun(run.Kind),
+                FeatureRun: AgentPromptBuilder.IsFeatureRun(run.Kind)));
         }
         catch (Exception exception)
         {
@@ -755,7 +842,7 @@ public sealed partial class AutomationEngine(
                     feature.IsActive = true;
                 }
 
-                _features.AddLog(feature, LogType.Start, feature.Status, $"{run.Kind} run started.", author with { ProcessId = run.ProcessId.ToString() });
+                _features.AddLog(feature, LogType.Start, feature.Status, startMessage ?? $"{run.Kind} run started.", author with { ProcessId = run.ProcessId.ToString() });
             }
 
             db.SaveChanges();

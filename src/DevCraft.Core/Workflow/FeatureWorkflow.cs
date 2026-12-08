@@ -30,6 +30,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
         AddLog(feature, LogType.Complete, feature.Status, content, author);
         SetStatus(feature, next.Value);
+        ResolutionBudget.Reset(feature);
         Save(feature);
         return WorkflowResult.Success;
     }
@@ -46,6 +47,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         feature.PullRequestUrl = pullRequestUrl;
         AddLog(feature, LogType.Complete, FeatureStatus.Implementation, $"Pull request: {pullRequestUrl}", author);
         SetStatus(feature, FeatureStatus.Approval);
+        ResolutionBudget.Reset(feature);
         Save(feature);
         return WorkflowResult.Success;
     }
@@ -83,7 +85,11 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         return WorkflowResult.Success;
     }
 
-    /// <summary>Returns a blocked Feature to the status recorded on its latest Block entry (CL-028).</summary>
+    /// <summary>
+    /// Returns a blocked Feature to the status recorded on its latest Block entry (CL-028). Agent and operator alike: it
+    /// clears a run request that was never consumed, so it never carries over to the step (WI-133 PD9), and it never
+    /// resets the resolution count (PD10); the operator's Unblock resets it in <c>FeatureOperations</c>.
+    /// </summary>
     public WorkflowResult Unblock(Guid featureId, string? comment, LogAuthor? author = null)
     {
         var feature = Load(featureId);
@@ -104,6 +110,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         }
 
         SetStatus(feature, block.Status);
+        feature.RunRequested = false;
         Save(feature);
         return WorkflowResult.Success;
     }
@@ -213,6 +220,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         var by = author ?? LogAuthor.Operator;
         AddLog(feature, LogType.Complete, FeatureStatus.Implementation, $"Moved from Implementation to {target} by {by.DisplayName}.", by);
         SetStatus(feature, target);
+        ResolutionBudget.Reset(feature);
         if (target == FeatureStatus.Complete)
         {
             feature.CompleteDate = clock.UtcNow;
@@ -238,6 +246,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
         AddLog(feature, LogType.Comment, FeatureStatus.Approval, comment, author ?? LogAuthor.Operator);
         SetStatus(feature, FeatureStatus.Implementation);
+        ResolutionBudget.Reset(feature);
         Save(feature);
         return WorkflowResult.Success;
     }

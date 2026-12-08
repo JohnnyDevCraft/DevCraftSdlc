@@ -48,6 +48,34 @@ public class AgentLifecycleTests
     private static int EngineEntries(EngineHarness h, Guid featureId) =>
         h.Context.FeatureLogs.Count(l => l.FeatureId == featureId && (l.Type == LogType.Comment || l.Type == LogType.Block));
 
+    /// <summary>
+    /// WI-133 R2.4, TASK-013 (guard): the slot is released only after the old session is gone, and nothing resets, cleans
+    /// or discards the copy's uncommitted changes on the way.
+    /// </summary>
+    [Fact]
+    public async Task ReportedRun_DirtyCopy_SlotReleasedAfterSessionGone_ChangesKept()
+    {
+        using var h = Harness();
+        var (feature, run, identity) = await RunningAsync(h);
+        var copy = run.WorkingDirectory!;
+        h.Git.Dirty.Add(copy);
+        h.Launcher.IgnoreStop.Add(identity.LeaderPid);
+        Assert.True(new AgentRunReporter(h.Context, h.Clock).Block(run.Id, "Question key: copy\nneed a decision").Ok);
+
+        h.Clock.Advance(h.Options.ReportSettle);
+        await h.Engine().TickAsync();
+        Assert.Single(h.Launcher.CallsOf("RequestStop"));
+        Assert.True(h.Context.Features.Single(f => f.Id == feature.Id).IsActive);
+
+        h.Launcher.Alive.Remove(identity.LeaderPid);
+        await h.Engine().TickAsync();
+
+        Assert.False(h.Context.Features.Single(f => f.Id == feature.Id).IsActive);
+        Assert.NotNull(Reload(h, run.Id).EndedAt);
+        Assert.Empty(h.Git.Resets);
+        Assert.Contains(copy, h.Git.Dirty);
+    }
+
     [Fact]
     public async Task Report_StopsGracefully_ClosesWindow_ThenStartsNextStage()
     {
@@ -241,19 +269,104 @@ public class AgentLifecycleTests
         Assert.Contains(RunMessages.TimedOut(h.Options.AgentTimeout), block.Content);
     }
 
+    /// <summary>WI-133 R6.1 (reversed from beta.13): an attended managed Feature run times out at the agent timeout.</summary>
     [Fact]
-    public async Task Timeout_AttendedRun_NeverTimedOut()
+    public async Task Timeout_AttendedFeatureRun_TimesOutAtAgentTimeout()
+    {
+        using var h = Harness();
+        var (feature, run, _) = await RunningAsync(h, AutomationLevel.None);
+
+        h.Clock.Advance(h.Options.AgentTimeout + TimeSpan.FromMinutes(1));
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+
+        var closed = Reload(h, run.Id);
+        Assert.True(closed.Attended);
+        Assert.Equal((AgentRunOutcome.TimedOut, AgentRunEndReason.Timeout), (closed.Outcome, closed.EndReason));
+        Assert.Single(h.Launcher.CallsOf("RequestStop"));
+        Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single(f => f.Id == feature.Id).Status);
+    }
+
+    /// <summary>WI-133 R1.5, R6.1: attended WorkItem Init (a tracker sign-in) is not bounded by the agent timeout.</summary>
+    [Fact]
+    public async Task Timeout_AttendedWorkItemInit_NeverTimedOut()
+    {
+        using var h = Harness();
+        h.Options.BuiltInAgents = new BuiltInAgentChoice("Claude Code", "opus", null);
+        var item = new WorkItemWorkflow(h.Context, h.Clock).Create(new WorkItem { Name = "Sign in", System = WorkItemSystem.ADO });
+        var project = new Project { Name = "Api", RemoteRepoUrl = "https://example.test/api" };
+        h.Context.Projects.Add(project);
+        h.Context.SaveChanges();
+        new WorkItemProjectWorkflow(h.Context, h.Clock).Add(item.Id, project.Id, writes: true);
+        Assert.True(h.Engine().StartWorkInitInteractive(item.Id).Ok);
+
+        h.Clock.Advance(h.Options.AgentTimeout * 10);
+        await h.Engine().TickAsync();
+
+        var run = h.Context.AgentRuns.Single();
+        Assert.True(run.Attended);
+        Assert.Null(run.EndedAt);
+        Assert.Empty(h.Launcher.CallsOf("RequestStop"));
+    }
+
+    /// <summary>WI-133 R6.4: a timeout with no wait evidence is reported as a timeout only; no question is invented.</summary>
+    [Fact]
+    public async Task Timeout_WithoutWaitEvidence_ReportsTimeoutOnly_NoQuestionText()
+    {
+        using var h = Harness();
+        var (feature, _, _) = await RunningAsync(h, AutomationLevel.None);
+
+        h.Clock.Advance(h.Options.AgentTimeout + TimeSpan.FromMinutes(1));
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+
+        var block = h.Context.FeatureLogs.Single(l => l.FeatureId == feature.Id && l.Type == LogType.Block);
+        Assert.Contains(RunMessages.TimedOut(h.Options.AgentTimeout), block.Content);
+        Assert.DoesNotContain("question", block.Content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("last message", block.Content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>WI-133 R6.5: silence before the timeout (a long quiet build) is never treated as a prompt.</summary>
+    [Fact]
+    public async Task LongQuietRun_BeforeTimeout_IsNotStopped()
     {
         using var h = Harness();
         var (_, run, _) = await RunningAsync(h, AutomationLevel.None);
 
-        h.Clock.Advance(h.Options.AgentTimeout * 10);
+        h.Clock.Advance(h.Options.AgentTimeout - TimeSpan.FromMinutes(1));
+        await h.Engine().TickAsync();
+
+        Assert.Null(Reload(h, run.Id).EndedAt);
+        Assert.Empty(h.Launcher.CallsOf("RequestStop"));
+    }
+
+    /// <summary>WI-133 TASK-016: a timed-out resolver or review leaves a comment only; it never blocks the Feature.</summary>
+    [Fact]
+    public async Task Timeout_ResolverOrReview_CommentsOnly_NeverBlocks()
+    {
+        using var h = Harness(maxAgents: 4);
+        h.AddAgent(FeatureStatus.Blocked);
+        var blocked = h.AddFeature(FeatureStatus.Research, AutomationLevel.None);
+        new FeatureWorkflow(h.Context, h.Clock).Block(blocked.Id, LogAuthor.Operator, "stuck");
+        h.Context.Features.Single(f => f.Id == blocked.Id).RunRequested = true;
+        var approval = h.AddFeature(FeatureStatus.Approval, AutomationLevel.None);
+        h.Context.Features.Single(f => f.Id == approval.Id).PullRequestUrl = "https://github.com/o/r/pull/9";
+        h.Context.Features.Single(f => f.Id == approval.Id).StatusChangedAt = h.Clock.UtcNow;
+        h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
+        h.Context.SaveChanges();
+        await h.Engine().TickAsync();
+        Assert.Equal(2, h.Context.AgentRuns.Count());
+
+        h.Clock.Advance(h.Options.AgentTimeout + TimeSpan.FromMinutes(1));
         await h.Engine().TickAsync();
         await h.Engine().TickAsync();
 
-        Assert.True(Reload(h, run.Id).Attended);
-        Assert.Null(Reload(h, run.Id).EndedAt);
-        Assert.Empty(h.Launcher.CallsOf("RequestStop"));
+        Assert.All(h.Context.AgentRuns.ToList(), r => Assert.Equal(AgentRunOutcome.TimedOut, r.Outcome));
+        Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single(f => f.Id == blocked.Id).Status);
+        Assert.Equal(FeatureStatus.Approval, h.Context.Features.Single(f => f.Id == approval.Id).Status);
+        Assert.Single(h.Context.FeatureLogs.Where(l => l.Type == LogType.Block).ToList());
+        Assert.Contains(h.Context.FeatureLogs.ToList(), l => l.FeatureId == approval.Id && l.Type == LogType.Comment
+                                                             && l.Content!.Contains(RunMessages.TimedOut(h.Options.AgentTimeout)));
     }
 
     [Fact]
@@ -341,9 +454,10 @@ public class AgentLifecycleTests
         // Whatever the operator types ends up in the run log; the engine never reads it to decide anything.
         File.AppendAllText(Path.Combine(h.Options.RunLogFolder, $"{run.Id:N}.log"), "DONE\ncomplete\n[exit 0]\n");
 
+        // Within the agent timeout: since WI-133 (R6.1) an attended Feature run is time-bound like any other.
         for (var i = 0; i < 10; i++)
         {
-            h.Clock.Advance(TimeSpan.FromHours(3));
+            h.Clock.Advance(TimeSpan.FromMinutes(5));
             await h.Engine().TickAsync();
         }
 

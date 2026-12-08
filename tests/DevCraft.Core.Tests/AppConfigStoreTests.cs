@@ -18,6 +18,22 @@ public class AppConfigStoreTests
         Assert.Equal(5517, config.Api.Port);
     }
 
+    /// <summary>WI-133 R7.1: an existing install's AppConfig.json has no attempt limit; it loads as 2 and Merge adds it.</summary>
+    [Fact]
+    public void ConfigWithoutMaxBlockResolutionAttempts_LoadsDefault2()
+    {
+        using var directory = new TestDirectory();
+        var path = directory.File("AppConfig.json");
+        File.WriteAllText(path, """{ "Automation": { "MaxConcurrentAgents": 3, "AgentTimeoutMinutes": 45 } }""");
+
+        var config = AppConfigStore.Load(path);
+        AppConfigStore.Merge(path);
+
+        Assert.Equal(2, config.Automation.MaxBlockResolutionAttempts);
+        Assert.Equal(45, config.Automation.AgentTimeoutMinutes);
+        Assert.Equal(2, JsonNode.Parse(File.ReadAllText(path))!["Automation"]!["MaxBlockResolutionAttempts"]!.GetValue<int>());
+    }
+
     [Fact]
     public void Merge_ExistingValues_AreKeptAndNewKeysAdded()
     {

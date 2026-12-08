@@ -10,6 +10,9 @@ public sealed class AutomationOptions
     public int MaxConcurrentAgents { get; set; } = 2;
     public TimeSpan AgentTimeout { get; set; } = TimeSpan.FromMinutes(60);
 
+    /// <summary>Automatic block resolution attempts per Feature and original stage (WI-133 R5.2); 0 means none.</summary>
+    public int MaxBlockResolutionAttempts { get; set; } = 2;
+
     /// <summary>
     /// Kept for the <c>ReportedGrace</c> setting name. Interactive runs no longer use it: a reported run is asked to stop
     /// after <see cref="ReportSettle"/> and forced after <see cref="StopGrace"/> (Spec R4.2).
@@ -41,6 +44,13 @@ public sealed class AutomationOptions
 
     private bool _stopping;
 
+    /// <summary>
+    /// When the loop first saw each open run's current wait marker, on the engine clock, with the marker's write time
+    /// (WI-133 PD8; PR #11 review 3). Runtime state shared by the engines of successive ticks, like <see cref="Stopping"/>;
+    /// a restart starts the grace again.
+    /// </summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<Guid, InputWaitSeen> InputWaitsSeen { get; } = new();
+
     public string ApiBaseUrl { get; set; } = "http://127.0.0.1:5517";
     public string ApiToken { get; set; } = "";
     public BuiltInAgentChoice? BuiltInAgents { get; set; }
@@ -69,6 +79,7 @@ public sealed class AutomationOptions
         DataFolder = dataFolder,
         MaxConcurrentAgents = Math.Max(1, config.Automation.MaxConcurrentAgents),
         AgentTimeout = TimeSpan.FromMinutes(Math.Max(1, config.Automation.AgentTimeoutMinutes)),
+        MaxBlockResolutionAttempts = Math.Max(0, config.Automation.MaxBlockResolutionAttempts),
         StopGrace = TimeSpan.FromSeconds(Math.Clamp(config.Automation.StopGraceSeconds, 1, (int)MaxStopGrace.TotalSeconds)),
         ApiBaseUrl = $"http://127.0.0.1:{config.Api.Port}",
         ApiToken = apiToken,
@@ -84,3 +95,6 @@ public sealed class AutomationOptions
         Soul = soul,
     };
 }
+
+/// <summary>A wait marker as the loop saw it: the marker's write time and, on the engine clock, when the loop first saw that marker.</summary>
+public readonly record struct InputWaitSeen(DateTime RecordedAt, DateTime SeenAt);

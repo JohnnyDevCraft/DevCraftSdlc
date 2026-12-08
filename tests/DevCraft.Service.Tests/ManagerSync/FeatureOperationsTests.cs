@@ -98,6 +98,124 @@ public class FeatureOperationsTests : IClassFixture<ScriptedShellServiceFactory>
         Assert.Equal("here it is", LogsOf(seeded.FeatureId).Last().Content);
     }
 
+    /// <summary>A Planning Feature blocked once, with a running resolver for that block.</summary>
+    private (Guid FeatureId, Guid ResolverId) BlockedWithResolver() => _factory.WithDb(db =>
+    {
+        var seeded = Seed(FeatureStatus.Planning);
+        new FeatureWorkflow(db, Core.SystemClock.Instance).Block(seeded.FeatureId, LogAuthor.Operator, "need input");
+        var feature = db.Features.Single(f => f.Id == seeded.FeatureId);
+        var resolver = new AgentRun { Kind = AgentRunKind.Blocked, FeatureId = feature.Id, Status = FeatureStatus.Blocked };
+        feature.IsActive = true;
+        db.AgentRuns.Add(resolver);
+        db.SaveChanges();
+        return (feature.Id, resolver.Id);
+    });
+
+    /// <summary>WI-133 R3.5, TASK-012: the operator's Unblock stops a running resolver first, then unblocks.</summary>
+    [Fact]
+    public async Task OperatorUnblock_StopsRunningResolver_BeforeUnblocking()
+    {
+        var (featureId, resolverId) = BlockedWithResolver();
+
+        var result = await Operations.UnblockAsync(featureId, "the answer is B", OperationContext.Operator);
+
+        Assert.True(result.Result.Ok, result.Result.Error);
+        Assert.Equal(AgentRunOutcome.Canceled, Read(db => db.AgentRuns.Single(r => r.Id == resolverId).Outcome));
+        var feature = FeatureOf(featureId);
+        Assert.Equal((FeatureStatus.Planning, false), (feature.Status, feature.IsActive));
+        var logs = LogsOf(featureId);
+        var canceled = logs.FindIndex(l => l.Content == Core.Automation.RunMessages.Canceled);
+        var answer = logs.FindIndex(l => l.Content == "the answer is B");
+        Assert.True(canceled >= 0 && canceled < answer);
+    }
+
+    /// <summary>WI-133 A2 (guard): Run while a resolver runs stays refused and never stops or replaces it.</summary>
+    [Fact]
+    public async Task OperatorRun_WhileResolverActive_Refused_ResolverKeepsRunning()
+    {
+        var (featureId, resolverId) = BlockedWithResolver();
+
+        var result = await Operations.RunAsync(featureId, OperationContext.Operator);
+
+        Assert.False(result.Result.Ok);
+        Assert.Null(Read(db => db.AgentRuns.Single(r => r.Id == resolverId).EndedAt));
+        Assert.False(FeatureOf(featureId).RunRequested);
+    }
+
+    /// <summary>A blocked Planning Feature whose limit is spent, optionally with a Blocked agent for its Project.</summary>
+    private Guid BlockedAtLimit(bool withBlockedAgent) => _factory.WithDb(db =>
+    {
+        var seeded = Seed(FeatureStatus.Planning);
+        new FeatureWorkflow(db, Core.SystemClock.Instance).Block(seeded.FeatureId, LogAuthor.Operator, "need input");
+        var feature = db.Features.Single(f => f.Id == seeded.FeatureId);
+        feature.ResolutionAttempts = 2;
+        feature.ResolutionEscalatedAt = DateTime.UtcNow;
+        if (withBlockedAgent)
+        {
+            var system = new AgentSystem { Name = "Sys" + Guid.NewGuid().ToString("N")[..6], Executable = "claude" };
+            var model = new AgentSystemModel { Name = "opus", Value = "opus", AgentSystem = system };
+            db.Agents.Add(new Agent { Name = "Blocked " + system.Name, System = system, Model = model, Status = FeatureStatus.Blocked, ProjectId = feature.ProjectId });
+        }
+
+        db.SaveChanges();
+        return feature.Id;
+    });
+
+    /// <summary>WI-133 R5.5: operator Run on a blocked Feature already tried is accepted and resets the count.</summary>
+    [Fact]
+    public async Task OperatorRun_OnBlockedFeatureAlreadyTried_StartsResolver_AndResetsCount()
+    {
+        var featureId = BlockedAtLimit(withBlockedAgent: true);
+
+        var result = await Operations.RunAsync(featureId, OperationContext.Operator);
+
+        Assert.True(result.Result.Ok, result.Result.Error);
+        var feature = FeatureOf(featureId);
+        Assert.True(feature.RunRequested);
+        Assert.Null(feature.ResolutionAttempts);
+        Assert.Null(feature.ResolutionEscalatedAt);
+    }
+
+    /// <summary>WI-133 R5.5: with no Blocked agent the Run would latch, so it is refused with a reason and sets nothing.</summary>
+    [Fact]
+    public async Task OperatorRun_OnBlockedFeature_NoBlockedAgent_RefusedWithReason_FlagNotSet()
+    {
+        var featureId = BlockedAtLimit(withBlockedAgent: false);
+
+        var result = await Operations.RunAsync(featureId, OperationContext.Operator);
+
+        Assert.False(result.Result.Ok);
+        Assert.Contains("no Blocked agent", result.Result.Error);
+        var feature = FeatureOf(featureId);
+        Assert.False(feature.RunRequested);
+        Assert.Equal(2, feature.ResolutionAttempts);
+    }
+
+    [Fact]
+    public async Task OperatorUnblock_ResetsCount()
+    {
+        var featureId = BlockedAtLimit(withBlockedAgent: true);
+
+        var result = await Operations.UnblockAsync(featureId, "the answer is B", OperationContext.Operator);
+
+        Assert.True(result.Result.Ok, result.Result.Error);
+        Assert.Null(FeatureOf(featureId).ResolutionAttempts);
+        Assert.Null(FeatureOf(featureId).ResolutionEscalatedAt);
+    }
+
+    /// <summary>WI-133 R5.5, C6: a comment alone never resets the count and never starts anything.</summary>
+    [Fact]
+    public async Task Comment_DoesNotResetCount_OrStartAnything()
+    {
+        var featureId = BlockedAtLimit(withBlockedAgent: true);
+
+        var result = await Operations.CommentAsync(featureId, "the answer is B", OperationContext.Operator);
+
+        Assert.True(result.Result.Ok);
+        var feature = FeatureOf(featureId);
+        Assert.Equal((2, false, FeatureStatus.Blocked), (feature.ResolutionAttempts, feature.RunRequested, feature.Status));
+    }
+
     [Fact]
     public async Task Return_ApprovalFeature_GoesBackToImplementation()
     {

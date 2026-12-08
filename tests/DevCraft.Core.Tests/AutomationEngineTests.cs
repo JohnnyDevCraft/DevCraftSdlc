@@ -207,6 +207,22 @@ public class AutomationEngineTests
         Assert.Single(h.Launcher.Launches);
     }
 
+    /// <summary>WI-133 R1.4, TASK-007: an attended Feature run (level None) is launched with no operator-present opening message.</summary>
+    [Fact]
+    public async Task Launch_FeatureRun_SetsOperatorPresentFalse()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Planning);
+        h.AddFeature(FeatureStatus.Planning, AutomationLevel.None);
+        h.Context.Features.Single().RunRequested = true;
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        Assert.True(h.Context.AgentRuns.Single().Attended);
+        Assert.False(Assert.Single(h.Launcher.Launches).OperatorPresent);
+    }
+
     [Fact]
     public async Task Tick_NoneWithoutCopy_RunRequested_AllocatesAndOpensInteractiveRunInOneTick()
     {
@@ -263,8 +279,9 @@ public class AutomationEngineTests
         Assert.Contains(h.Context.FeatureLogs.ToList(), l => l.Content?.Contains("The interactive terminal could not be opened: gnome-terminal exited with code 1.") == true);
     }
 
+    /// <summary>WI-133 R6.1 (reversed from beta.13): an attended Feature run is timed out and the Feature blocked.</summary>
     [Fact]
-    public async Task Housekeeping_AttendedRun_IsNeverTimedOut()
+    public async Task Housekeeping_AttendedFeatureRun_IsTimedOut_FeatureBlocked()
     {
         using var h = new Harness();
         h.AddAgent(FeatureStatus.Planning);
@@ -275,9 +292,11 @@ public class AutomationEngineTests
 
         h.Clock.Advance(h.Options.AgentTimeout * 3);
         await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
 
-        Assert.Empty(h.Launcher.Stopped);
-        Assert.Null(h.Context.AgentRuns.Single().EndedAt);
+        Assert.Single(h.Launcher.Stopped);
+        Assert.Equal(AgentRunOutcome.TimedOut, h.Context.AgentRuns.Single().Outcome);
+        Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single().Status);
     }
 
     [Fact]
@@ -404,6 +423,42 @@ public class AutomationEngineTests
 
         Assert.Single(h.Launcher.Launches);
         Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single().Status);
+    }
+
+    /// <summary>WI-133 TASK-010: a resolver records the Block entry and original stage it was started for.</summary>
+    [Fact]
+    public async Task StartBlockedRun_StoresBlockEntryIdAndOriginalStageInPayload()
+    {
+        using var h = new Harness();
+        h.AddAgent(FeatureStatus.Blocked);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.Full);
+        new FeatureWorkflow(h.Context, h.Clock).Block(feature.Id, LogAuthor.Operator, "stuck");
+        var block = h.Context.FeatureLogs.Single(l => l.Type == LogType.Block);
+
+        await h.Engine().TickAsync();
+
+        var payload = ResolverPayload.FromJson(h.Context.AgentRuns.Single().Payload);
+        Assert.NotNull(payload);
+        Assert.Equal(block.Id, payload.BlockEntryId);
+        Assert.Equal(block.LogDate, payload.BlockedAt);
+        Assert.Equal(FeatureStatus.Research, payload.OriginalStage);
+    }
+
+    /// <summary>WI-133 R3.5 (guard): one resolver per Feature, however many passes the loop makes while it runs.</summary>
+    [Fact]
+    public async Task Tick_TwoBlockedCandidates_SameFeature_StartsOneResolver()
+    {
+        using var h = new Harness(maxAgents: 4);
+        h.AddAgent(FeatureStatus.Blocked);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.Full);
+        new FeatureWorkflow(h.Context, h.Clock).Block(feature.Id, LogAuthor.Operator, "stuck");
+
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Launcher.Launches);
+        Assert.Single(h.Context.AgentRuns.Where(r => r.EndedAt == null));
     }
 
     [Fact]
@@ -669,9 +724,11 @@ public class AutomationEngineTests
         Assert.DoesNotContain("You are running unattended", after);
         Assert.Equal(
             before.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Id = first.Id }).Replace(first.Id.ToString(), "RUN"), "SIGN-IN")
-                .Replace(AgentPromptBuilder.SessionLine(new AgentRun()), "SESSION"),
+                .Replace(AgentPromptBuilder.SessionLine(new AgentRun { Kind = AgentRunKind.WorkInit }), "SESSION"),
             after.Replace(AgentPromptBuilder.TrackerSignIn(new AgentRun { Attended = true }), "SIGN-IN")
-                .Replace(AgentPromptBuilder.SessionLine(new AgentRun { Attended = true }), "SESSION"));
+                .Replace(AgentPromptBuilder.SessionLine(new AgentRun { Kind = AgentRunKind.WorkInit, Attended = true }), "SESSION"));
+        Assert.False(unattended.OperatorPresent);
+        Assert.True(interactive.OperatorPresent);
 
         // The loop does not start a second, unattended Init while the interactive one is open.
         await h.Engine().TickAsync();

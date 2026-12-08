@@ -107,15 +107,66 @@ headless. The Blocked agent's run fails the same way and is not relaunched in a 
 |---|---|---|
 | The agent reports through the API (`complete`, `block`, `complete-implementation`, …) | the reported outcome | After a short settle (3 s), DevCraft asks the agent to stop. If it has not stopped after the stop grace (`Automation.StopGraceSeconds`, default 10 s), DevCraft forces it. Then the window closes. The next stage starts only after the old session is gone. |
 | You cancel the run | `Canceled` | Stopped the same way, and the window closes. |
-| An unattended run reaches the timeout (`Automation.AgentTimeoutMinutes`, default 60) | `TimedOut` | Stopped and closed. |
+| A managed Feature run (step, Blocked or review), attended or not, or any unattended run, reaches the timeout (`Automation.AgentTimeoutMinutes`, default 60) | `TimedOut`; a step blocks its Feature, a Blocked run or review leaves a comment | Stopped and closed. |
+| A Claude Code Feature run sits at its prompt for 5 minutes without reporting (see below) | `Failed` (end reason `InputWait`); a step blocks its Feature, a Blocked run escalates, a review leaves a comment | Stopped and closed. Uncommitted changes in the working copy are kept. |
 | The agent exits, or you close the window, before it reports | `Failed`, and the Feature is Blocked | Any leftover agent processes are stopped. The supervisor stays at a review prompt for up to 10 minutes so you can read the output. Press Enter to close it. A run is completed only by an accepted report, never by an exit. |
 | The DevCraft service stops (`devcraft service stop`, systemd, logout, `POST /api/service/stop`) | `Released` (or the reported outcome, if the agent reported first) | Every session DevCraft owns is stopped and its window closed, within about 45 s. No new runs start while the service is stopping. Released runs start again under the stage rules when the service is back. |
 | The service crashes or is killed, then starts again | `Released`, or the reported outcome | At startup, DevCraft finds the leftover sessions by their recorded identity and stops them. |
 
 **Attended and unattended.** A run is *attended* when it started at automation level None, from an operator's Run on a
-Gated stage, or from "Run Init interactively". Attended runs have no timeout. Every other run is *unattended*. An
-unattended run is stopped at the timeout even if you are typing into it. Typing never extends the timeout and never
-changes the run's state. Only the agent's report does.
+Gated stage, or from "Run Init interactively". Every other run is *unattended*. The timeout bounds every managed Feature
+run (a step, a Blocked run or a review), attended or not, and every unattended run. Only an attended run without a
+Feature (WorkItem Init for a tracker sign-in) has no timeout. A run is stopped at the timeout even if you are typing
+into it. Typing never extends the timeout and never changes the run's state. Only the agent's report does.
+
+## Questions, blocks and automatic resolution
+
+Nobody has to watch a managed Feature run. Its prompt and its opening message tell the agent never to wait for an answer
+in the terminal: it saves its work, reports a block through the API with its questions, and ends. You can still type
+into the window; that is optional and never required.
+
+- **The Blocked agent resolves blocks.** After a step blocks, the Blocked agent reviews the requirements, Project
+  documents, code, tests, decisions and Feature log. If it can answer within its authority, it unblocks with each answer
+  and its evidence, and the step resumes with a prompt that names the block and its answer. If it cannot (scope,
+  credentials, access, security policy, an irreversible action), it leaves one actionable comment and ends; the Feature
+  stays blocked for you.
+- **Attempt limit.** `Automation.MaxBlockResolutionAttempts` (default 2, minimum 0, restart needed) is how many
+  Blocked runs automation may start for a Feature before it stops. Each Blocked run counts, including one that timed out,
+  failed or could not start, and blocks DevCraft writes itself (a timeout, an exit without a report) count like any
+  other. At the limit, one entry is written: "Automatic resolution stopped after n attempts. Answer in the Feature log,
+  then Unblock, or press Run to allow another attempt." With 0, no Blocked run ever starts automatically.
+- **What resets the count.** Only your Run or Unblock (desktop app, CLI, API or a DevCraft Manager `RunFeature` or
+  `UnblockFeature` directive), and the four stage changes (a completed step, Move to Approval, a manual move from
+  Implementation, Return to Implementation). A Block, an agent's Unblock, a comment or a new commit never resets it.
+- **Run on a blocked Feature** starts a Blocked run even if that block already had one. It is refused with the reason
+  when there is no Blocked agent, the working copy is quarantined, or the Feature has no working copy. A Run that waits
+  for a free slot shows as queued. Every Unblock clears a Run that was never used, so it never carries over to the step.
+- **Level None.** Every Blocked run at level None follows your Run, and Run resets the count, so the limit never stops
+  anything there.
+- **A restart** never adds attempts: a Blocked run released by a service stop or restart may start again only within
+  the limit.
+- **Why a blocked Feature is not moving.** The Board, Feature details and the CLI show one reason: waiting for Run, Run
+  queued, no Blocked agent, limit reached, copy quarantined, Blocked run running, or awaiting operator (a Blocked run
+  already tried this block, or there is no working copy). At level None the limit is never the reason shown, because it
+  does not bind there.
+
+**The Claude Code wait signal.** For Feature runs of `claude` on macOS and Linux, DevCraft adds
+`--disallowedTools AskUserQuestion` and a per-run `--settings` file, in that order (`--disallowedTools` takes several
+values, so the single-value `--settings` always comes last). The settings run a small DevCraft-written hook script from
+the private runs folder: `Stop` records the agent's last message, `UserPromptSubmit` (anything you type) clears the
+markers, `PreToolUse` and `PostToolUse` (the agent working again, for example after you answer a permission prompt)
+clear the wait marker, and `Notification` for `idle_prompt`, `permission_prompt` or `elicitation_dialog` writes a wait
+marker if none stands. A wait marker that stands for 5 minutes (a constant, not a setting) with no input from you, on a
+run that has not reported, is a confirmed wait; a marker written again restarts the 5 minutes, even between two loop
+passes. Then DevCraft saves the last message, sanitized and labelled as the agent's last message, stops the session with the
+normal stop sequence, and ends the run with `InputWait`. Claude Code sends `idle_prompt` about 60 s after a turn ends,
+so a confirmed wait comes about 6 minutes after the agent stopped. A long build or tool call never writes a marker and is
+never stopped by this. A report that arrives first always wins. The hook files are removed when the run ends. Verified
+with Claude Code 2.1.337.
+
+**Timeout only.** These have no verified wait signal and end only at the timeout: Codex, every run on Windows, a Claude
+Code system whose interactive arguments already pass `--settings` or `--bare` (DevCraft logs this once per run), and the
+Claude Code workspace trust dialog (no hook fires before it is answered).
 
 **What DevCraft stops.** DevCraft signals only processes it can prove are part of that run's session. The process must
 have the same session id and the same user, and it must carry the run's `DEVCRAFT_RUN_ID` or be the verified supervisor

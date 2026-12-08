@@ -44,6 +44,8 @@ internal static class SchemaShapes
         (11, "ManagerSyncStates", null),
         (11, "ManagerSyncRecords", null),
         (11, "ManagerDirectiveJournal", null),
+        .. from column in SchemaV12.FeatureColumns
+           select (12, SchemaV12.Table, (string?)column.Name),
     ];
 
     /// <summary>Removes everything added after <paramref name="version"/> and records that version.</summary>

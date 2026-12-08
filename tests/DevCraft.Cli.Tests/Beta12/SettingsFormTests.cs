@@ -15,6 +15,7 @@ public sealed class SettingsFormTests
         { "database.connectionString", "Server=db.local;Database=devcraft;User Id=dev;Password=" + ConnectionStringMask.Mask + ";" },
         { "automation.maxConcurrentAgents", "2" },
         { "automation.agentTimeoutMinutes", "60" },
+        { "automation.maxBlockResolutionAttempts", "3" },
         { "automation.loopIntervalSeconds", "60" },
         { "builtInAgents.system", "Claude" },
         { "builtInAgents.model", "sonnet" },
@@ -70,5 +71,18 @@ public sealed class SettingsFormTests
 
         Assert.Equal(SettingsGroups.All.Count, console.FieldEditTitles.Count);
         Assert.Empty(console.AskPrompts);
+    }
+
+    /// <summary>WI-133 TASK-043: the attempt limit sits next to the timeout, minimum 0, and needs a restart.</summary>
+    [Fact]
+    public void AutomationGroup_HasMaxBlockResolutionAttempts_Min0_NeedsRestart()
+    {
+        var fields = SettingsGroups.All.Single(g => g.Title == "Automation").Fields.ToList();
+        var index = fields.FindIndex(f => f.Path == "automation.maxBlockResolutionAttempts");
+
+        Assert.Equal("automation.agentTimeoutMinutes", fields[index - 1].Path);
+        var field = fields[index];
+        Assert.Equal((SettingsFieldKind.Integer, 0, true), (field.Kind, field.Minimum, field.NeedsRestart));
+        Assert.Contains("every managed Feature run", fields[index - 1].Label);
     }
 }

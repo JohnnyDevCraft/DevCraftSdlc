@@ -161,7 +161,7 @@ public class SchemaUpgradeShapeTests
             Assert.Equal(4, failure.FromVersion);
             Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, failure.TargetVersion);
             Assert.Equal("data for version 5", failure.Step);
-            Assert.StartsWith("Database upgrade from schema version 4 to 11 failed at data for version 5:", failure.Message);
+            Assert.StartsWith("Database upgrade from schema version 4 to 12 failed at data for version 5:", failure.Message);
         }
 
         using (var context = directory.CreateContext())

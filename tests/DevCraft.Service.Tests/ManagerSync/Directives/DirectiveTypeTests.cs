@@ -225,6 +225,70 @@ public class DirectiveTypeTests(DirectiveServiceFactory factory) : IClassFixture
         Assert.Equal(("answered on Manager", LogAuthor.ManagerOrigin), (log.Content, log.Origin));
     }
 
+    /// <summary>WI-133 TASK-012: the Manager directive goes through the same Unblock, so it stops a running resolver too.</summary>
+    [Fact]
+    public async Task UnblockFeature_StopsRunningResolver()
+    {
+        var id = _h.SeedFeature(FeatureStatus.Planning);
+        var resolverId = _h.Read(db =>
+        {
+            new FeatureWorkflow(db, Core.SystemClock.Instance).Block(id, LogAuthor.Operator, "need input");
+            var resolver = new AgentRun { Kind = AgentRunKind.Blocked, FeatureId = id, Status = FeatureStatus.Blocked };
+            db.Features.Single(f => f.Id == id).IsActive = true;
+            db.AgentRuns.Add(resolver);
+            db.SaveChanges();
+            return resolver.Id;
+        });
+
+        var final = await Run(FakeDirectives.Feature(ManagerDirectiveTypes.UnblockFeature, id, "answered on Manager"));
+
+        Assert.Equal(ManagerSyncDirectiveStatus.Completed, final.NewStatus);
+        Assert.Equal(AgentRunOutcome.Canceled, _h.Read(db => db.AgentRuns.Single(r => r.Id == resolverId).Outcome));
+        Assert.Equal(FeatureStatus.Planning, _h.FeatureOf(id).Status);
+    }
+
+    private Guid BlockedAtLimit()
+    {
+        var id = _h.SeedFeature(FeatureStatus.Planning);
+        _h.Read(db =>
+        {
+            new FeatureWorkflow(db, Core.SystemClock.Instance).Block(id, LogAuthor.Operator, "need input");
+            var feature = db.Features.Single(f => f.Id == id);
+            feature.ResolutionAttempts = 2;
+            var system = new AgentSystem { Name = "Sys" + Guid.NewGuid().ToString("N")[..6], Executable = "claude" };
+            var model = new AgentSystemModel { Name = "opus", Value = "opus", AgentSystem = system };
+            db.Agents.Add(new Agent { Name = "Blocked " + system.Name, System = system, Model = model, Status = FeatureStatus.Blocked, ProjectId = feature.ProjectId });
+            return db.SaveChanges();
+        });
+        return id;
+    }
+
+    /// <summary>WI-133 C7: Manager Run and Unblock directives are operator actions, so they reset the attempt count.</summary>
+    [Theory]
+    [InlineData(ManagerDirectiveTypes.RunFeature)]
+    [InlineData(ManagerDirectiveTypes.UnblockFeature)]
+    public async Task RunFeature_And_UnblockFeature_ResetCount(string type)
+    {
+        var id = BlockedAtLimit();
+
+        var final = await Run(FakeDirectives.Feature(type, id, "go on"));
+
+        Assert.Equal(ManagerSyncDirectiveStatus.Completed, final.NewStatus);
+        Assert.Null(_h.FeatureOf(id).ResolutionAttempts);
+    }
+
+    /// <summary>WI-133 C7: Manager comment text never grants approval and never resets the count.</summary>
+    [Fact]
+    public async Task AddFeatureComment_DoesNotResetCount()
+    {
+        var id = BlockedAtLimit();
+
+        var final = await Run(FakeDirectives.Feature(ManagerDirectiveTypes.AddFeatureComment, id, "approved, go ahead"));
+
+        Assert.Equal(ManagerSyncDirectiveStatus.Completed, final.NewStatus);
+        Assert.Equal((2, FeatureStatus.Blocked), (_h.FeatureOf(id).ResolutionAttempts, _h.FeatureOf(id).Status));
+    }
+
     [Fact]
     public async Task UnblockFeature_NotBlocked_Rejected()
     {

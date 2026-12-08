@@ -39,17 +39,63 @@ public sealed class FeatureOperations(
             : Workflow(featureId, context, (w, db) =>
         {
             var allowed = w.CanRun(featureId);
-            if (allowed.Ok)
+            if (!allowed.Ok)
             {
-                db.Features.Single(f => f.Id == featureId).RunRequested = true;
-                db.SaveChanges();
+                return allowed;
             }
 
+            // An operator Run is an operator action: it allows another resolution attempt (WI-133 R5.5, C6, C7). Refused
+            // with a reason, setting nothing, when the request could never be consumed.
+            var feature = db.Features.Include(f => f.WorkItem).Single(f => f.Id == featureId);
+            if (feature.Status == FeatureStatus.Blocked
+                && BlockedState.RunRefusal(BlockedState.Facts(db, feature, options.MaxBlockResolutionAttempts)) is { } refusal)
+            {
+                return WorkflowResult.Fail(refusal);
+            }
+
+            feature.RunRequested = true;
+            ResolutionBudget.Reset(feature);
+            db.SaveChanges();
             return allowed;
         }, cancellationToken);
 
-    public Task<OperationResult> UnblockAsync(Guid featureId, string? comment, OperationContext context, CancellationToken cancellationToken = default) =>
-        Workflow(featureId, context, (w, _) => w.Unblock(featureId, comment, context.Author), cancellationToken);
+    /// <summary>
+    /// The operator's Unblock (UI, CLI, API, Manager directive). Inside the engine gate it stops a running resolver first,
+    /// the way Complete and Move settle their runs, then unblocks (WI-133 R3.5, TASK-012). A Feature that is not blocked
+    /// is refused before anything is stopped.
+    /// </summary>
+    public async Task<OperationResult> UnblockAsync(Guid featureId, string? comment, OperationContext context, CancellationToken cancellationToken = default)
+    {
+        var result = await coordinator.WithEngineAsync(async (engine, gated) =>
+        {
+            var status = gated.Features.AsNoTracking().Where(f => f.Id == featureId).Select(f => (FeatureStatus?)f.Status).FirstOrDefault();
+            if (status is null)
+            {
+                return OperationResult.NotFound(Subject);
+            }
+
+            var workflow = new FeatureWorkflow(gated, SystemClock.Instance);
+            if (status != FeatureStatus.Blocked)
+            {
+                return new OperationResult(workflow.Unblock(featureId, comment, context.Author));
+            }
+
+            Settle(engine, gated, featureId);
+            return await OperationRunner.CommitAsync(gated, context, () =>
+            {
+                var unblocked = workflow.Unblock(featureId, comment, context.Author);
+                if (unblocked.Ok)
+                {
+                    // The operator's Unblock is an operator action: the attempt count starts again (WI-133 R5.5).
+                    ResolutionBudget.Reset(gated.Features.Single(f => f.Id == featureId));
+                    gated.SaveChanges();
+                }
+
+                return new OperationResult(unblocked);
+            }, cancellationToken);
+        }, cancellationToken);
+        return Notify(featureId, result);
+    }
 
     public Task<OperationResult> ReturnAsync(Guid featureId, string? comment, OperationContext context, CancellationToken cancellationToken = default) =>
         Workflow(featureId, context, (w, _) => w.ReturnToImplementation(featureId, comment ?? "", context.Author), cancellationToken);

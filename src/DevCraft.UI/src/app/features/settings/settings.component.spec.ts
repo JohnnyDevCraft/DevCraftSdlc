@@ -39,7 +39,7 @@ function config() {
     dataFolder: '',
     database: { provider: 'Sqlite', connectionString: '' },
     api: { port: 5517 },
-    automation: { maxConcurrentAgents: 2, agentTimeoutMinutes: 30, loopIntervalSeconds: 30 },
+    automation: { maxConcurrentAgents: 2, agentTimeoutMinutes: 30, loopIntervalSeconds: 30, maxBlockResolutionAttempts: 2 },
     builtInAgents: { system: 'Claude', model: 'opus', thinkingLevel: '' },
     git: { branchTemplate: '', branchVariables: {}, baseBranch: '' },
     shell: { executable: '' },
@@ -399,6 +399,37 @@ describe('Settings', () => {
     const { element } = await render();
     expect(optionValues(element, 'select[name="scale"]')).toEqual(['sprint', 'weeks']);
     expect((element.querySelector('select[name="scale"]') as HTMLSelectElement).value).toBe('weeks');
+  });
+
+  it('settings shows MaxBlockResolutionAttempts next to the timeout and saves it', async () => {
+    const { fixture, element, api } = await render();
+    const names = Array.from(element.querySelectorAll('fieldset input')).map((i) => i.getAttribute('name'));
+    expect(names.indexOf('maxBlockResolutionAttempts')).toBe(names.indexOf('agentTimeoutMinutes') + 1);
+    const input = element.querySelector('input[name="maxBlockResolutionAttempts"]') as HTMLInputElement;
+    expect(input.value).toBe('2');
+    expect(input.getAttribute('min')).toBe('0');
+
+    input.value = '0';
+    input.dispatchEvent(new Event('input'));
+    await settle(fixture);
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
+    await settle(fixture);
+
+    expect(api.saveSettings.mock.calls[0][0].automation.maxBlockResolutionAttempts).toBe(0);
+  });
+
+  it('settings rejects a negative attempt limit', async () => {
+    const { fixture, element, api } = await render();
+    const input = element.querySelector('input[name="maxBlockResolutionAttempts"]') as HTMLInputElement;
+    input.value = '-1';
+    input.dispatchEvent(new Event('input'));
+    await settle(fixture);
+
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
+    await settle(fixture);
+
+    expect(api.saveSettings).not.toHaveBeenCalled();
+    expect(element.textContent).toContain('Max block resolution attempts must be a whole number of 0 or more.');
   });
 
   it('saves and clears the summary agent', async () => {

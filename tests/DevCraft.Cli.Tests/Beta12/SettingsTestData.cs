@@ -13,7 +13,7 @@ internal static class SettingsTestData
           "dataFolder": "/data/devcraft",
           "database": { "provider": "SqlServer", "connectionString": "Server=db.local;Database=devcraft;User Id=dev;Password=s3cr3t-pa55;" },
           "api": { "port": 5517 },
-          "automation": { "maxConcurrentAgents": 2, "agentTimeoutMinutes": 60, "loopIntervalSeconds": 60 },
+          "automation": { "maxConcurrentAgents": 2, "agentTimeoutMinutes": 60, "maxBlockResolutionAttempts": 3, "loopIntervalSeconds": 60 },
           "builtInAgents": { "system": "Claude", "model": "sonnet", "thinkingLevel": "medium" },
           "git": { "branchTemplate": "{user}/{type}/{ticket}-{description}", "branchVariables": { "user": "john" }, "baseBranch": "main" },
           "shell": { "executable": "/bin/zsh" },

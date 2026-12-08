@@ -9,6 +9,13 @@
 #   report       report "complete", then wait at the prompt (default)
 #   ignore-stop  report "complete", then ignore SIGTERM so DevCraft has to force the stop
 #   noreport     never report; wait at the prompt until stopped
+#   wait         like noreport: end the turn without reporting and sit at the prompt (WI-133; the stub fires no
+#                Claude Code hooks, so DevCraft sees no wait signal and only the timeout ends the run)
+#   block        report a block with a question every time (WI-133)
+#   block-once   report a block the first time for a Feature, then "complete" (WI-133)
+# Blocked (resolver) runs read <data>/stub-resolver-mode (WI-133):
+#   unblock      answer and unblock (default)
+#   escalate     leave one actionable comment and end, so the Feature stays blocked
 # WorkItem Init runs always report a plan with <data>/stub-features Features (default 1) for the Work Item's Project.
 # Without DEVCRAFT_RUN_ID (an AI Assistance window) it only waits at the prompt.
 # The API token is read from <data>/api-token at call time and never printed.
@@ -75,8 +82,16 @@ case "$kind" in
     echo "Reported the Work Init plan ($count Feature(s))."
     ;;
   StepAgent)
-    if [ "$mode" = "noreport" ]; then
-      echo "Not reporting (mode noreport)."
+    feature=$(printf '%s' "$run" | json "d['featureId']")
+    if [ "$mode" = "block-once" ] && [ ! -f "$data/stub-blocked-$feature" ]; then
+      : > "$data/stub-blocked-$feature"
+      mode=block
+    fi
+    if [ "$mode" = "noreport" ] || [ "$mode" = "wait" ]; then
+      echo "Not reporting (mode $mode)."
+    elif [ "$mode" = "block" ]; then
+      api POST "/api/runs/$run_id/block" '{"comment":"Question key: smoke-format\nWhich date format should the smoke feature use?"}' >/dev/null
+      echo "Reported a block."
     else
       if [ "$mode" = "ignore-stop" ]; then
         trap '' TERM
@@ -84,6 +99,16 @@ case "$kind" in
       fi
       api POST "/api/runs/$run_id/complete" '{"comment":"smoke stub done"}' >/dev/null
       echo "Reported complete."
+    fi
+    ;;
+  Blocked)
+    resolver=$(cat "$data/stub-resolver-mode" 2>/dev/null || echo unblock)
+    if [ "$resolver" = "escalate" ]; then
+      api POST "/api/runs/$run_id/comment" '{"comment":"Operator: the date format is a product decision. Answer in the Feature log, then Unblock."}' >/dev/null
+      echo "Escalated with a comment."
+    else
+      api POST "/api/runs/$run_id/unblock" '{"comment":"Answer: ISO 8601. Evidence: smoke stub."}' >/dev/null
+      echo "Unblocked."
     fi
     ;;
   *)

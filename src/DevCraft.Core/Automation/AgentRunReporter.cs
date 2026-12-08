@@ -125,9 +125,13 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         return WorkflowResult.Success;
     }
 
+    /// <summary>
+    /// A step agent reports what stays unresolved (WI-133 R2.1). Only StepAgent runs may block: a review reports through
+    /// its one comment and a resolver escalates with a comment, so Approval or a block is never moved by them (R1.7).
+    /// </summary>
     public WorkflowResult Block(Guid runId, string comment)
     {
-        var (run, error) = OpenFeatureRun(runId, null);
+        var (run, error) = OpenFeatureRun(runId, AgentRunKind.StepAgent);
         if (run is null)
         {
             return WorkflowResult.Fail(error!);
@@ -165,7 +169,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         return result;
     }
 
-    /// <summary>The Blocked agent resolved the block.</summary>
+    /// <summary>
+    /// The Blocked agent resolved the block (WI-133 R3.2, R3.4). The block it was started for is checked first; a stale
+    /// unblock changes nothing. The resolution comment is saved with the status change, so a rejected unblock leaves no
+    /// comment that reads as accepted.
+    /// </summary>
     public WorkflowResult Unblock(Guid runId, string comment)
     {
         var (run, error) = OpenFeatureRun(runId, AgentRunKind.Blocked);
@@ -174,8 +182,12 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail(error!);
         }
 
-        _features.Comment(run.FeatureId!.Value, AuthorOf(run), comment);
-        var result = _features.Unblock(run.FeatureId!.Value, null);
+        if (IgnoreStaleResolution(run) is { } stale)
+        {
+            return stale;
+        }
+
+        var result = _features.Unblock(run.FeatureId!.Value, comment, AuthorOf(run));
         if (result.Ok)
         {
             MarkReported(run, AgentRunOutcome.Completed);
@@ -461,6 +473,29 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
             $"A late report from the {run.Status} run was ignored; the Feature is now {feature.Status}.", LogAuthor.Operator);
         MarkReported(run, AgentRunOutcome.Canceled);
         return WorkflowResult.Fail($"This run worked on {run.Status}, but the Feature is now {feature.Status}; the report was ignored.");
+    }
+
+    /// <summary>
+    /// A resolver's unblock that no longer matches the Feature (WI-133 R3.4): the Feature is no longer blocked, or its
+    /// latest Block entry or original stage is not the one the resolver was started for. Closed as a late report.
+    /// </summary>
+    private WorkflowResult? IgnoreStaleResolution(AgentRun run)
+    {
+        var feature = db.Features.Single(f => f.Id == run.FeatureId);
+        var block = _features.LatestBlock(feature.Id);
+        var payload = ResolverPayload.FromJson(run.Payload);
+        var current = feature.Status == FeatureStatus.Blocked
+                      && block is not null
+                      && (payload is null || (payload.BlockEntryId == block.Id && payload.OriginalStage == block.Status));
+        if (current)
+        {
+            return null;
+        }
+
+        _features.AddLog(feature, LogType.Comment, feature.Status,
+            $"A late report from the Blocked run was ignored; it was started for an earlier block and the Feature is now {feature.Status}.", LogAuthor.Operator);
+        MarkReported(run, AgentRunOutcome.Canceled);
+        return WorkflowResult.Fail($"This run was started for an earlier block; the Feature is now {feature.Status} and the report was ignored.");
     }
 
     private static string? Prefer(string? value, string? fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
