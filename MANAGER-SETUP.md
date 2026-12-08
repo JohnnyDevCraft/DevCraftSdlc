@@ -1,4 +1,4 @@
-# DevCraft Manager setup (2.0.0-beta.14)
+# DevCraft Manager setup
 
 DevCraft can keep a copy of your work in **DevCraft Manager**, a website you can check from anywhere. Manager can
 also send work back: for example, a comment for a Feature, or a request to mark a Work Item ready. The DevCraft
