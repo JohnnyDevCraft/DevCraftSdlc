@@ -373,4 +373,22 @@ public class ResolutionLoopTests
         await TickAsync(h);
         Assert.DoesNotContain(AgentPromptBuilder.ResumeHeading, File.ReadAllText(h.Launcher.Launches[3].PromptFile));
     }
+
+    /// <summary>PR #11 review nit 1: a resumed step a restart released, before it read the block, resumes again on its rerun.</summary>
+    [Fact]
+    public async Task ResumedStepReleasedByRestart_RerunStillHasResumeSection()
+    {
+        using var h = new Harness();
+        Loop(h);
+        await TickAsync(h);
+        await BlockStepAsync(h, "Which format?");
+        await ResolveAsync(h);
+        Assert.Contains(AgentPromptBuilder.ResumeHeading, File.ReadAllText(h.Launcher.Launches[2].PromptFile));
+
+        await TickAsync(h, startup: true);
+        await TickAsync(h);
+
+        Assert.Equal(AgentRunOutcome.Released, h.Context.AgentRuns.Single(r => r.Id == h.Launcher.Launches[2].RunId).Outcome);
+        Assert.Contains(AgentPromptBuilder.ResumeHeading, File.ReadAllText(h.Launcher.Launches[3].PromptFile));
+    }
 }

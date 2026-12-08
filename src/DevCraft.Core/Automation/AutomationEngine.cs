@@ -703,7 +703,8 @@ public sealed partial class AutomationEngine(
 
     /// <summary>
     /// The block a step run resumes from (WI-133 TASK-029): the latest Block entry was written from this stage and no step
-    /// run of this stage has started since, so the Feature was unblocked back to it.
+    /// run of this stage has started since, so the Feature was unblocked back to it. A step run a restart released does not
+    /// count: it may have ended before it read the block (PR #11 review nit 1, as <see cref="BlockedState.ResolverTried"/>).
     /// </summary>
     private StepResume? ResumeOf(Feature feature)
     {
@@ -714,7 +715,8 @@ public sealed partial class AutomationEngine(
         }
 
         var resumedBefore = db.AgentRuns.Any(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.StepAgent
-                                                  && r.Status == feature.Status && r.StartedAt > blockedAt);
+                                                  && r.Status == feature.Status && r.StartedAt > blockedAt
+                                                  && (r.Outcome == null || r.Outcome != AgentRunOutcome.Released));
         return resumedBefore ? null : new StepResume(block.Id, blockedAt);
     }
 
