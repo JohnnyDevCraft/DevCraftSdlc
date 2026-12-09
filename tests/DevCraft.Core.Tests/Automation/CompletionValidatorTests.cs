@@ -177,6 +177,39 @@ public sealed class CompletionValidatorTests : IDisposable
     }
 
     [Fact]
+    public void ReviewAgentsDoNotShareAcknowledgementsButARetryDoes()
+    {
+        var feature = Feature(FeatureStatus.Approval);
+        var system = new AgentSystem { Name = "Claude Code", Executable = "claude" };
+        var model = new AgentSystemModel { Name = "sonnet", Value = "sonnet", AgentSystem = system };
+        var code = new ReviewAgent { Name = "Code Review", System = system, Model = model };
+        var security = new ReviewAgent { Name = "Security Review", System = system, Model = model };
+        _db.ReviewAgents.AddRange(code, security);
+        _db.SaveChanges();
+        AgentRun Review(ReviewAgent agent)
+        {
+            var run = Run(feature, AgentRunKind.Review);
+            run.ReviewAgentId = agent.Id;
+            _db.SaveChanges();
+            return run;
+        }
+
+        var codeRun = Review(code);
+        Acknowledge(codeRun, Required(feature, codeRun));
+        codeRun.EndedAt = _clock.UtcNow;
+        codeRun.Reported = true;
+        _db.SaveChanges();
+        var securityRun = Review(security);
+        var codeRetry = Review(code);
+        var validator = new CompletionValidator(_db);
+
+        Assert.DoesNotContain(codeRun.Id, validator.CarryOverRuns(securityRun));
+        Assert.NotEmpty(validator.Missing(securityRun));
+        Assert.Contains(codeRun.Id, validator.CarryOverRuns(codeRetry));
+        Assert.Empty(validator.Missing(codeRetry));
+    }
+
+    [Fact]
     public void ReviewRunRefusedOnceThenAcceptedWithWarning()
     {
         var feature = Feature(FeatureStatus.Approval);

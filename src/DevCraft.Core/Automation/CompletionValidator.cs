@@ -8,8 +8,9 @@ namespace DevCraft.Core.Automation;
 
 /// <summary>
 /// Compares what a run must read with what it acknowledged (WI-132 R4.8-R4.10, TASK-163). The required set is the one the
-/// latest manifest shows for that run. Acknowledgements carry over from earlier runs of the same Feature, kind, step and
-/// iteration (null equal to null) while the resource's revision is unchanged.
+/// latest manifest shows for that run. Acknowledgements carry over from earlier runs of the same Feature, kind, step,
+/// iteration, agent and review agent (null equal to null) while the resource's revision is unchanged: a retry or restart
+/// of the same step by the same agent, never another review agent of the same iteration (R4.10).
 /// </summary>
 public sealed class CompletionValidator(DevCraftDbContext db)
 {
@@ -37,11 +38,13 @@ public sealed class CompletionValidator(DevCraftDbContext db)
         return set.Required().Where(r => !acknowledged.Contains((r.Id, r.Revision))).ToList();
     }
 
-    /// <summary>This run and the earlier runs whose acknowledgements and retrievals it inherits (R4.10).</summary>
+    /// <summary>This run and the earlier runs of the same agent whose acknowledgements and retrievals it inherits (R4.10).</summary>
     public List<Guid> CarryOverRuns(AgentRun run) =>
         db.AgentRuns.AsNoTracking()
             .Where(r => r.FeatureId == run.FeatureId && r.Kind == run.Kind && r.Status == run.Status
                         && (r.Iteration == run.Iteration || (r.Iteration == null && run.Iteration == null))
+                        && (r.AgentId == run.AgentId || (r.AgentId == null && run.AgentId == null))
+                        && (r.ReviewAgentId == run.ReviewAgentId || (r.ReviewAgentId == null && run.ReviewAgentId == null))
                         && (r.Id == run.Id || r.StartedAt <= run.StartedAt))
             .Select(r => r.Id)
             .ToList();
