@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using DevCraft.Cli.Tests.Beta13;
 
 namespace DevCraft.Cli.Tests.Versioning;
 
@@ -13,7 +14,7 @@ internal sealed class WorkflowFile
     public string Text { get; }
 
     public static WorkflowFile Load(string name) =>
-        new(File.ReadAllText(Path.Combine(Path.GetDirectoryName(ProductVersionFile.RepoPropsPath())!, ".github", "workflows", name)));
+        new(RepoFiles.Read(Path.Combine(".github", "workflows", name)));
 
     /// <summary>Everything before the <c>jobs:</c> line.</summary>
     public string Preamble => Text[..Text.IndexOf("\njobs:\n", StringComparison.Ordinal)];

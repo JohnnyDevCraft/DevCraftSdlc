@@ -38,8 +38,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n 1)
-          if [ -z "$version" ]; then echo "No <Version> in Directory.Build.props" >&2; exit 1; fi
+          version=$(node src/DevCraft.UI/scripts/product-version.mjs --print)
+          if [ -z "$version" ]; then echo "Could not read <Version> from Directory.Build.props" >&2; exit 1; fi
           tag="v$version"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
@@ -214,9 +214,6 @@ jobs:
 
       - name: Install
         run: npm ci
-
-      - name: Sync version from Directory.Build.props
-        run: npm run version:sync
 
       - name: Build installers
         run: npm run ${{ matrix.script }}

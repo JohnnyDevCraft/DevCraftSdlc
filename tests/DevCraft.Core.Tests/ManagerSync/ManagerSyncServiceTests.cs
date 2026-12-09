@@ -123,6 +123,10 @@ public class ManagerSyncServiceTests
         harness.Start();
 
         await ManagerSyncEventually.TrueAsync(() => Heartbeats(sync) == 1, "the first cycle never ran");
+        // The heartbeat counter moves when the fake API is called; the cycle saves the stop status after that. Wait
+        // for the saved status instead of a fixed sleep, which raced the save on slow CI runners.
+        await ManagerSyncEventually.TrueAsync(
+            async () => (await sync.StateAsync()).ConnectionStatus == expected, $"the cycle never saved {expected}");
         await Task.Delay(200);
 
         var state = await sync.StateAsync();

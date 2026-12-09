@@ -19,4 +19,19 @@ internal static class ManagerSyncEventually
             await Task.Delay(10);
         }
     }
+
+    /// <summary>Waits for an asynchronous condition, such as state the cycle persists after the API call returns.</summary>
+    public static async Task TrueAsync(Func<Task<bool>> condition, string because, int timeoutMilliseconds = 30_000)
+    {
+        var until = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
+        while (!await condition())
+        {
+            if (DateTime.UtcNow > until)
+            {
+                Assert.Fail($"Timed out: {because}.");
+            }
+
+            await Task.Delay(10);
+        }
+    }
 }

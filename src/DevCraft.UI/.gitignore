@@ -48,3 +48,6 @@ node_modules/
 dist/
 .angular/
 release/
+
+# Generated from Directory.Build.props by scripts/product-version.mjs (WI-138)
+/src/app/version.generated.ts

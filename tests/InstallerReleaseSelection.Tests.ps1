@@ -61,6 +61,30 @@ function Invoke-RestMethod($Uri) {
 Assert-Equal "v2.0.0-beta.5" (Get-ReleaseTag) "falls back to the list when there is no latest release"
 Remove-Item Function:\Invoke-RestMethod
 
+# A published release can have no assets (its build failed after the release was created). Only releases that carry
+# this platform's archive are candidates, so the installer falls back to the newest one that does.
+function New-Asset($Name) { [PSCustomObject]@{ name = $Name } }
+$withAssets = @(
+    [PSCustomObject]@{ tag_name = "v2.0.0-beta.18"; draft = $false; assets = @() },
+    [PSCustomObject]@{ tag_name = "v2.0.0-beta.17"; draft = $false; assets = @((New-Asset "DevCraft-win-x64.zip")) },
+    [PSCustomObject]@{ tag_name = "v2.0.0-beta.16"; draft = $false; assets = @((New-Asset "DevCraft-win-x64.zip"), (New-Asset "DevCraft-win-arm64.zip")) }
+)
+Assert-Equal "v2.0.0-beta.17" (Select-ReleaseTag $withAssets "DevCraft-win-x64.zip") "skips a release without this platform's archive"
+Assert-Equal "v2.0.0-beta.16" (Select-ReleaseTag $withAssets "DevCraft-win-arm64.zip") "picks the newest release that has this platform's archive"
+$failure = $null
+try { Select-ReleaseTag $withAssets "DevCraft-linux-x64.zip" | Out-Null } catch { $failure = "$_" }
+Assert-True ($failure -like "*no published DevCraft release has DevCraft-linux-x64.zip*") "no release with the archive fails naming it, got '$failure'"
+
+function Invoke-RestMethod($Uri) {
+    if ($Uri -like "*/releases/latest") {
+        return [PSCustomObject]@{ tag_name = "v2.0.0-beta.18"; draft = $false; assets = @() }
+    }
+
+    return $withAssets
+}
+Assert-Equal "v2.0.0-beta.17" (Get-ReleaseTag "DevCraft-win-x64.zip") "an empty latest release does not win"
+Remove-Item Function:\Invoke-RestMethod
+
 Assert-Equal "win-x64" (Resolve-Rid @("AMD64")) "maps the Windows AMD64 processor name to win-x64"
 Assert-Equal "win-x64" (Resolve-Rid @("X64")) "maps the .NET X64 architecture name to win-x64"
 Assert-Equal "win-x64" (Resolve-Rid @($null, "", " amd64 ")) "skips empty readings and ignores case and spacing"

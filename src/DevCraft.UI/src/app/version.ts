@@ -1,4 +1,3 @@
-// Read from package.json at build time; esbuild inlines only the named field.
-import { version } from '../../package.json';
-
-export const APP_VERSION: string = version;
+// The product version from Directory.Build.props. scripts/product-version.mjs generates version.generated.ts
+// (git-ignored) before every npm build, serve, test, start and dist script, and esbuild bundles it.
+export { PRODUCT_VERSION as APP_VERSION } from './version.generated';

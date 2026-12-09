@@ -154,11 +154,19 @@ version_greater() {
     [ "$left_number" -gt "$right_number" ]
 }
 
+# Prints the newest release tag in the metadata. With an asset name, only releases that carry that asset count, so a
+# release published without its archives (its build failed) is skipped in favor of the newest one that has them.
 select_release_tag_from_metadata() {
     metadata="$1"
+    required_asset="${2:-}"
     selected=""
+    rm -f "$TMP_DIR/selected-release-tag"
 
     sed -n 's/.*"tag_name": "\(v[0-9][^"]*\)".*/\1/p' "$metadata" | while IFS= read -r tag; do
+        if [ -n "$required_asset" ] && ! grep -F "/releases/download/$tag/$required_asset\"" "$metadata" > /dev/null; then
+            continue
+        fi
+
         case "$tag" in
             v[0-9]*.[0-9]*.[0-9]*)
                 if [ -z "$selected" ] || version_greater "$tag" "$selected"; then
@@ -173,6 +181,7 @@ select_release_tag_from_metadata() {
     cat "$TMP_DIR/selected-release-tag"
 }
 
+# Resolves the release to install: DEVCRAFT_VERSION when set, otherwise the newest release that has the asset in $1.
 resolve_release_tag() {
     if [ -n "${DEVCRAFT_VERSION:-}" ]; then
         normalize_version_tag "$DEVCRAFT_VERSION"
@@ -190,7 +199,7 @@ resolve_release_tag() {
         cat "$latest" >> "$metadata"
     fi
 
-    select_release_tag_from_metadata "$metadata"
+    select_release_tag_from_metadata "$metadata" "${1:-}"
 }
 
 asset_url_for_release() {
@@ -314,7 +323,7 @@ install_from_directory() {
 install_from_release() {
     rid="$(detect_rid)"
     mkdir -p "$TMP_DIR"
-    release_tag="$(resolve_release_tag)"
+    release_tag="$(resolve_release_tag "DevCraft-$rid.tar.gz")" || fail "no published DevCraft release has DevCraft-$rid.tar.gz"
     asset_url="$(asset_url_for_release "$rid" "$release_tag")"
 
     [ -n "$asset_url" ] || fail "no release asset found for $rid in $release_tag"

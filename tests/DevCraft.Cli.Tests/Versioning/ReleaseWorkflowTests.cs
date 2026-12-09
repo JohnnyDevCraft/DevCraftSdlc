@@ -3,9 +3,10 @@ using System.Text.RegularExpressions;
 namespace DevCraft.Cli.Tests.Versioning;
 
 /// <summary>
-/// CI rejects a commit whose desktop npm version is out of step with Directory.Build.props, every desktop installer job
-/// syncs the version before packaging, and the release workflow keeps its protections (WI-136). Text-level checks of
-/// the workflow files; the YAML itself is proven by the CI runs.
+/// The release desktop job builds like the PR installer job, the release workflow keeps its protections, and no
+/// workflow hardcodes a release tag (WI-136, trimmed by WI-138: the product version comes only from
+/// Directory.Build.props, so nothing here reads or compares it). Text-level checks of the workflow files; the YAML
+/// itself is proven by the CI runs.
 /// </summary>
 public sealed class ReleaseWorkflowTests
 {
@@ -20,33 +21,6 @@ public sealed class ReleaseWorkflowTests
         }
 
         return -1;
-    }
-
-    [Fact]
-    public void CiDesktopAppChecksVersionBeforeSyncOrBuild()
-    {
-        IReadOnlyList<WorkflowStep> steps = WorkflowFile.Load("ci.yml").Steps("desktop-app");
-
-        int check = IndexOf(steps, s => s.Run == "npm run version:check");
-        int firstOther = IndexOf(steps, s => s.Run.Contains("npm ci") || s.Run.Contains("version:sync") || s.Run.Contains("npm run build") || s.Run.Contains("npm test"));
-
-        Assert.True(check >= 0, "ci.yml desktop-app has no 'npm run version:check' step.");
-        Assert.True(firstOther >= 0, "ci.yml desktop-app has no install, test or build step.");
-        Assert.True(check < firstOther, $"ci.yml desktop-app checks the version at step {check}, after '{steps[firstOther].Name}' (step {firstOther}).");
-    }
-
-    [Theory]
-    [InlineData("ci.yml", "desktop-installers")]
-    [InlineData("release.yml", "desktop")]
-    public void EveryDesktopInstallerJobSyncsBeforePackaging(string workflow, string job)
-    {
-        IReadOnlyList<WorkflowStep> steps = WorkflowFile.Load(workflow).Steps(job);
-
-        int sync = IndexOf(steps, s => s.Run == "npm run version:sync");
-        int package = IndexOf(steps, s => s.Run.Contains("npm run ${{ matrix.script }}"));
-
-        Assert.True(package >= 0, $"{workflow} {job} has no packaging step.");
-        Assert.True(sync >= 0 && sync < package, $"{workflow} {job} must run 'npm run version:sync' before '{steps[package].Name}'.");
     }
 
     [Fact]
@@ -104,12 +78,10 @@ public sealed class ReleaseWorkflowTests
     [Theory]
     [InlineData("ci.yml")]
     [InlineData("release.yml")]
-    public void WorkflowsContainNoProductVersionLiteral(string workflow)
+    public void WorkflowsHardcodeNoReleaseTag(string workflow)
     {
         string text = WorkflowFile.Load(workflow).Text;
-        string version = ProductVersionFile.Read(ProductVersionFile.RepoPropsPath());
 
-        Assert.DoesNotContain(version, text);
         Assert.DoesNotMatch(new Regex(@"\bv\d+\.\d+\.\d+"), text);
     }
 }

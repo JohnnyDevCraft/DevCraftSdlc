@@ -12,7 +12,7 @@ DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://ra
 
 The installer creates `~/.DevCraft`, copies the DevCraft binary and profile seed files into it, preserves an existing `soul.md`, and adds `~/.DevCraft` to the shell path.
 
-By default, the installer chooses the highest published DevCraft SemVer release, including prereleases such as beta builds. To install a specific release, set `DEVCRAFT_VERSION`. Replace `<version>` with a version from the [Releases page](https://github.com/JohnnyDevCraft/DevCraftSdlc/releases), without the leading `v`:
+By default, the installer chooses the highest published DevCraft SemVer release, including prereleases such as beta builds, that has an archive for your platform; a release published without its archives is skipped. To install a specific release, set `DEVCRAFT_VERSION`. Replace `<version>` with a version from the [Releases page](https://github.com/JohnnyDevCraft/DevCraftSdlc/releases), without the leading `v`:
 
 ```sh
 DEVCRAFT_VERSION="<version>" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"
@@ -180,8 +180,9 @@ See [MANAGER-SETUP.md](MANAGER-SETUP.md) for setup, what is sent, remote directi
 
 ## Release
 
-`Directory.Build.props` holds the one product version. The CLI, the service, the core library and the desktop app all
-report it, and the tests compare everything that reports a version with it.
+`Directory.Build.props` holds the one product version. The CLI, the service and the core library get it as their
+assembly version; the desktop app generates its version module and packaging metadata from it on every build, and the
+release workflow derives the tag from it. No other file holds a copy, and no test pins the current value.
 
 A merge to `master` publishes that version. The Release workflow tests the commit, publishes self-contained binaries for
 macOS, Linux and Windows (each packaged with the `profile` seed folder and the installer script), builds the desktop
@@ -194,8 +195,6 @@ publishing, which leaves a release with no assets.
 
 ### Bumping the version
 
-1. Set the new version in the `<Version>` element of `Directory.Build.props` (`X.Y.Z` or `X.Y.Z-prerelease`).
-2. Run `npm run version:sync` in `src/DevCraft.UI`. It copies the version into `package.json` and `package-lock.json`;
-   CI fails with `npm run version:check` if you forget.
-3. Add the release notes as `docs/release-notes/<version>.md`.
-4. Commit, open a pull request and merge it to `master`.
+1. Edit `<Version>` in `Directory.Build.props` (`X.Y.Z` or `X.Y.Z-prerelease`). Nothing else holds the product version: the desktop app's version module, its packaging metadata, the installer names and the release tag are all derived from it at build time.
+2. Add the release notes as `docs/release-notes/<version>.md`.
+3. Commit, open a pull request and merge it to `master`.

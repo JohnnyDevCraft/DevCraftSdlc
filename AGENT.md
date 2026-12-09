@@ -39,6 +39,14 @@ before running it. `docs/parity-inventory.md` maps every UI control and API call
 - Every hand-authored C# type must live in its own file once implementation begins.
 - Automated tests must stay focused on one use case or business outcome per test.
 
+## Bumping the product version
+
+Edit `<Version>` in `Directory.Build.props` (`X.Y.Z` or `X.Y.Z-prerelease`). Nothing else holds the product version: the desktop app's version module, its packaging metadata, the installer names and the release tag are all derived from it at build time.
+
+- Never edit a version in `src/DevCraft.UI/package.json`, `package-lock.json` or any generated file
+  (`src/DevCraft.UI/src/app/version.generated.ts`).
+- Do not add tests that assert the current product version or compare one version declaration with another.
+
 ## Current Project Direction
 
 DevCraft is being developed as a full replacement for SpecKit and as a standalone repository that can manage documentation-first software delivery.

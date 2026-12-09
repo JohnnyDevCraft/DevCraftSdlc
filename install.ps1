@@ -238,7 +238,9 @@ function Test-VersionGreater($Left, $Right) {
     return $false
 }
 
-function Select-ReleaseTag($Releases) {
+# Picks the newest release tag. With an asset name, only releases that carry that asset count, so a release published
+# without its archives (its build failed) is skipped in favor of the newest one that has them.
+function Select-ReleaseTag($Releases, $AssetName) {
     if ($env:DEVCRAFT_VERSION) {
         return Get-NormalizedVersionTag $env:DEVCRAFT_VERSION
     }
@@ -247,6 +249,10 @@ function Select-ReleaseTag($Releases) {
 
     foreach ($release in $Releases) {
         if ($release.draft) {
+            continue
+        }
+
+        if ($AssetName -and -not (@($release.assets) | Where-Object { $_.name -eq $AssetName })) {
             continue
         }
 
@@ -260,6 +266,10 @@ function Select-ReleaseTag($Releases) {
     }
 
     if (-not $selected) {
+        if ($AssetName) {
+            Fail "no published DevCraft release has $AssetName"
+        }
+
         Fail "no published DevCraft release found"
     }
 
@@ -275,7 +285,8 @@ function Invoke-GitHubApi($Uri) {
     return Invoke-RestMethod $Uri
 }
 
-function Get-ReleaseTag {
+# Resolves the release to install: DEVCRAFT_VERSION when set, otherwise the newest release that has $AssetName.
+function Get-ReleaseTag($AssetName) {
     if ($env:DEVCRAFT_VERSION) {
         return Get-NormalizedVersionTag $env:DEVCRAFT_VERSION
     }
@@ -289,7 +300,7 @@ function Get-ReleaseTag {
     } catch {
     }
 
-    return Select-ReleaseTag $releases
+    return Select-ReleaseTag $releases $AssetName
 }
 
 function Get-AssetUrl($Rid, $ReleaseTag) {
@@ -311,7 +322,7 @@ function Install-FromRelease {
     $packageDir = Join-Path $temp "package"
 
     New-Item -ItemType Directory -Force -Path $temp, $packageDir | Out-Null
-    $releaseTag = Get-ReleaseTag
+    $releaseTag = Get-ReleaseTag "DevCraft-$rid.zip"
     $assetUrl = Get-AssetUrl $rid $releaseTag
 
     Write-Host "Downloading DevCraft $releaseTag for $rid..."
