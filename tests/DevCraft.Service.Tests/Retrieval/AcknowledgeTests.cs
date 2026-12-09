@@ -92,4 +92,25 @@ public class AcknowledgeTests : IClassFixture<ServiceFactory>
         Assert.Equal(HttpStatusCode.Conflict, (await Acknowledge(runId, (spec["id"]!.GetValue<string>(), spec["revision"]!.GetValue<string>()))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Acknowledge(Guid.NewGuid(), ("x", "y"))).StatusCode);
     }
+
+    [Fact]
+    public async Task MalformedItemsRejectedAsBadRequest()
+    {
+        var (_, runId, spec) = await Arrange();
+        await _reader.TextAsync(spec["url"]!.GetValue<string>());
+        var id = spec["id"]!.GetValue<string>();
+        var revision = spec["revision"]!.GetValue<string>();
+
+        var response = await _client.PostAsJsonAsync($"/api/runs/{runId}/acknowledge", new
+        {
+            items = new object[] { new { resourceId = id, revision }, new { resourceId = (string?)null, revision }, new { resourceId = id } },
+        });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        Assert.Single(body["acknowledged"]!.AsArray());
+        var rejected = body["rejected"]!.AsArray();
+        Assert.Equal(2, rejected.Count);
+        Assert.All(rejected, r => Assert.Equal("bad_request", r!["code"]!.GetValue<string>()));
+    }
 }

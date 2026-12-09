@@ -14,7 +14,8 @@ namespace DevCraft.Service.Operations.Retrieval;
 /// </summary>
 public static class RunTracking
 {
-    public static IClock Clock { get; set; } = SystemClock.Instance;
+    /// <summary>Read-only, so no test can change the time other parallel tests see.</summary>
+    public static IClock Clock { get; } = SystemClock.Instance;
 
     public sealed record Validation(AgentRun? Run, IResult? Refusal);
 

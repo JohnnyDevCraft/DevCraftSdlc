@@ -39,14 +39,19 @@ public static class Acknowledgement
         var set = FeatureResourceSet.Load(db, featureId, run, requiredLogs: false)!; // lookup only: logs are checked by ID below (R2.10)
         var urls = new RetrievalUrls(featureId, runId);
         var runs = new CompletionValidator(db).CarryOverRuns(run);
-        var ids = items.Select(i => i.ResourceId).Distinct().ToList();
+        var ids = items.Select(i => i?.ResourceId).OfType<string>().Distinct().ToList();
         var logIds = ids.Select(i => Guid.TryParse(i, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToList();
         var featureLogs = (await db.FeatureLogs.Where(l => l.FeatureId == featureId && logIds.Contains(l.Id)).Select(l => l.Id).ToListAsync(cancellationToken)).ToHashSet();
         var retrievals = await db.RunResources.Where(r => runs.Contains(r.RunId) && ids.Contains(r.ResourceId)).ToListAsync(cancellationToken);
         var now = RunTracking.Clock.UtcNow;
         List<AcknowledgeItem> accepted = [];
         List<AcknowledgeRejection> rejected = [];
-        foreach (var item in items.Where(i => i.ResourceId is not null && i.Revision is not null).DistinctBy(i => (i.ResourceId, i.Revision)))
+        foreach (var item in items.Where(i => string.IsNullOrWhiteSpace(i?.ResourceId) || string.IsNullOrWhiteSpace(i.Revision)))
+        {
+            rejected.Add(new AcknowledgeRejection(item?.ResourceId, item?.Revision, "bad_request", "Each item needs both resourceId and revision.", null));
+        }
+
+        foreach (var item in items.Where(i => !string.IsNullOrWhiteSpace(i?.ResourceId) && !string.IsNullOrWhiteSpace(i.Revision)).DistinctBy(i => (i.ResourceId, i.Revision)))
         {
             var isLog = Guid.TryParse(item.ResourceId, out var logId) && featureLogs.Contains(logId);
             if (!isLog && set.Find(item.ResourceId) is null)
