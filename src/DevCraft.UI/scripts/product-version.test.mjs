@@ -164,3 +164,13 @@ test('--props and --out without a value fail naming the missing file path', () =
     assert.match(result.stderr, new RegExp(`${flag} needs a file path`));
   }
 }));
+
+// Code review round 2 #1: npm skips pre* hooks under ignore-scripts=true but still runs the named script, so a stale
+// version.generated.ts would ship. Each build entry point must run the generator itself.
+test('every build npm script runs the version generator first, without relying on pre* hooks', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(path.dirname(script), '..', 'package.json'), 'utf8'));
+  for (const name of ['serve', 'build', 'watch', 'test', 'start', 'dist', 'dist:mac', 'dist:win', 'dist:linux']) {
+    assert.match(manifest.scripts[name] ?? '', /^node scripts\/product-version\.mjs && /, `${name} must start with the generator`);
+    assert.equal(manifest.scripts[`pre${name}`], undefined, `pre${name} hook should be removed`);
+  }
+});
