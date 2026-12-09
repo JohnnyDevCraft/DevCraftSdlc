@@ -13,7 +13,11 @@ public partial interface IDevCraftApiClient
     Task<ApiResult<FeatureDetailResponse>> GetFeatureAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary><c>GET /api/features/{id}/context</c>: everything an agent needs about the Feature.</summary>
-    Task<ApiResult<JsonObject>> GetFeatureContextAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<ApiResult<FeatureManifest>> GetFeatureContextAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<ApiResult<LogResolutionState>> ResolveFeatureLogAsync(Guid id, Guid logId, string note, CancellationToken cancellationToken = default);
+
+    Task<ApiResult<LogResolutionState>> ReopenFeatureLogAsync(Guid id, Guid logId, CancellationToken cancellationToken = default);
 
     Task<ApiResult> SaveFeatureDocAsync(Guid id, FileType type, string contents, CancellationToken cancellationToken = default);
 

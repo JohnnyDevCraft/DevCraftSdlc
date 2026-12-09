@@ -467,10 +467,13 @@ public class ApiTests : IClassFixture<ServiceFactory>
 
         var context = await client.GetFromJsonAsync<JsonObject>($"/api/features/{featureId}/context");
 
-        Assert.Equal("# Arch", context!["project"]!["architecture"]!.GetValue<string>());
-        Assert.Equal("Use records.", context["standards"]![0]!["content"]!.GetValue<string>());
-        Assert.Equal("Deep Research", context["skills"]![0]!["name"]!.GetValue<string>());
-        Assert.Equal("WI-" + context["workItem"]!["number"]!.GetValue<int>(), context["workItem"]!["titleId"]!.GetValue<string>());
+        // WI-132: the manifest lists references; the text is one retrieval away.
+        JsonObject Item(string collection) => context!["collections"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == collection)!["items"]![0]!.AsObject();
+        async Task<string> Text(JsonObject item) => (await client.GetFromJsonAsync<JsonObject>(item["url"]!.GetValue<string>()))!["text"]!.GetValue<string>();
+        Assert.Equal("# Arch", await Text(Item("projectDocuments")));
+        Assert.Equal("Use records.", await Text(Item("standards")));
+        Assert.Equal("Deep Research", Item("skills")["name"]!.GetValue<string>());
+        Assert.Equal("WI-" + context!["workItem"]!["number"]!.GetValue<int>(), context["workItem"]!["titleId"]!.GetValue<string>());
     }
 
     [Fact]
@@ -507,7 +510,10 @@ public class ApiTests : IClassFixture<ServiceFactory>
         var context = await client.GetFromJsonAsync<JsonObject>($"/api/features/{featureId}/context");
 
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
-        Assert.Contains(context!["docs"]!.AsArray(), d => d!["type"]!.GetValue<string>() == "Research" && d["contents"]!.GetValue<string>() == "# Findings");
+        var doc = context!["collections"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "featureDocuments")!["items"]!.AsArray()
+            .Single(d => d!["name"]!.GetValue<string>() == "Research")!;
+        var text = await client.GetFromJsonAsync<JsonObject>(doc["url"]!.GetValue<string>());
+        Assert.Equal("# Findings", text!["text"]!.GetValue<string>());
     }
 
     [Fact]

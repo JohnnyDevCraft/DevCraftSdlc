@@ -241,23 +241,165 @@ public class BuiltInPromptTests
         Assert.DoesNotContain(AgentPromptBuilder.ResumeHeading, prompt);
     }
 
-    /// <summary>WI-133 TASK-030: a truncated context never silently hides the block or its answer.</summary>
+    /// <summary>
+    /// WI-133 TASK-030, WI-132 TEST-180 (AC10): a long history never silently hides the block or its answer, and no
+    /// prompt tells an agent to curl around an incomplete result; Feature runs get the continuation rule instead.
+    /// </summary>
     [Fact]
-    public void ResolverAndResumePrompts_TellAgentToReadSmallerEndpointOnTruncation()
+    public void NoPromptAdvisesCurlForTruncation()
     {
         var feature = new Feature { Name = "Board", Status = FeatureStatus.Clarification };
         var builder = new AgentPromptBuilder(Options);
-        string[] prompts =
+        var item = new WorkItem { Name = "Item", Number = 1, System = WorkItemSystem.Jira };
+        string[] featureRuns =
         [
             Build(AgentRunKind.Blocked, Resolver()),
+            Build(AgentRunKind.Review, new AgentRun { Kind = AgentRunKind.Review }),
+            Build(AgentRunKind.StepAgent, new AgentRun { Kind = AgentRunKind.StepAgent }),
             builder.BuildStep(feature, new Agent(), new AgentRun { Kind = AgentRunKind.StepAgent }, "/r", null, new StepResume(BlockId, BlockedAt)),
+            Implementation(),
+        ];
+        string[] others =
+        [
+            builder.BuildWorkInit(item, new AgentRun { Kind = AgentRunKind.WorkInit }, [], "/r"),
+            builder.BuildImport(item, new AgentRun { Kind = AgentRunKind.Import }, "skill", "REF-1", "/r"),
+            builder.BuildSummary(new AgentRun { Kind = AgentRunKind.Summary }, SummaryType.Weekly, null, []),
+        ];
+
+        Assert.All(featureRuns.Concat(others), prompt =>
+        {
+            Assert.DoesNotContain("[truncated:", prompt);
+            Assert.DoesNotContain("which is not truncated", prompt);
+        });
+        Assert.All(featureRuns, prompt =>
+        {
+            Assert.Contains(AgentPromptBuilder.ContinuationRule, prompt);
+            Assert.Contains("Never use curl or another client to get around an incomplete result", prompt);
+        });
+    }
+
+    private static string Implementation(string? persona = null, string? pullRequestUrl = null) =>
+        new AgentPromptBuilder(Options).BuildStep(
+            new Feature { Name = "Board", Status = FeatureStatus.Implementation, PullRequestUrl = pullRequestUrl },
+            new Agent { PersonaPrompt = persona ?? "" }, new AgentRun { Kind = AgentRunKind.StepAgent, Status = FeatureStatus.Implementation }, "/r", null);
+
+    public static TheoryData<string> ProtocolKinds() => ["step", "implementation", "review", "blocked", "resume"];
+
+    private static (string Prompt, AgentRun Run) ForKind(string kind, string? persona = null)
+    {
+        var builder = new AgentPromptBuilder(Options);
+        var agent = new Agent { PersonaPrompt = persona ?? "" };
+        AgentRun run;
+        string prompt;
+        switch (kind)
+        {
+            case "implementation":
+                run = new AgentRun { Kind = AgentRunKind.StepAgent, Status = FeatureStatus.Implementation };
+                prompt = builder.BuildStep(new Feature { Name = "Board", Status = FeatureStatus.Implementation }, agent, run, "/r", null);
+                break;
+            case "review":
+                run = new AgentRun { Kind = AgentRunKind.Review, Status = FeatureStatus.Approval };
+                prompt = Build(AgentRunKind.Review, run, agent);
+                break;
+            case "blocked":
+                run = Resolver();
+                prompt = Build(AgentRunKind.Blocked, run, agent);
+                break;
+            case "resume":
+                run = new AgentRun { Kind = AgentRunKind.StepAgent, Status = FeatureStatus.Research };
+                prompt = builder.BuildStep(new Feature { Name = "Board", Status = FeatureStatus.Research }, agent, run, "/r", null, new StepResume(BlockId, BlockedAt));
+                break;
+            default:
+                run = new AgentRun { Kind = AgentRunKind.StepAgent, Status = FeatureStatus.Planning };
+                prompt = Build(AgentRunKind.StepAgent, run, agent);
+                break;
+        }
+
+        return (prompt, run);
+    }
+
+    /// <summary>WI-132 TEST-181 (R4.1): every managed run kind is told how to read the Feature through its manifest.</summary>
+    [Theory]
+    [MemberData(nameof(ProtocolKinds))]
+    public void ManagedProtocolContainsManifestReadingRules(string kind)
+    {
+        var (prompt, run) = ForKind(kind);
+
+        Assert.Contains($"/context?runId={run.Id}", prompt);
+        Assert.Contains("never build paths", prompt);
+        Assert.Contains("follow its `next` link to the end", prompt);
+        Assert.Contains("one at a time", prompt);
+        Assert.Contains("until `complete` is true", prompt);
+        Assert.Contains($"POST /api/runs/{run.Id}/acknowledge", prompt);
+        Assert.Contains("links.logIndex", prompt);
+        Assert.Contains("Always send `runId`", prompt);
+    }
+
+    /// <summary>WI-132 TEST-182 (R4.2): a stored persona's old reading advice cannot replace the manifest rules.</summary>
+    [Theory]
+    [MemberData(nameof(ProtocolKinds))]
+    public void ProtocolOverridesStoredPersona(string kind)
+    {
+        const string persona = "Read every comment in the Feature log since your last run.";
+        var (prompt, _) = ForKind(kind, persona);
+
+        var personaAt = prompt.IndexOf(persona, StringComparison.Ordinal);
+        Assert.True(personaAt >= 0);
+        Assert.True(prompt.IndexOf(AgentPromptBuilder.ReadingReminder, personaAt, StringComparison.Ordinal) > personaAt,
+            "The manifest reminder must follow the persona text.");
+    }
+
+    /// <summary>WI-132 TEST-183 (R4.6, R4.7): refresh before completing; block (or, in a review, say so) when reading fails.</summary>
+    [Theory]
+    [MemberData(nameof(ProtocolKinds))]
+    public void RefreshBeforeCompleteAndBlockRules(string kind)
+    {
+        var (prompt, _) = ForKind(kind);
+
+        Assert.Contains("read the manifest again", prompt);
+        Assert.Contains("refuses completion while a required resource is not acknowledged", prompt);
+        Assert.Contains(kind switch
+        {
+            "review" => "say so plainly in your review comment",
+            "blocked" => "say so in your escalation comment",
+            _ => "block with the reason",
+        }, prompt);
+    }
+
+    /// <summary>WI-132 TEST-184 (R3.10, A7): who resolves or reopens what.</summary>
+    [Fact]
+    public void ResolveRulesByRunKind()
+    {
+        Assert.Contains("Resolve a finding only after you fixed it", ForKind("implementation").Prompt);
+        Assert.Contains("Reopen a finding whose resolution you cannot confirm", ForKind("review").Prompt);
+        Assert.Contains("resolve the block that paused your step and the answers after it", ForKind("resume").Prompt);
+        Assert.Contains("you may not resolve other entries", ForKind("step").Prompt);
+        Assert.Contains("Resolve the block and the entries your unblock answer settles", ForKind("blocked").Prompt);
+        foreach (var kind in new[] { "step", "implementation", "review", "blocked", "resume" })
+        {
+            Assert.Contains("/logs/{logId}/", ForKind(kind).Prompt);
+        }
+    }
+
+    /// <summary>WI-132 TEST-185 (AC10): no prompt embeds the context, however large the Feature is.</summary>
+    [Fact]
+    public void NoPromptEmbedsContextJson()
+    {
+        var huge = new string('d', 1_000_000);
+        var feature = new Feature { Name = "Board", Description = huge, Status = FeatureStatus.Implementation, PullRequestUrl = "https://example.test/pr/1" };
+        var builder = new AgentPromptBuilder(Options);
+        string[] prompts =
+        [
+            builder.BuildStep(feature, new Agent(), new AgentRun { Kind = AgentRunKind.StepAgent }, "/r", null),
+            builder.BuildReview(feature, new ReviewAgent { Name = "Code" }, new AgentRun { Kind = AgentRunKind.Review }, "/r"),
+            builder.BuildBlocked(feature, new Agent(), Resolver(), "/r"),
         ];
 
         Assert.All(prompts, prompt =>
         {
-            Assert.Contains("[truncated:", prompt);
-            Assert.Contains("`GET /api/features/{id}`", prompt);
-            Assert.Contains("curl fallback", prompt);
+            Assert.DoesNotContain("```json", prompt);
+            Assert.DoesNotContain("ddddddddddddddddddddd", prompt);
+            Assert.True(prompt.Length < 30_000, $"prompt is {prompt.Length} characters");
         });
     }
 
@@ -316,6 +458,8 @@ public class BuiltInPromptTests
 
         Assert.Contains("returned from Approval", prompt);
         Assert.Contains("john/feature/wi-4", prompt);
+        Assert.Contains("required logs", prompt);
+        Assert.DoesNotContain("since the last Implementation run", prompt);
     }
 
     [Fact]

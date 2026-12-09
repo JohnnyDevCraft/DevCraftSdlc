@@ -217,6 +217,24 @@ public class AssistContextBuilderTests
         Assert.True(prompt.IndexOf("CONTEXT", StringComparison.Ordinal) < prompt.IndexOf("Operator starting prompt:", StringComparison.Ordinal));
         Assert.EndsWith("Why \"this\"?\nŁódź ✓\n", prompt);
     }
+
+    /// <summary>WI-132 TEST-188: assist sessions about a Feature or Work Item read it through the manifest.</summary>
+    [Fact]
+    public void AssistPromptsPointToManifest()
+    {
+        using var directory = new TestDirectory();
+        var (db, ids) = Seed(directory);
+        using var _ = db;
+
+        foreach (var type in new[] { AssistTargetType.Feature, AssistTargetType.WorkItem })
+        {
+            var context = AssistContextBuilder.Build(db, type, ids[type], "http://127.0.0.1:5517", directory.File("profile"))!;
+
+            Assert.Contains("/context", context.Text);
+            Assert.Contains("manifest", context.Text);
+            Assert.DoesNotContain("Context (documents, log", context.Text);
+        }
+    }
 }
 
 public class AssistWorkingDirectoryTests

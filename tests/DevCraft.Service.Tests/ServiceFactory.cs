@@ -48,6 +48,8 @@ public class ServiceFactory : WebApplicationFactory<Program>
             services.AddSingleton<DevCraft.Core.Automation.IAssistLauncher>(Assist);
             services.AddSingleton<DevCraft.Core.Automation.IAgentLauncher>(Launcher);
             services.AddSingleton<DevCraft.Core.Automation.ISessionControl>(Launcher);
+            // WI-132 TEST-084: lets a test see the SQL the service runs (inert unless a test sets the list).
+            services.ConfigureDbContext<DevCraftDbContext>(options => options.AddInterceptors(new Retrieval.CommandCapture()));
             ConfigureTestServices(services);
         });
     }

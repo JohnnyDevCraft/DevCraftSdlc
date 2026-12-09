@@ -40,7 +40,8 @@ public static partial class RemoteInstructionText
     public static bool ImitatesMarkers(string? content) =>
         content is not null && MarkerPhrase().IsMatch(WithoutFormatCharacters(content.Normalize(NormalizationForm.FormKC)));
 
-    private static string? Neutralize(string? content) =>
+    /// <summary>The content with format characters removed and markers replaced, as it appears inside <see cref="Wrap"/>.</summary>
+    public static string? Neutralize(string? content) =>
         content is null
             ? null
             : WithoutFormatCharacters(content)

@@ -10,7 +10,7 @@ namespace DevCraft.Core.Data;
 /// </summary>
 public static class DatabaseInitializer
 {
-    public const int CurrentSchemaVersion = 12;
+    public const int CurrentSchemaVersion = 13;
 
     /// <summary>
     /// Creates a new database at the current version, or upgrades an older one. <paramref name="beforeUpgrade"/> runs

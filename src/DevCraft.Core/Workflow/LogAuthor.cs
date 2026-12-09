@@ -21,4 +21,7 @@ public sealed record LogAuthor(Guid? AgentId = null, Guid? ReviewAgentId = null,
     public string DisplayName { get; init; } = OperatorName;
 
     public string? Origin { get; init; }
+
+    /// <summary>The agent run writing the entry, when one is; names the resolver and run-scoped warnings (WI-132 TASK-065). Not stored on the log.</summary>
+    public Guid? RunId { get; init; }
 }

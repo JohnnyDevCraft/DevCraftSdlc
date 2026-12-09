@@ -197,6 +197,12 @@ public class Feature
     /// <summary>When the "automatic resolution stopped" entry was last written, so it is written once per block (R5.4).</summary>
     public DateTime? ResolutionEscalatedAt { get; set; }
 
+    /// <summary>
+    /// The implementation iteration (WI-132 R3.1): 1 when the Feature first enters Implementation, plus one for each
+    /// return from Approval. Null before Implementation, and for legacy Features whose history does not prove it.
+    /// </summary>
+    public int? Iteration { get; set; }
+
     public List<FeatureDoc> Docs { get; set; } = [];
     public List<FeatureLog> Logs { get; set; } = [];
 }
@@ -231,6 +237,33 @@ public class FeatureLog
 
     /// <summary>Where the entry came from when not typed locally, for example <c>Manager</c> for remote input (D9, R33).</summary>
     public string? Origin { get; set; }
+
+    /// <summary>
+    /// Position in the Feature's log, 1..n with no gaps, unique per Feature (WI-132 R2.1). Assigned when the entry is
+    /// first saved; orders the log and keys its cursors, because dates can repeat or be missing.
+    /// </summary>
+    public long Sequence { get; set; }
+
+    /// <summary>The implementation iteration the entry was written in; null when unknown (WI-132 R3.2).</summary>
+    public int? Iteration { get; set; }
+
+    /// <summary>Length in UTF-16 code units of the text agents are served (neutralized for Manager input), so indexes need no body.</summary>
+    public int ContentLength { get; set; }
+
+    /// <summary>When the feedback in this entry was recorded as resolved (WI-132 R3.8); null while unresolved.</summary>
+    public DateTime? ResolvedAt { get; set; }
+
+    /// <summary>Who resolved it: <c>Operator</c>, <c>Agent</c> or <c>DevCraft</c>.</summary>
+    public string? ResolvedBy { get; set; }
+
+    /// <summary>The agent run that resolved it, when an agent did.</summary>
+    public Guid? ResolvedByRunId { get; set; }
+
+    /// <summary>How it was resolved, in the resolver's words.</summary>
+    public string? ResolutionNote { get; set; }
+
+    /// <summary>Earlier resolutions cleared by a reopen, as a JSON array, oldest first (audit trail).</summary>
+    public string? ResolutionHistory { get; set; }
 }
 
 public class Person
@@ -516,6 +549,15 @@ public class AgentRun
 
     /// <summary>Kind-specific JSON captured at start; a Summary run stores its level and source ids (ANALYSIS-004).</summary>
     public string? Payload { get; set; }
+
+    /// <summary>The Feature's implementation iteration when the run started; null when unknown (WI-132 R3.2).</summary>
+    public int? Iteration { get; set; }
+
+    /// <summary>When the run first read the Feature manifest with its run ID; such a run is validated at completion (WI-132 R4.8).</summary>
+    public DateTime? ManifestRequestedAt { get; set; }
+
+    /// <summary>When a review run's completion was first refused for unacknowledged resources (WI-132 D2).</summary>
+    public DateTime? CompletionRefusedAt { get; set; }
 }
 
 /// <summary>

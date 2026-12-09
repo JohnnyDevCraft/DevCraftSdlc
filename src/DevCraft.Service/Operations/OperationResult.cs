@@ -8,4 +8,6 @@ public sealed record OperationResult(WorkflowResult Result, OperationFailure Fai
     public static OperationResult NotFound(string what) => new(WorkflowResult.Fail($"{what} not found."), OperationFailure.NotFound);
 
     public static OperationResult Invalid(string error) => new(WorkflowResult.Fail(error), OperationFailure.Invalid);
+
+    public static OperationResult Forbidden(string error) => new(WorkflowResult.Fail(error), OperationFailure.Forbidden);
 }

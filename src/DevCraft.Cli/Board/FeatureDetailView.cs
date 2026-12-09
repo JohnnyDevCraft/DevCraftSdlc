@@ -13,6 +13,30 @@ namespace DevCraft.Cli.Board;
 /// </summary>
 public static class FeatureDetailView
 {
+    /// <summary>
+    /// " · iteration N" and the resolution (WI-132 TASK-136): resolved entries name who resolved them and the note;
+    /// unresolved Comments and Blocks say so, because the next agent must handle them.
+    /// </summary>
+    public static string State(FeatureLogView log)
+    {
+        List<string> parts = [];
+        if (log.Iteration is { } iteration)
+        {
+            parts.Add($"iteration {iteration}");
+        }
+
+        if (log.ResolvedAt is not null)
+        {
+            parts.Add(string.IsNullOrWhiteSpace(log.ResolutionNote) ? $"resolved by {log.ResolvedBy}" : $"resolved by {log.ResolvedBy}: {FirstLine(log.ResolutionNote)}");
+        }
+        else if (log.Type is LogType.Comment or LogType.Block)
+        {
+            parts.Add("unresolved");
+        }
+
+        return parts.Count == 0 ? "" : " · " + string.Join(" · ", parts);
+    }
+
     public static string Render(FeatureDetailResponse detail)
     {
         FeatureCard card = detail.Card;
@@ -67,7 +91,7 @@ public static class FeatureDetailView
 
         foreach (FeatureLogView log in history)
         {
-            text.AppendLine($"  {Date(log.LogDate)} {log.Author} [{log.Type}] [{log.Status}] {FirstLine(RemoteInstructionText.Unwrap(log.Content))}");
+            text.AppendLine($"  {Date(log.LogDate)} {log.Author} [{log.Type}] [{log.Status}]{State(log)} {FirstLine(RemoteInstructionText.Unwrap(log.Content))}");
         }
 
         List<FeatureLogView> comments = detail.Logs.Where(l => l.Type == LogType.Comment).ToList();
@@ -80,7 +104,7 @@ public static class FeatureDetailView
 
         foreach (FeatureLogView log in comments)
         {
-            text.AppendLine($"  {Date(log.LogDate)} {log.Author} [{log.Status}]");
+            text.AppendLine($"  {Date(log.LogDate)} {log.Author} [{log.Status}]{State(log)}");
             foreach (string line in (RemoteInstructionText.Unwrap(log.Content) ?? "").ReplaceLineEndings("\n").Split('\n'))
             {
                 text.AppendLine($"    {line}");

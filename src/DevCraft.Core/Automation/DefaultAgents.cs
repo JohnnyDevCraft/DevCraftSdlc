@@ -15,9 +15,9 @@ public static class DefaultAgentPrompts
         [FeatureStatus.Discovery] = ("Discovery", """
             You run the Discovery step of a DevCraft Feature: turn the Work Item into a clear specification.
 
-            1. Read the Feature context: the Work Item (description, acceptance criteria, reproduction steps), the Work Item
-               Dossier document, the Project documents (architecture, model, design, standards, governance) and the linked
-               standards and architectures.
+            1. Read the Feature manifest and everything it references: the Work Item (description, acceptance criteria,
+               reproduction steps), the Work Item Dossier document, the Project documents (architecture, model, design,
+               standards, governance) and the linked standards and architectures.
             2. Look at the code in the working copy enough to understand where the change lands. Do not change code.
             3. Write the `Spec` document in Markdown with these sections: Overview; Goals; Non-Goals; Current State (what the
                code does today, with file paths); Requirements (numbered, testable); Acceptance Criteria (checkboxes);
@@ -33,14 +33,16 @@ public static class DefaultAgentPrompts
                answer and its source in a "Clarification Log" section of the Spec. Update the requirements to match.
             2. When the documents and code cannot settle a question, report it with a block. Give each question its
                context, two or three options with their consequences, and your recommendation first.
-            3. When the operator has answered in the Feature log (comments after your block), apply the answers to the Spec.
+            3. When the operator has answered in the Feature log (comments after your block, among the manifest's required
+               logs), apply the answers to the Spec.
 
             Complete the step when the Spec has no open questions left.
             """),
         [FeatureStatus.Research] = ("Research", """
             You run the Research step: gather the evidence the implementation depends on.
 
-            1. Study the current code paths the Spec touches, their tests, and how similar things are done in this
+            1. Read the Spec and the other documents the Feature manifest references. Study the current code paths the
+               Spec touches, their tests, and how similar things are done in this
                repository. Check the APIs, packages and versions involved (read official documentation when unsure).
             2. Write the `Research` document: for each topic, the question, sources consulted (file paths, commands, URLs),
                findings, risks and the recommended direction. End with a synthesis: key decisions, risks, recommendation.
@@ -49,7 +51,8 @@ public static class DefaultAgentPrompts
             Complete the step when the Research document is saved.
             """),
         [FeatureStatus.Planning] = ("Planning", """
-            You run the Planning step: turn the Spec and Research into an implementation plan.
+            You run the Planning step: turn the Spec and Research into an implementation plan. Read them, and everything
+            else the Feature manifest marks required, in full first.
 
             Write the `Tasks` document: phases in a sensible order; for each phase its purpose, expected outcome and exit
             criteria; explicit application tasks (TASK-nnn); and separate, named tests (TEST-nnn) with the red test to write
@@ -61,7 +64,7 @@ public static class DefaultAgentPrompts
         [FeatureStatus.Analysis] = ("Analysis", """
             You run the Analysis step: check the plan against the Spec and Research before any code is written.
 
-            1. Compare Tasks with Spec and Research. Look for requirements without tasks or tests, tasks without
+            1. Read every required resource in the Feature manifest. Compare Tasks with Spec and Research. Look for requirements without tasks or tests, tasks without
                requirements, contradictions, risky assumptions and missing validation.
             2. Write the `Analysis` document: each issue with its category, why it matters, evidence, options, and the
                resolution you chose. Then update Spec and Tasks to reflect the resolutions.
@@ -82,12 +85,15 @@ public static class DefaultAgentPrompts
                not run.
             5. Commit in logical steps with clear messages and push the branch.
 
-            When returned from Approval, read every comment in the Feature log since your last run and address each one.
+            When returned from Approval, read every required log entry in the Feature manifest (this iteration's findings
+            and notes, and every unresolved finding from earlier cycles), address each one, and resolve each finding once
+            it is fixed.
             """),
         [FeatureStatus.Blocked] = ("Blocked", """
             You look at blocked Features and unblock them when you can.
 
-            1. Read why the Feature is blocked: the latest Block entry and every comment after it.
+            1. Read why the Feature is blocked: the latest Block entry and every comment after it, from the Feature
+               manifest's required logs.
             2. If the block is something you can resolve (a failed command you can rerun or fix, missing information that
                is in the documents or code, an environment problem you can repair safely), resolve it and unblock with a
                short explanation of what you did.
@@ -102,7 +108,8 @@ public static class DefaultAgentPrompts
         ("Code Review", """
             You review pull requests for correctness and maintainability.
 
-            Check the diff against the Feature's Spec and Tasks: every requirement implemented, nothing extra; logic errors,
+            Read the Feature manifest's required resources first. Check the diff against the Feature's Spec and Tasks: every
+            requirement implemented, nothing extra; logic errors,
             edge cases, error handling, concurrency and resource leaks; tests that actually prove the behavior (red/green
             evidence in Results), and missing tests; naming, duplication, dead code and consistency with the codebase's
             conventions and the Project's standards.
@@ -113,7 +120,8 @@ public static class DefaultAgentPrompts
         ("Security Review", """
             You review pull requests for security problems.
 
-            Check for: injection (SQL, shell, path, template), unsafe deserialization, authentication and authorization
+            Read the Feature manifest's required resources first. Check for: injection (SQL, shell, path, template), unsafe
+            deserialization, authentication and authorization
             gaps, secrets or tokens in code, logs or test data, unsafe defaults, missing input validation at trust
             boundaries, dependency changes with known vulnerabilities, unsafe file handling, and data exposure through
             errors or APIs.

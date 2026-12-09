@@ -58,8 +58,6 @@ public static class FeatureEndpoints
                 await db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == id).OrderByDescending(r => r.StartedAt).ToListAsync()));
         });
 
-        features.MapGet("/{id:guid}/context", Context);
-
         features.MapGet("/{id:guid}/export", async (Guid id, IDbContextFactory<DevCraftDbContext> factory) =>
         {
             await using var db = await factory.CreateDbContextAsync();
@@ -106,7 +104,8 @@ public static class FeatureEndpoints
             doc.Contents = body.Contents ?? "";
             await db.SaveChangesAsync();
             events.Publish("feature", id);
-            return Results.Ok(new { doc.Id, doc.Type, doc.Contents });
+            // WI-132 R5.3: never echo the contents; a large document would make a successful write look oversized.
+            return Results.Ok(new DocSavedResponse(doc.Id, doc.Type, doc.Contents.Length, DevCraft.Core.Retrieval.ContentRevision.Of(doc.Contents)));
         });
 
         features.MapPost("/{id:guid}/log", async (Guid id, CommentRequest body, FeatureOperations operations) =>
@@ -271,10 +270,14 @@ public static class FeatureEndpoints
             l.Origin == LogAuthor.ManagerOrigin ? LogAuthor.Manager.DisplayName : l.Agent?.Name ?? l.ReviewAgent?.Name ?? "Operator",
             l.AgentId,
             l.ReviewAgentId,
-            l.Origin)).ToList();
+            l.Origin,
+            l.Iteration,
+            l.ResolvedAt,
+            l.ResolvedBy,
+            l.ResolutionNote)).ToList();
 
     /// <summary>
-    /// The log as every caller reads it, because agents use both the detail and the context endpoint: remote text from
+    /// The log as every caller reads it, because agents may read the detail endpoint too: remote text from
     /// DevCraft Manager is wrapped in the untrusted-input delimiter the prompt explains (security review finding 1; review 2
     /// finding 3). The UI and CLI unwrap it for display.
     /// </summary>
@@ -288,71 +291,6 @@ public static class FeatureEndpoints
             .Include(f => f.Logs).ThenInclude(l => l.ReviewAgent)
             .AsSplitQuery()
             .FirstOrDefaultAsync(f => f.Id == id);
-
-    /// <summary>Everything an agent needs about a Feature (RG-11).</summary>
-    private static async Task<IResult> Context(Guid id, IDbContextFactory<DevCraftDbContext> factory)
-    {
-        await using var db = await factory.CreateDbContextAsync();
-        var feature = await LoadFull(db, id);
-        if (feature is null)
-        {
-            return ApiResults.NotFound("Feature");
-        }
-
-        var project = feature.Project;
-        var standards = await db.ProjectStandards.Where(l => l.ProjectId == project.Id).Select(l => new { l.Standard.Name, l.Standard.Content }).ToListAsync();
-        var architectures = await db.ProjectArchitectures.Where(l => l.ProjectId == project.Id).Select(l => new { l.Architecture.Name, l.Architecture.Content }).ToListAsync();
-        var projectGovernance = await db.ProjectGovernance.Where(l => l.ProjectId == project.Id).Select(l => new { l.Governance.Name, l.Governance.Content }).ToListAsync();
-        var agent = AgentSelector.Find(db, feature.ProjectId, feature.Status);
-        var skills = agent is null
-            ? []
-            : await db.AgentSkills.Where(s => s.AgentId == agent.Id).Select(s => new { s.Skill.Name, s.Skill.Content }).ToListAsync();
-        var agentGovernance = agent is null
-            ? []
-            : await db.AgentGovernance.Where(g => g.AgentId == agent.Id).Select(g => new { g.Governance.Name, g.Governance.Content }).ToListAsync();
-        var otherFeatures = await db.Features.AsNoTracking().Where(f => f.WorkItemId == feature.WorkItemId && f.Id != id)
-            .Select(f => new { f.Id, f.Name, f.Status, project = f.Project.Name }).ToListAsync();
-
-        return Results.Ok(new
-        {
-            feature = new { feature.Id, feature.Name, feature.Description, feature.Status, feature.Branch, feature.PullRequestUrl, workingCopy = feature.Repo is null ? null : WorkingCopyAllocator.PathOf(feature.Repo) },
-            workItem = new
-            {
-                feature.WorkItem.Id,
-                feature.WorkItem.Number,
-                feature.WorkItem.TitleId,
-                feature.WorkItem.Name,
-                feature.WorkItem.Description,
-                feature.WorkItem.RepoSteps,
-                feature.WorkItem.AcceptanceCriteria,
-                feature.WorkItem.Dossier,
-                feature.WorkItem.System,
-                feature.WorkItem.ExternalId,
-                feature.WorkItem.ExternalUrl,
-            },
-            project = new
-            {
-                project.Id,
-                project.Name,
-                project.Description,
-                project.RemoteRepoUrl,
-                project.Architecture,
-                project.Discovery,
-                project.Theme,
-                project.Design,
-                project.Standards,
-                project.Model,
-                project.Governance,
-            },
-            docs = feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new { d.Type, d.FileName, d.Contents }),
-            logs = AgentLogs(feature),
-            standards,
-            architectures,
-            governance = projectGovernance.Concat(agentGovernance).DistinctBy(g => g.Name),
-            skills,
-            otherFeatures,
-        });
-    }
 
     private static async Task<IResult> UploadImage(Guid id, HttpRequest request, IDbContextFactory<DevCraftDbContext> factory, ServiceEnvironment environment)
     {

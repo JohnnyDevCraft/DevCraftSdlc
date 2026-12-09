@@ -41,17 +41,20 @@ const spec: FeatureDoc = { id: 'd1', type: 'Spec', fileName: null, contents: '# 
 const attachmentA: FeatureDoc = { id: 'a1', type: 'Attachment', fileName: 'notes/device-checklist.md', contents: '# Device checklist' };
 const attachmentB: FeatureDoc = { id: 'a2', type: 'Attachment', fileName: 'research/vendors.md', contents: '# Vendors' };
 
-async function render(docs: FeatureDoc[], logs: FeatureLogEntry[] = []) {
+async function render(docs: FeatureDoc[], logs: FeatureLogEntry[] = [], promptAnswer: string | null = null) {
   const api = {
     feature: vi.fn().mockResolvedValue({ ...detail(docs), logs }),
-    saveDoc: vi.fn().mockResolvedValue(spec),
+    saveDoc: vi.fn().mockResolvedValue({ id: spec.id, type: spec.type, contentLength: 10, revision: '0123456789abcdef' }),
+    resolveLog: vi.fn().mockResolvedValue({}),
+    reopenLog: vi.fn().mockResolvedValue({}),
   };
+  const dialogs = { confirm: vi.fn(), info: vi.fn(), error: vi.fn(), prompt: vi.fn().mockResolvedValue(promptAnswer) };
   await TestBed.configureTestingModule({
     imports: [FeatureDetailComponent],
     providers: [
       provideRouter([]),
       { provide: ApiService, useValue: api },
-      { provide: DialogService, useValue: { confirm: vi.fn(), info: vi.fn(), error: vi.fn() } },
+      { provide: DialogService, useValue: dialogs },
       { provide: EventsService, useValue: { messages: new Subject() } },
       { provide: FeatureActionsService, useValue: { perform: vi.fn() } },
     ],
@@ -60,7 +63,7 @@ async function render(docs: FeatureDoc[], logs: FeatureLogEntry[] = []) {
   fixture.componentRef.setInput('id', 'f1');
   fixture.detectChanges();
   await settle(fixture);
-  return { fixture, element: fixture.nativeElement as HTMLElement, api };
+  return { fixture, element: fixture.nativeElement as HTMLElement, api, dialogs };
 }
 
 async function settle(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }) {
@@ -258,5 +261,70 @@ describe('FeatureDetail remote log entries (WI-128 R33)', () => {
 
     const body = element.querySelector<HTMLElement>('.log-entry dc-markdown')!;
     expect(body.textContent?.trim()).toBe('queued on Manager');
+  });
+});
+
+describe('FeatureDetail log resolution (WI-132 TASK-135)', () => {
+  const entry = (id: string, resolved: boolean, type: FeatureLogEntry['type'] = 'Comment'): FeatureLogEntry => ({
+    id,
+    type,
+    status: 'Approval',
+    content: 'finding ' + id,
+    logDate: '2026-12-05T12:00:00Z',
+    agentProcessId: null,
+    author: 'Reviewer',
+    agentId: null,
+    reviewAgentId: 'r1',
+    origin: null,
+    iteration: 2,
+    resolvedAt: resolved ? '2026-12-06T09:00:00Z' : null,
+    resolvedBy: resolved ? 'Agent' : null,
+    resolutionNote: resolved ? 'fixed in Parser.cs' : null,
+  });
+
+  const entries = (element: HTMLElement) => Array.from(element.querySelectorAll<HTMLElement>('.log-entry'));
+  const button = (li: HTMLElement, label: string) =>
+    Array.from(li.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === label);
+
+  it('shows iteration and resolution state', async () => {
+    const { element } = await render([spec], [entry('open', false), entry('done', true)]);
+
+    const [open, done] = entries(element);
+    expect(open.textContent).toContain('Iteration 2');
+    expect(open.textContent).toContain('Unresolved');
+    expect(button(open, 'Resolve')).toBeTruthy();
+    expect(button(open, 'Reopen')).toBeFalsy();
+    expect(done.textContent).toContain('Resolved by Agent');
+    expect(done.textContent).toContain('fixed in Parser.cs');
+    expect(button(done, 'Reopen')).toBeTruthy();
+    expect(button(done, 'Resolve')).toBeFalsy();
+  });
+
+  it('resolve asks for a required note and sends it', async () => {
+    const { element, api, dialogs, fixture } = await render([spec], [entry('open', false)], 'fixed it');
+
+    button(entries(element)[0], 'Resolve')!.click();
+    await settle(fixture);
+
+    expect(dialogs.prompt).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ required: true }));
+    expect(api.resolveLog).toHaveBeenCalledWith('f1', 'open', 'fixed it');
+  });
+
+  it('does not resolve when the note prompt is cancelled', async () => {
+    const { element, api, fixture } = await render([spec], [entry('open', false)], null);
+
+    button(entries(element)[0], 'Resolve')!.click();
+    await settle(fixture);
+
+    expect(api.resolveLog).not.toHaveBeenCalled();
+  });
+
+  it('reopen calls the API', async () => {
+    const { element, api, fixture } = await render([spec], [entry('done', true)]);
+
+    button(entries(element)[0], 'Reopen')!.click();
+    await settle(fixture);
+
+    expect(api.reopenLog).toHaveBeenCalledWith('f1', 'done');
   });
 });

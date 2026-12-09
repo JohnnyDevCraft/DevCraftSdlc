@@ -30,6 +30,7 @@ public static class DevCraftAgentPreamble
         - macOS/Linux: `TOKEN=$(cat '{context.TokenFile}')`
         - PowerShell: `$TOKEN = (Get-Content -Raw '{context.TokenFile}').Trim()`
         Read the reference first (the tool, or {context.ApiReferencePath}): endpoints, examples, approvals.
+        Results are bounded: when `{Mcp.DevCraftMcpServer.RequestTool}` answers `complete: false`, call it again with its `continuation` until complete. Read a Feature through its resource manifest, `GET /api/features/<id>/context`, and the URLs it gives.
         """.ReplaceLineEndings("\n").Trim();
 
     /// <summary>The first line of <see cref="SituationalAwareness"/>.</summary>

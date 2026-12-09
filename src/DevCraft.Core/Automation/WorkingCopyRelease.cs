@@ -120,7 +120,7 @@ public sealed class WorkingCopyRelease(DevCraftDbContext db, IGitInspector git, 
     {
         feature.RepoId = null;
         feature.Repo = null;
-        new FeatureWorkflow(db, clock).AddLog(feature, LogType.Comment, feature.Status, message, LogAuthor.Operator);
+        new FeatureWorkflow(db, clock).AddLog(feature, LogType.Comment, feature.Status, message, LogAuthor.Operator, systemResolved: true);
         db.SaveChanges();
     }
 }

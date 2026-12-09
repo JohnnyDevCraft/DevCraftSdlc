@@ -51,7 +51,11 @@
       "author": "Operator",
       "agentId": null,
       "reviewAgentId": null,
-      "origin": null
+      "origin": null,
+      "iteration": null,
+      "resolvedAt": null,
+      "resolvedBy": null,
+      "resolutionNote": null
     }
   ],
   "runs": [
@@ -84,7 +88,10 @@
       "endReason": null,
       "reportedAt": null,
       "workingDirectory": null,
-      "payload": null
+      "payload": null,
+      "iteration": null,
+      "manifestRequestedAt": null,
+      "completionRefusedAt": null
     }
   ]
 }

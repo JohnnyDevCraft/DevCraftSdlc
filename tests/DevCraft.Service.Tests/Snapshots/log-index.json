@@ -1,0 +1,26 @@
+{
+  "featureId": "<id1>",
+  "order": "desc",
+  "total": 1,
+  "returned": 1,
+  "remaining": 0,
+  "next": null,
+  "items": [
+    {
+      "id": "<id2>",
+      "sequence": 1,
+      "timestamp": "<time>",
+      "author": "Operator",
+      "type": "Comment",
+      "status": "Approval",
+      "iteration": 2,
+      "origin": null,
+      "contentLength": 19,
+      "preview": "Fix the null check.",
+      "url": "/api/features/<id1>/logs/<id2>",
+      "resolved": false,
+      "resolvedAt": null,
+      "resolvedBy": null
+    }
+  ]
+}

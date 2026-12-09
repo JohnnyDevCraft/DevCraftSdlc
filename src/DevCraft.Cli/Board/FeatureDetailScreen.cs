@@ -4,6 +4,7 @@ using DevCraft.Core.Api;
 using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Domain;
+using DevCraft.Core.Workflow;
 
 namespace DevCraft.Cli.Board;
 
@@ -17,6 +18,8 @@ public sealed class FeatureDetailScreen(CliSession session, FeatureTools tools)
     public const string ViewDocument = "View a document";
     public const string EditDocument = "Edit a document";
     public const string AddComment = "Add comment";
+    public const string ResolveEntry = "Resolve a log entry";
+    public const string ReopenEntry = "Reopen a log entry";
     public const string Export = "Export to Markdown";
     public const string FeatureActions = "Feature actions";
     public const string Refresh = "Refresh";
@@ -24,7 +27,11 @@ public sealed class FeatureDetailScreen(CliSession session, FeatureTools tools)
     public const string Discarded = "Discarded; nothing was saved.";
 
     public static readonly IReadOnlyList<string> Choices =
-        [ViewDocument, EditDocument, AddComment, Export, AssistAction.Label, FeatureActions, Refresh, Back];
+        [ViewDocument, EditDocument, AddComment, ResolveEntry, ReopenEntry, Export, AssistAction.Label, FeatureActions, Refresh, Back];
+
+    /// <summary>How an entry is listed when choosing one to resolve or reopen.</summary>
+    public static string EntryLabel(FeatureLogView log) =>
+        $"{log.LogDate?.ToLocalTime():yyyy-MM-dd HH:mm} {log.Author} [{log.Type}] {FirstLine(RemoteInstructionText.Unwrap(log.Content))}";
 
     public void Run(Guid featureId)
     {
@@ -52,6 +59,12 @@ public sealed class FeatureDetailScreen(CliSession session, FeatureTools tools)
                     break;
                 case AddComment:
                     new FeatureCommentComposer(session).Compose(feature.Card);
+                    break;
+                case ResolveEntry:
+                    Resolve(feature);
+                    break;
+                case ReopenEntry:
+                    Reopen(feature);
                     break;
                 case Export:
                     new FeatureExporter(session).Export(feature.Card);
@@ -120,5 +133,60 @@ public sealed class FeatureDetailScreen(CliSession session, FeatureTools tools)
 
         ApiResult saved = session.Call(ct => session.Client.SaveFeatureDocAsync(feature.Card.Id, type, edit.Text, ct));
         session.Report(saved, $"{choice} saved.");
+    }
+
+    /// <summary>
+    /// Resolves an unresolved Comment or Block (WI-132 TASK-136). The note is written in a Terminal.Gui form, never a
+    /// Spectre prompt; an empty or cancelled note sends nothing.
+    /// </summary>
+    private void Resolve(FeatureDetailResponse feature)
+    {
+        FeatureLogView? log = Choose("Resolve which entry?", feature.Logs.Where(l => l.ResolvedAt is null && l.Type is LogType.Comment or LogType.Block));
+        if (log is null)
+        {
+            return;
+        }
+
+        TextEditResult note = session.Console.EditText(new TextEditOptions($"Resolve - what handled it? ({FirstLine(log.Content)})", ""));
+        if (!note.Saved || string.IsNullOrWhiteSpace(note.Text))
+        {
+            session.Console.WriteStatus(Discarded);
+            return;
+        }
+
+        ApiResult<LogResolutionState> resolved = session.Call(ct => session.Client.ResolveFeatureLogAsync(feature.Card.Id, log.Id, note.Text.Trim(), ct));
+        session.Report(resolved, "Entry resolved.");
+    }
+
+    private void Reopen(FeatureDetailResponse feature)
+    {
+        FeatureLogView? log = Choose("Reopen which entry?", feature.Logs.Where(l => l.ResolvedAt is not null));
+        if (log is null)
+        {
+            return;
+        }
+
+        ApiResult<LogResolutionState> reopened = session.Call(ct => session.Client.ReopenFeatureLogAsync(feature.Card.Id, log.Id, ct));
+        session.Report(reopened, "Entry reopened; it is required again.");
+    }
+
+    private FeatureLogView? Choose(string title, IEnumerable<FeatureLogView> candidates)
+    {
+        List<FeatureLogView> logs = candidates.ToList();
+        if (logs.Count == 0)
+        {
+            session.Console.WriteStatus("There are no entries to choose from.");
+            return null;
+        }
+
+        List<string> labels = logs.Select(EntryLabel).ToList();
+        string choice = session.Console.Select(title, [.. labels, Back]);
+        return choice == Back ? null : logs[labels.IndexOf(choice)];
+    }
+
+    private static string FirstLine(string? text)
+    {
+        string line = (text ?? "").ReplaceLineEndings("\n").Split('\n')[0].Trim();
+        return line.Length > 80 ? line[..77] + "..." : line;
     }
 }

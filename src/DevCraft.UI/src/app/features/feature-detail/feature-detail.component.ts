@@ -8,7 +8,7 @@ import { ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
 import { unwrapRemoteInstruction } from '../../core/remote-instruction';
-import { FILE_TYPES, FILE_TYPE_LABELS, FeatureDetail, FeatureDoc, FileType, READ_ONLY_FILE_TYPES } from '../../core/models';
+import { FILE_TYPES, FILE_TYPE_LABELS, FeatureDetail, FeatureDoc, FeatureLogEntry, FileType, READ_ONLY_FILE_TYPES } from '../../core/models';
 import { MarkdownComponent } from '../../shared/markdown';
 import { FeatureCardComponent } from '../board/feature-card.component';
 import { FeatureAction, FeatureActionsService } from '../board/feature-actions.service';
@@ -161,9 +161,22 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
                     >
                     <span class="badge">{{ l.type }}</span>
                     <span class="badge">{{ l.status }}</span>
+                    @if (l.iteration) {
+                      <span class="badge">Iteration {{ l.iteration }}</span>
+                    }
                     <span class="muted small">{{ l.logDate | date: 'medium' }}</span>
+                    @if (l.resolvedAt) {
+                      <span class="badge green" [attr.title]="l.resolvedAt | date: 'medium'">Resolved by {{ l.resolvedBy }}</span>
+                      <button type="button" class="btn ghost small" (click)="reopenLog(l)" [disabled]="busy()">Reopen</button>
+                    } @else if (l.type === 'Comment' || l.type === 'Block') {
+                      <span class="badge warn">Unresolved</span>
+                      <button type="button" class="btn ghost small" (click)="resolveLog(l)" [disabled]="busy()">Resolve</button>
+                    }
                   </header>
                   <dc-markdown [text]="logText(l.content)" />
+                  @if (l.resolvedAt && l.resolutionNote) {
+                    <p class="muted small resolution-note">Resolution: {{ l.resolutionNote }}</p>
+                  }
                 </li>
               } @empty {
                 <li class="muted">No log entries yet.</li>
@@ -286,6 +299,34 @@ export class FeatureDetailComponent {
     try {
       await this.api.saveDoc(this.id(), this.docType(), this.docDraft());
       this.editingDoc.set(false);
+      await this.load();
+    } catch (e) {
+      this.dialogs.error(errorMessage(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Resolving needs a note saying what handled the entry (WI-132 R3.8); cancelling the prompt changes nothing. */
+  protected async resolveLog(entry: FeatureLogEntry): Promise<void> {
+    const note = await this.dialogs.prompt('What handled this entry?', {
+      title: 'Resolve log entry',
+      confirmLabel: 'Resolve',
+      required: true,
+      placeholder: 'e.g. Fixed in Parser.cs',
+    });
+    if (!note?.trim()) return;
+    await this.change(() => this.api.resolveLog(this.id(), entry.id, note.trim()));
+  }
+
+  protected async reopenLog(entry: FeatureLogEntry): Promise<void> {
+    await this.change(() => this.api.reopenLog(this.id(), entry.id));
+  }
+
+  private async change(call: () => Promise<unknown>): Promise<void> {
+    this.busy.set(true);
+    try {
+      await call();
       await this.load();
     } catch (e) {
       this.dialogs.error(errorMessage(e));

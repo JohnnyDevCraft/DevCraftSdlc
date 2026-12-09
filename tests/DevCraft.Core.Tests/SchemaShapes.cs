@@ -46,11 +46,27 @@ internal static class SchemaShapes
         (11, "ManagerDirectiveJournal", null),
         .. from column in SchemaV12.FeatureColumns
            select (12, SchemaV12.Table, (string?)column.Name),
+        .. from column in SchemaV13.Columns
+           select (13, column.Table, (string?)column.Name),
+        (13, SchemaV13.RunResourcesTable, null),
+    ];
+
+    /// <summary>Indexes each schema version added after its data step; dropped before their columns.</summary>
+    private static readonly (int Version, string Index)[] AddedIndexes =
+    [
+        .. from index in SchemaV13.Indexes select (13, index.Name),
     ];
 
     /// <summary>Removes everything added after <paramref name="version"/> and records that version.</summary>
     public static void ShapeAsVersion(DevCraftDbContext context, int version, int? recordedVersion = null)
     {
+        foreach (var (_, index) in AddedIndexes.Where(a => a.Version > version))
+        {
+#pragma warning disable EF1002 // Index names are constants from SchemaV13.
+            context.Database.ExecuteSqlRaw($"DROP INDEX IF EXISTS \"{index}\"");
+#pragma warning restore EF1002
+        }
+
         foreach (var (_, table, column) in Added.Where(a => a.Version > version).Reverse())
         {
 #pragma warning disable EF1002 // Table and column names are constants from this class.

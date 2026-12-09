@@ -34,7 +34,7 @@ public class SchemaUpgradeV12Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(12, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             var columns = SchemaShapes.Describe(context)["Features"].Split(',');
             Assert.Contains("ResolutionAttempts", columns);
             Assert.Contains("ResolutionEscalatedAt", columns);
@@ -55,14 +55,14 @@ public class SchemaUpgradeV12Tests
     }
 
     [Fact]
-    public void NewDatabase_IsSchema12()
+    public void NewDatabase_IsCurrentSchema()
     {
         using var directory = new TestDirectory();
         using var context = directory.CreateContext();
 
         DatabaseInitializer.Initialize(context);
 
-        Assert.Equal(12, context.SchemaInfo.Single().Version);
+        Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
     }
 
     [Theory]

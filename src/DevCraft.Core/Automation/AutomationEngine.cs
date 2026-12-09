@@ -643,7 +643,7 @@ public sealed partial class AutomationEngine(
         if (ResolutionBudget.NeedsEscalation(feature, block))
         {
             ResolutionBudget.MarkEscalated(feature, block, clock.UtcNow);
-            _features.AddLog(feature, LogType.Comment, FeatureStatus.Blocked, ResolutionBudget.Escalation(options.MaxBlockResolutionAttempts), LogAuthor.Operator);
+            _features.AddLog(feature, LogType.Comment, FeatureStatus.Blocked, ResolutionBudget.Escalation(options.MaxBlockResolutionAttempts), LogAuthor.Operator, systemResolved: true);
             db.SaveChanges();
         }
 
@@ -809,6 +809,7 @@ public sealed partial class AutomationEngine(
         File.WriteAllText(promptFile, prompt);
         run.WorkingDirectory = workingDirectory;
         run.Interactive = true;
+        run.Iteration = feature?.Iteration; // WI-132 R3.2
         db.AgentRuns.Add(run);
 
         SessionIdentity identity;

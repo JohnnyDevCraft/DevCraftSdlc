@@ -57,10 +57,24 @@ public sealed class RemoteLogDisplayTests : IClassFixture<ServiceFactory>
     {
         var id = Seed();
 
-        var context = JsonNode.Parse(await _factory.Authorized().GetStringAsync($"/api/features/{id}/context"))!;
+        var client = _factory.Authorized();
 
-        // Security review finding 1: agents get remote text inside an untrusted-input delimiter; local text is unchanged.
-        AssertAuthors(context["logs"]!, RemoteInstructionText.Wrap("queued on Manager"));
+        // WI-132: agents read the log through the index and single entries. Security review finding 1: remote text stays
+        // inside an untrusted-input delimiter there; local text is unchanged.
+        var index = JsonNode.Parse(await client.GetStringAsync($"/api/features/{id}/logs"))!["items"]!.AsArray();
+        var logs = new JsonArray();
+        foreach (var item in index)
+        {
+            var entry = JsonNode.Parse(await client.GetStringAsync(item!["url"]!.GetValue<string>()))!;
+            logs.Add(new JsonObject
+            {
+                ["content"] = entry["text"]!.GetValue<string>(),
+                ["author"] = entry["metadata"]!["author"]!.GetValue<string>(),
+                ["origin"] = entry["origin"]?.GetValue<string>(),
+            });
+        }
+
+        AssertAuthors(logs, RemoteInstructionText.Wrap("queued on Manager"));
         Assert.StartsWith(RemoteInstructionText.Opening, RemoteInstructionText.Wrap("queued on Manager"));
     }
 }
