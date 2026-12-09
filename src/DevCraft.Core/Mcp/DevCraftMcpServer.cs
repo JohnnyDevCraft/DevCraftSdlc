@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Configuration;
+using DevCraft.Core.Retrieval;
 
 namespace DevCraft.Core.Mcp;
 
@@ -69,19 +70,17 @@ public sealed record McpServerOptions(string ApiBaseUrl, string TokenFile, strin
 /// the call is made by this process, outside the agent's shell sandbox. The token is read from the token file for
 /// every call and never appears in a tool result.
 /// </summary>
-public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandler? handler = null)
+public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandler? handler = null, IClock? clock = null)
 {
     public const string ServerName = "devcraft";
     public const string RequestTool = "devcraft_request";
     public const string ReferenceTool = "devcraft_api_reference";
 
-    /// <summary>Longest response body returned to the agent.</summary>
-    public const int BodyLimit = 200_000;
-
     private static readonly string[] ProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
     private static readonly string[] Methods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
     private readonly Api.DevCraftApiConnection _connection = new(options.ApiBaseUrl, options.TokenFile, handler);
+    private readonly ContinuationStore _continuations = new(clock ?? SystemClock.Instance);
 
     public static string Instructions =>
         $"Use `{RequestTool}` for every DevCraft API call (method, path such as /api/workitems, optional JSON body). " +
@@ -161,7 +160,7 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
         new JsonObject
         {
             ["name"] = RequestTool,
-            ["description"] = "Call the local DevCraft API. DevCraft adds the bearer token. Returns the HTTP status and the response body. Ask the operator before changing settings or agents, deleting anything, or starting, stopping or approving automation.",
+            ["description"] = "Call the local DevCraft API. DevCraft adds the bearer token. Returns the HTTP status and the response body. A response too large to return comes back as JSON with complete=false; follow its continuation or links, never work around it. Ask the operator before changing settings or agents, deleting anything, or starting, stopping or approving automation.",
             ["inputSchema"] = new JsonObject
             {
                 ["type"] = "object",
@@ -170,6 +169,7 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
                     ["method"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(Methods.Select(x => (JsonNode)x).ToArray()), ["description"] = "HTTP method; GET by default." },
                     ["path"] = new JsonObject { ["type"] = "string", ["description"] = "The API path with any query string, such as /api/workitems or /api/sa-log?contains=release. A full http://127.0.0.1 URL to the DevCraft API also works." },
                     ["body"] = new JsonObject { ["description"] = "The JSON request body for POST, PUT and PATCH." },
+                    ["continuation"] = new JsonObject { ["type"] = "string", ["description"] = "The continuation value from an incomplete result; returns the next chunk of the same response. Repeat the same path." },
                 },
                 ["required"] = new JsonArray("path"),
             },
@@ -208,6 +208,11 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
 
     private async Task<JsonObject> RequestAsync(JsonObject arguments, CancellationToken cancellationToken)
     {
+        if (arguments["continuation"] is JsonValue cv && cv.TryGetValue<string>(out var continuation) && !string.IsNullOrWhiteSpace(continuation))
+        {
+            return Continue(continuation.Trim(), arguments["path"] is JsonValue cp && cp.TryGetValue<string>(out var cpath) ? cpath : "");
+        }
+
         var method = (arguments["method"] is JsonValue mv && mv.TryGetValue<string>(out var given) ? given : "GET").Trim().ToUpperInvariant();
         if (!Methods.Contains(method))
         {
@@ -236,13 +241,60 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
                 : ToolResult(response.FailureMessage ?? "The DevCraft service did not answer.", isError: true);
         }
 
-        var text = response.Body;
-        if (text.Length > BodyLimit)
+        var text = $"HTTP {status} {response.ReasonPhrase}\n\n{response.Body}";
+        if (ResponseBudget.Fits(text))
         {
-            text = text[..BodyLimit] + $"\n[truncated: the body is {text.Length} characters; narrow the request with query parameters]";
+            return ToolResult(text, isError: status >= 400);
         }
 
-        return ToolResult($"HTTP {status} {response.ReasonPhrase}\n\n{text}", isError: status >= 400);
+        // Too large for one result (WI-132 R5.2): never a raw prefix, never plain success.
+        var reason = response.ReasonPhrase ?? "";
+        var apiPath = target.PathAndQuery;
+        if (status >= 400)
+        {
+            return ToolResult(OversizedResult.Error(method, apiPath, status, reason, response.Body), isError: true);
+        }
+
+        if (method != "GET")
+        {
+            return ToolResult(OversizedResult.Applied(method, apiPath, status, reason, response.Body), isError: false);
+        }
+
+        if (FeatureDetailId(target.AbsolutePath) is { } featureId)
+        {
+            return ToolResult(OversizedResult.FeatureDetail(featureId, status, reason, response.Body), isError: false);
+        }
+
+        var key = _continuations.Add(apiPath, status, reason, response.Body);
+        return ToolResult(OversizedResult.Chunk(_continuations.Find(key)!, key, 0), isError: false);
+    }
+
+    /// <summary>The next chunk of a cached oversized GET (WI-132 R5.6).</summary>
+    private JsonObject Continue(string continuation, string path)
+    {
+        var separator = continuation.LastIndexOf(':');
+        var entry = separator > 0 ? _continuations.Find(continuation[..separator]) : null;
+        if (entry is null
+            || !int.TryParse(continuation[(separator + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var offset)
+            || offset > entry.Body.Length)
+        {
+            return ToolResult(OversizedResult.Stale(entry?.Path ?? path), isError: true);
+        }
+
+        return ToolResult(OversizedResult.Chunk(entry, continuation[..separator], offset), isError: false);
+    }
+
+    /// <summary>The Feature ID when the path is exactly the Feature detail, <c>/api/features/{id}</c>.</summary>
+    private static Guid? FeatureDetailId(string absolutePath)
+    {
+        const string prefix = "/api/features/";
+        if (!absolutePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var rest = absolutePath[prefix.Length..].TrimEnd('/');
+        return Guid.TryParse(rest, out var id) ? id : null;
     }
 
     /// <summary>The request URI for an API path, or a full URL on the API's own origin; anything else is refused.</summary>
