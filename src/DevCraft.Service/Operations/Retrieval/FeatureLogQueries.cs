@@ -62,12 +62,12 @@ public static class FeatureLogQueries
 
         var query = db.FeatureLogs.AsNoTracking().Where(l => l.FeatureId == featureId && l.Sequence <= top);
         var filtered = Filter(query, filter, out var error);
-        if (error is not null)
+        if (filtered is null)
         {
-            return RetrievalResults.Bad(error);
+            return RetrievalResults.Bad(error!);
         }
 
-        var total = await filtered!.CountAsync(cancellationToken);
+        var total = await filtered.CountAsync(cancellationToken);
         var after = position is null ? filtered : descending ? filtered.Where(l => l.Sequence < position) : filtered.Where(l => l.Sequence > position);
         var available = await after.CountAsync(cancellationToken);
         var ordered = descending ? after.OrderByDescending(l => l.Sequence) : after.OrderBy(l => l.Sequence);

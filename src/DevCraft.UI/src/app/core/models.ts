@@ -146,6 +146,14 @@ export interface BoardResponse {
   report: { at: string; dirtyCopies: unknown; errors: unknown } | null;
 }
 
+/** What saving a Feature document returns (WI-132 R5.3): never the contents. */
+export interface DocSaved {
+  id: string;
+  type: FileType;
+  contentLength: number;
+  revision: string;
+}
+
 export interface FeatureDoc {
   id: string;
   type: FileType;

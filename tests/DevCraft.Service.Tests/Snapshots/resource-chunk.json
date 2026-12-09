@@ -1,0 +1,25 @@
+{
+  "id": "<id1>",
+  "type": "log",
+  "name": "Log entry 1",
+  "revision": "<rev>",
+  "offset": 0,
+  "nextOffset": 19,
+  "totalLength": 19,
+  "complete": true,
+  "origin": null,
+  "next": null,
+  "metadata": {
+    "timestamp": "<time>",
+    "author": "Operator",
+    "type": "Comment",
+    "status": "Approval",
+    "iteration": 2,
+    "sequence": 1,
+    "resolved": false,
+    "resolvedAt": null,
+    "resolvedBy": null,
+    "resolutionNote": null
+  },
+  "text": "Fix the null check."
+}

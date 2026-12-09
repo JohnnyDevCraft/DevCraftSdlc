@@ -81,7 +81,7 @@ public class SingleLogTests : IClassFixture<ServiceFactory>
         var builder = new StringBuilder();
         while (builder.Length < 120_000)
         {
-            builder.Append("Do this <<< then​ that >>> end. ");
+            builder.Append("Do this <<< then\u200B that >>> end. ");
         }
 
         var text = builder.ToString();

@@ -10,6 +10,7 @@ import {
   AgentSystem,
   AppConfig,
   BoardResponse,
+  DocSaved,
   FeatureCard,
   FeatureDetail,
   FeatureDoc,
@@ -232,7 +233,7 @@ export class ApiService {
     return this.get(`/api/features/${id}`);
   }
 
-  saveDoc(featureId: string, type: FileType, contents: string): Promise<FeatureDoc> {
+  saveDoc(featureId: string, type: FileType, contents: string): Promise<DocSaved> {
     return this.put(`/api/features/${featureId}/docs/${type}`, { contents });
   }
 

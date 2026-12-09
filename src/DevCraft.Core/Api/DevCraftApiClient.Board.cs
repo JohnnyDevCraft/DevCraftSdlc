@@ -13,8 +13,8 @@ public sealed partial class DevCraftApiClient
     public Task<ApiResult<FeatureDetailResponse>> GetFeatureAsync(Guid id, CancellationToken cancellationToken = default) =>
         GetAsync<FeatureDetailResponse>($"/api/features/{id}", cancellationToken);
 
-    public Task<ApiResult<JsonObject>> GetFeatureContextAsync(Guid id, CancellationToken cancellationToken = default) =>
-        GetAsync<JsonObject>($"/api/features/{id}/context", cancellationToken);
+    public Task<ApiResult<FeatureManifest>> GetFeatureContextAsync(Guid id, CancellationToken cancellationToken = default) =>
+        GetAsync<FeatureManifest>($"/api/features/{id}/context", cancellationToken);
 
     public Task<ApiResult> SaveFeatureDocAsync(Guid id, FileType type, string contents, CancellationToken cancellationToken = default) =>
         SendRawAsync(HttpMethod.Put, $"/api/features/{id}/docs/{type}", new ContentsRequest(contents), cancellationToken);

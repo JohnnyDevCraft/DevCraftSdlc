@@ -148,7 +148,7 @@ public class SchemaUpgradeV13Tests
     {
         using var directory = new TestDirectory();
         Guid plainId, remoteId;
-        const string remote = "Fix <<<this>>> now​";
+        const string remote = "Fix <<<this>>> now\u200B";
         using (var context = directory.CreateContext())
         {
             var (_, _, feature) = Seed.Feature(context);
