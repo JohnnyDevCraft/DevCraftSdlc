@@ -74,6 +74,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail("Implementation runs report with complete-implementation.");
         }
 
+        if (Validate(run) is { } refusal)
+        {
+            return refusal;
+        }
+
         var result = _features.Advance(run.FeatureId!.Value, AuthorOf(run), comment);
         if (result.Ok)
         {
@@ -104,6 +109,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         if (string.IsNullOrWhiteSpace(prTitle) || string.IsNullOrWhiteSpace(prDescription))
         {
             return WorkflowResult.Fail("prTitle and prDescription are required.");
+        }
+
+        if (Validate(run) is { } refusal)
+        {
+            return refusal;
         }
 
         var feature = db.Features.Single(f => f.Id == run.FeatureId);
@@ -160,6 +170,13 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail(error!);
         }
 
+        // A review's comment is its report (D2): refused once while required reading is not acknowledged. A blocked run's
+        // comment is its escalation and is never refused (R4.7).
+        if (run.Kind == AgentRunKind.Review && Validate(run, refuseOnce: true) is { } refusal)
+        {
+            return refusal;
+        }
+
         var result = _features.Comment(run.FeatureId!.Value, AuthorOf(run), content);
         if (result.Ok && run.Kind is AgentRunKind.Review or AgentRunKind.Blocked)
         {
@@ -185,6 +202,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         if (IgnoreStaleResolution(run) is { } stale)
         {
             return stale;
+        }
+
+        if (Validate(run) is { } refusal)
+        {
+            return refusal;
         }
 
         var result = _features.Unblock(run.FeatureId!.Value, comment, AuthorOf(run));
@@ -393,6 +415,38 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         db.LogSummaries.Add(summary);
         MarkReported(run, AgentRunOutcome.Completed); // saves the summary, the links and the run together
         return new SummaryCompletion(true, null, summary.Id, linked, skipped);
+    }
+
+    /// <summary>
+    /// Checks a completing run's reading (WI-132 R4.8-R4.10, TASK-164, TASK-165). A run that requested the manifest with
+    /// its run ID is refused while a required resource is not acknowledged; with <paramref name="refuseOnce"/> (review
+    /// runs, D2) only the first time, recorded in <see cref="AgentRun.CompletionRefusedAt"/>. A run that is not refused but
+    /// has gaps, or never requested the manifest, gets a system-resolved warning entry; the run completes as before.
+    /// </summary>
+    private WorkflowResult? Validate(AgentRun run, bool refuseOnce = false)
+    {
+        var validator = new CompletionValidator(db);
+        var missing = validator.Missing(run);
+        var validated = run.ManifestRequestedAt is not null;
+        if (validated && missing.Count == 0)
+        {
+            return null;
+        }
+
+        if (validated && (!refuseOnce || run.CompletionRefusedAt is null))
+        {
+            if (refuseOnce)
+            {
+                run.CompletionRefusedAt = clock.UtcNow;
+                db.SaveChanges();
+            }
+
+            return WorkflowResult.Fail(CompletionValidator.Refusal(missing));
+        }
+
+        var feature = db.Features.Single(f => f.Id == run.FeatureId);
+        _features.AddLog(feature, LogType.Comment, feature.Status, CompletionValidator.Warning(run, missing, validated), LogAuthor.Operator, systemResolved: true);
+        return null;
     }
 
     /// <summary>A Work Init, import or Summary run that could not do its job; nothing is changed (WI-11, R5.4).</summary>

@@ -14,7 +14,7 @@ public sealed class RetrievalUrls(Guid featureId, Guid? runId)
 
     public string Manifest => With($"/api/features/{featureId}/context");
 
-    public string LogIndex => $"/api/features/{featureId}/logs";
+    public string LogIndex => With($"/api/features/{featureId}/logs");
 
     public string Log(Guid logId) => With($"/api/features/{featureId}/logs/{logId}");
 

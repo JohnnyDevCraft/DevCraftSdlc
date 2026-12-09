@@ -2,6 +2,7 @@ using DevCraft.Core;
 using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
+using DevCraft.Core.Retrieval;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Service.Operations.Retrieval;
@@ -16,6 +17,22 @@ public static class RunTracking
     public static IClock Clock { get; set; } = SystemClock.Instance;
 
     public sealed record Validation(AgentRun? Run, IResult? Refusal);
+
+    /// <summary>The Feature's resource set for a request, or why it is refused (unknown Feature, foreign or closed run).</summary>
+    public sealed record Loaded(FeatureResourceSet? Set, IResult? Refusal);
+
+    public static async Task<Loaded> LoadAsync(DevCraftDbContext db, Guid featureId, Guid? runId, CancellationToken cancellationToken)
+    {
+        if (!await db.Features.AnyAsync(f => f.Id == featureId, cancellationToken))
+        {
+            return new Loaded(null, RetrievalResults.NotFound("Feature not found."));
+        }
+
+        var run = await ValidateAsync(db, featureId, runId, cancellationToken);
+        return run.Refusal is not null
+            ? new Loaded(null, run.Refusal)
+            : new Loaded(FeatureResourceSet.Load(db, featureId, run.Run), null);
+    }
 
     public static async Task<Validation> ValidateAsync(DevCraftDbContext db, Guid featureId, Guid? runId, CancellationToken cancellationToken)
     {

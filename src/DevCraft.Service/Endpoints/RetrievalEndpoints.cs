@@ -1,5 +1,6 @@
 using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Data;
+using DevCraft.Core.Retrieval;
 using DevCraft.Service.Operations;
 using DevCraft.Service.Operations.Retrieval;
 using Microsoft.EntityFrameworkCore;
@@ -17,11 +18,19 @@ public static class RetrievalEndpoints
     {
         var features = app.MapGroup("/api/features");
 
+        // WI-132 R4.5: a run records what it read in full.
+        app.MapPost("/api/runs/{runId:guid}/acknowledge", async (
+            Guid runId, AcknowledgeRequest? body, IDbContextFactory<DevCraftDbContext> factory, CancellationToken cancellationToken) =>
+        {
+            await using var db = await factory.CreateDbContextAsync(cancellationToken);
+            return await Acknowledgement.AcknowledgeAsync(db, runId, body, cancellationToken);
+        });
+
         // WI-132 R1: the Feature Resource Manifest replaces the old all-in-one context (C1: no legacy shape).
         features.MapGet("/{id:guid}/context", async (Guid id, Guid? runId, IDbContextFactory<DevCraftDbContext> factory, CancellationToken cancellationToken) =>
         {
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
-            var (set, refusal) = await FeatureResourceSet.LoadAsync(db, id, runId, cancellationToken);
+            var (set, refusal) = await RunTracking.LoadAsync(db, id, runId, cancellationToken);
             if (set is null)
             {
                 return refusal!;
@@ -36,7 +45,7 @@ public static class RetrievalEndpoints
             Guid id, string name, string? cursor, Guid? runId, IDbContextFactory<DevCraftDbContext> factory, CancellationToken cancellationToken) =>
         {
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
-            var (set, refusal) = await FeatureResourceSet.LoadAsync(db, id, runId, cancellationToken);
+            var (set, refusal) = await RunTracking.LoadAsync(db, id, runId, cancellationToken);
             if (set is null)
             {
                 return refusal!;
@@ -70,7 +79,7 @@ public static class RetrievalEndpoints
             Guid id, string resourceId, int? offset, string? revision, Guid? runId, IDbContextFactory<DevCraftDbContext> factory, CancellationToken cancellationToken) =>
         {
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
-            var (set, refusal) = await FeatureResourceSet.LoadAsync(db, id, runId, cancellationToken);
+            var (set, refusal) = await RunTracking.LoadAsync(db, id, runId, cancellationToken);
             if (set is null)
             {
                 return refusal!;

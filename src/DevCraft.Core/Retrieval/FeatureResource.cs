@@ -1,4 +1,4 @@
-namespace DevCraft.Service.Operations.Retrieval;
+namespace DevCraft.Core.Retrieval;
 
 /// <summary>
 /// One text resource a Feature references (WI-132 D6): a document, library item or large field, with the collection it

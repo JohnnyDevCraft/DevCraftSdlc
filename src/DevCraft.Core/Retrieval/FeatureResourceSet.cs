@@ -1,16 +1,16 @@
 using DevCraft.Core.Automation;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
-using DevCraft.Core.Retrieval;
 using DevCraft.Core.Workflow;
 using Microsoft.EntityFrameworkCore;
 
-namespace DevCraft.Service.Operations.Retrieval;
+namespace DevCraft.Core.Retrieval;
 
 /// <summary>
 /// Everything one Feature references for one request (WI-132 R1.3, R1.5, R1.9, R2.9): its documents, the Work Item and
 /// Project fields, the linked library and the selected agent's skills and governance, plus the required log selection.
-/// A resource ID outside this set does not belong to the Feature and is refused.
+/// A resource ID outside this set does not belong to the Feature and is refused. The manifest, resource reads and
+/// completion validation all load it the same way, so they agree on what is required (R4.8).
 /// </summary>
 public sealed class FeatureResourceSet
 {
@@ -64,38 +64,20 @@ public sealed class FeatureResourceSet
 
     public static string ProjectField(Guid projectId, string field) => $"project:{projectId}:{field}";
 
-    /// <summary>The outcome of loading: the set, or why the request is refused.</summary>
-    public sealed record LoadResult(FeatureResourceSet? Set, IResult? Refusal);
-
     /// <summary>
-    /// Loads the set. A run ID must name an open run of this Feature (WI-132 A9); otherwise the request is refused and
-    /// nothing is recorded.
+    /// Loads the set for <paramref name="featureId"/>, or null when there is no such Feature. <paramref name="run"/> is an
+    /// already validated run of this Feature (its agent's library and assignment apply), or null.
     /// </summary>
-    public static async Task<LoadResult> LoadAsync(DevCraftDbContext db, Guid featureId, Guid? runId, CancellationToken cancellationToken)
+    public static FeatureResourceSet? Load(DevCraftDbContext db, Guid featureId, AgentRun? run)
     {
-        var feature = await db.Features.AsNoTracking()
+        var feature = db.Features.AsNoTracking()
             .Include(f => f.Project).Include(f => f.WorkItem).Include(f => f.Repo).ThenInclude(r => r!.RepoGroup)
             .Include(f => f.Docs)
             .AsSplitQuery()
-            .FirstOrDefaultAsync(f => f.Id == featureId, cancellationToken);
+            .FirstOrDefault(f => f.Id == featureId);
         if (feature is null)
         {
-            return new LoadResult(null, RetrievalResults.NotFound("Feature not found."));
-        }
-
-        AgentRun? run = null;
-        if (runId is { } id)
-        {
-            run = await db.AgentRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
-            if (run is null || run.FeatureId != featureId)
-            {
-                return new LoadResult(null, RetrievalResults.NotFound("No such run on this Feature."));
-            }
-
-            if (!RunIsOpen(run))
-            {
-                return new LoadResult(null, RetrievalResults.Conflict("run_closed", "This run has ended or already reported; nothing was recorded for it."));
-            }
+            return null;
         }
 
         var resources = new List<FeatureResource>();
@@ -126,21 +108,21 @@ public sealed class FeatureResourceSet
             }
         }
 
-        foreach (var s in await db.ProjectStandards.AsNoTracking().Where(l => l.ProjectId == project.Id).OrderBy(l => l.Standard.Name)
-                     .Select(l => new { l.Standard.Id, l.Standard.Name, l.Standard.Content }).ToListAsync(cancellationToken))
+        foreach (var s in db.ProjectStandards.AsNoTracking().Where(l => l.ProjectId == project.Id).OrderBy(l => l.Standard.Name)
+                     .Select(l => new { l.Standard.Id, l.Standard.Name, l.Standard.Content }).ToList())
         {
             resources.Add(new FeatureResource(s.Id.ToString(), s.Name, "standard", "standards", s.Content));
         }
 
-        foreach (var a in await db.ProjectArchitectures.AsNoTracking().Where(l => l.ProjectId == project.Id).OrderBy(l => l.Architecture.Name)
-                     .Select(l => new { l.Architecture.Id, l.Architecture.Name, l.Architecture.Content }).ToListAsync(cancellationToken))
+        foreach (var a in db.ProjectArchitectures.AsNoTracking().Where(l => l.ProjectId == project.Id).OrderBy(l => l.Architecture.Name)
+                     .Select(l => new { l.Architecture.Id, l.Architecture.Name, l.Architecture.Content }).ToList())
         {
             resources.Add(new FeatureResource(a.Id.ToString(), a.Name, "architecture", "architectures", a.Content));
         }
 
-        var (skills, agentGovernance) = await LibraryOfAsync(db, feature, run, cancellationToken);
-        var governance = (await db.ProjectGovernance.AsNoTracking().Where(l => l.ProjectId == project.Id)
-                .Select(l => new { l.Governance.Id, l.Governance.Name, l.Governance.Content }).ToListAsync(cancellationToken))
+        var (skills, agentGovernance) = LibraryOf(db, feature, run);
+        var governance = (db.ProjectGovernance.AsNoTracking().Where(l => l.ProjectId == project.Id)
+                .Select(l => new { l.Governance.Id, l.Governance.Name, l.Governance.Content }).ToList())
             .Select(g => (g.Id, g.Name, g.Content))
             .Concat(agentGovernance)
             .DistinctBy(g => g.Id) // R1.8: by ID, never by name
@@ -155,12 +137,39 @@ public sealed class FeatureResourceSet
             resources.Add(new FeatureResource(sid.ToString(), name, "skill", "skills", content));
         }
 
-        var requiredLogs = await RequiredLogsAsync(db, feature, run, cancellationToken);
-        var siblings = (await db.Features.AsNoTracking().Where(f => f.WorkItemId == feature.WorkItemId && f.Id != feature.Id)
+        var requiredLogs = SelectRequiredLogs(db, feature, run);
+        var siblings = (db.Features.AsNoTracking().Where(f => f.WorkItemId == feature.WorkItemId && f.Id != feature.Id)
                 .OrderBy(f => f.StartDate)
-                .Select(f => new { f.Id, f.Name, f.Status, f.ProjectId, Project = f.Project.Name }).ToListAsync(cancellationToken))
+                .Select(f => new { f.Id, f.Name, f.Status, f.ProjectId, Project = f.Project.Name }).ToList())
             .Select(f => (f.Id, f.Name, f.Status, f.ProjectId, f.Project)).ToList();
-        return new LoadResult(new FeatureResourceSet(feature, run, resources, requiredLogs, siblings), null);
+        return new FeatureResourceSet(feature, run, resources, requiredLogs, siblings);
+    }
+
+    /// <summary>One required resource as completion validation sees it: its ID, revision and name.</summary>
+    public sealed record RequiredItem(string Id, string Revision, string Name);
+
+    /// <summary>
+    /// Inline when short (D4: at most 2,000 characters, and small once escaped); otherwise a metadata field is a required
+    /// reference (R1.4).
+    /// </summary>
+    public static bool IsInline(string text) =>
+        text.Length <= ResponseBudget.InlineTextThreshold
+        && ResponseBudget.McpSize(RetrievalJson.Serialize(text)) <= ResponseBudget.McpEnvelopeAllowanceBytes + 4 * ResponseBudget.InlineTextThreshold;
+
+    /// <summary>
+    /// Every resource the manifest marks required (R1.5, R4.8): each required log, each collection item, and each
+    /// metadata field too large to inline. Order: logs newest first, then collections in manifest order, then fields.
+    /// </summary>
+    public IReadOnlyList<RequiredItem> Required()
+    {
+        var items = RequiredLogs.Select(l => new RequiredItem(l.Id.ToString(), l.Revision, l.Name)).ToList();
+        foreach (var name in CollectionOrder.Skip(1))
+        {
+            items.AddRange(Resources.Where(r => r.Collection == name).Select(r => new RequiredItem(r.Id, ContentRevision.Of(r.Text), r.Name)));
+        }
+
+        items.AddRange(Resources.Where(r => r.Collection is null && !IsInline(r.Text)).Select(r => new RequiredItem(r.Id, ContentRevision.Of(r.Text), r.Name)));
+        return items;
     }
 
     /// <summary>An open run: not ended and not yet reported.</summary>
@@ -170,15 +179,15 @@ public sealed class FeatureResourceSet
     /// The skills and governance of the agent doing the work (WI-132 R1.9): the run's own agent or review agent when a run
     /// is named, otherwise the agent the Feature's status selects.
     /// </summary>
-    private static async Task<(List<(Guid Id, string Name, string Content)> Skills, List<(Guid Id, string Name, string Content)> Governance)> LibraryOfAsync(
-        DevCraftDbContext db, Feature feature, AgentRun? run, CancellationToken cancellationToken)
+    private static (List<(Guid Id, string Name, string Content)> Skills, List<(Guid Id, string Name, string Content)> Governance) LibraryOf(
+        DevCraftDbContext db, Feature feature, AgentRun? run)
     {
         if (run?.ReviewAgentId is { } reviewAgentId)
         {
-            var skills = await db.ReviewAgentSkills.AsNoTracking().Where(s => s.ReviewAgentId == reviewAgentId)
-                .Select(s => new { s.Skill.Id, s.Skill.Name, s.Skill.Content }).ToListAsync(cancellationToken);
-            var governance = await db.ReviewAgentGovernance.AsNoTracking().Where(g => g.ReviewAgentId == reviewAgentId)
-                .Select(g => new { g.Governance.Id, g.Governance.Name, g.Governance.Content }).ToListAsync(cancellationToken);
+            var skills = db.ReviewAgentSkills.AsNoTracking().Where(s => s.ReviewAgentId == reviewAgentId)
+                .Select(s => new { s.Skill.Id, s.Skill.Name, s.Skill.Content }).ToList();
+            var governance = db.ReviewAgentGovernance.AsNoTracking().Where(g => g.ReviewAgentId == reviewAgentId)
+                .Select(g => new { g.Governance.Id, g.Governance.Name, g.Governance.Content }).ToList();
             return (skills.Select(s => (s.Id, s.Name, s.Content)).ToList(), governance.Select(g => (g.Id, g.Name, g.Content)).ToList());
         }
 
@@ -188,22 +197,22 @@ public sealed class FeatureResourceSet
             return ([], []);
         }
 
-        var agentSkills = await db.AgentSkills.AsNoTracking().Where(s => s.AgentId == agentId)
-            .Select(s => new { s.Skill.Id, s.Skill.Name, s.Skill.Content }).ToListAsync(cancellationToken);
-        var agentGovernance = await db.AgentGovernance.AsNoTracking().Where(g => g.AgentId == agentId)
-            .Select(g => new { g.Governance.Id, g.Governance.Name, g.Governance.Content }).ToListAsync(cancellationToken);
+        var agentSkills = db.AgentSkills.AsNoTracking().Where(s => s.AgentId == agentId)
+            .Select(s => new { s.Skill.Id, s.Skill.Name, s.Skill.Content }).ToList();
+        var agentGovernance = db.AgentGovernance.AsNoTracking().Where(g => g.AgentId == agentId)
+            .Select(g => new { g.Governance.Id, g.Governance.Name, g.Governance.Content }).ToList();
         return (agentSkills.Select(s => (s.Id, s.Name, s.Content)).ToList(), agentGovernance.Select(g => (g.Id, g.Name, g.Content)).ToList());
     }
 
     /// <summary>The selector's choice for this assignment, with each entry's served-text revision (WI-132 R3, TASK-137).</summary>
-    private static async Task<List<RequiredLog>> RequiredLogsAsync(DevCraftDbContext db, Feature feature, AgentRun? run, CancellationToken cancellationToken)
+    private static List<RequiredLog> SelectRequiredLogs(DevCraftDbContext db, Feature feature, AgentRun? run)
     {
-        var facts = await db.FeatureLogs.AsNoTracking().Where(l => l.FeatureId == feature.Id)
+        var facts = db.FeatureLogs.AsNoTracking().Where(l => l.FeatureId == feature.Id)
             .Select(l => new RequiredLogSelector.LogFacts(l.Id, l.Sequence, l.Type, l.Status, l.Iteration, l.LogDate, l.ResolvedAt))
-            .ToListAsync(cancellationToken);
-        var runs = await db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == feature.Id)
+            .ToList();
+        var runs = db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == feature.Id)
             .Select(r => new RequiredLogSelector.RunFacts(r.Kind, r.Status, r.Outcome, r.Reported, r.StartedAt, r.Iteration))
-            .ToListAsync(cancellationToken);
+            .ToList();
         var assignment = RequiredLogSelector.For(run?.Kind, run?.Status is { } status && run.Kind == AgentRunKind.StepAgent ? status : feature.Status);
         var ids = RequiredLogSelector.Select(feature.Status, feature.Iteration, facts, runs, assignment);
         if (ids.Count == 0)
@@ -214,9 +223,9 @@ public sealed class FeatureResourceSet
         var selected = new List<RequiredLog>(ids.Count);
         foreach (var batch in ids.Chunk(200))
         {
-            var rows = await db.FeatureLogs.AsNoTracking().Where(l => batch.Contains(l.Id))
+            var rows = db.FeatureLogs.AsNoTracking().Where(l => batch.Contains(l.Id))
                 .Select(l => new { l.Id, l.Sequence, l.Type, l.Status, l.Content, l.Origin, l.LogDate, l.ContentLength, l.ResolvedAt })
-                .ToListAsync(cancellationToken);
+                .ToList();
             selected.AddRange(rows.Select(l => new RequiredLog(
                 l.Id, l.Sequence, $"Log {l.Sequence}: {l.Type} in {l.Status}", l.ContentLength,
                 ContentRevision.Of(LogText.Served(l.Content, l.Origin)), l.LogDate, LogText.Preview(l.Content, l.Origin), l.ResolvedAt is not null)));

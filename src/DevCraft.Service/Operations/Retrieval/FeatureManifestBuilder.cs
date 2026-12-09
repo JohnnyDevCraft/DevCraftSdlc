@@ -140,13 +140,7 @@ public static class FeatureManifestBuilder
         return Compose(page.Items);
     }
 
-    /// <summary>
-    /// Inline when short (D4: at most 2,000 characters, and small once escaped), otherwise a required reference (R1.4).
-    /// </summary>
-    private static TextField Inline(FeatureResource resource, RetrievalUrls urls)
-    {
-        var text = resource.Text;
-        var small = text.Length <= ResponseBudget.InlineTextThreshold && ResponseBudget.McpSize(RetrievalJson.Serialize(text)) <= ResponseBudget.McpEnvelopeAllowanceBytes + 4 * ResponseBudget.InlineTextThreshold;
-        return small ? new TextField(text) : new TextField(null, Reference(resource, urls));
-    }
+    /// <summary>The field's text inline when short, otherwise a required reference (R1.4, D4).</summary>
+    private static TextField Inline(FeatureResource resource, RetrievalUrls urls) =>
+        FeatureResourceSet.IsInline(resource.Text) ? new TextField(resource.Text) : new TextField(null, Reference(resource, urls));
 }
