@@ -241,10 +241,11 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
                 : ToolResult(response.FailureMessage ?? "The DevCraft service did not answer.", isError: true);
         }
 
-        var text = $"HTTP {status} {response.ReasonPhrase}\n\n{response.Body}";
+        var responseBody = response.Body ?? "";
+        var text = $"HTTP {status} {response.ReasonPhrase}\n\n{responseBody}";
         // The envelope allowance in the budget covers this short status line, so the body alone is measured: a service
         // page or chunk cut to exactly the budget must come back inline, never through the generic continuation (R5.1).
-        if (ResponseBudget.Fits(response.Body ?? ""))
+        if (ResponseBudget.Fits(responseBody))
         {
             return ToolResult(text, isError: status >= 400);
         }
@@ -254,20 +255,20 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
         var apiPath = target.PathAndQuery;
         if (status >= 400)
         {
-            return ToolResult(OversizedResult.Error(method, apiPath, status, reason, response.Body), isError: true);
+            return ToolResult(OversizedResult.Error(method, apiPath, status, reason, responseBody), isError: true);
         }
 
         if (method != "GET")
         {
-            return ToolResult(OversizedResult.Applied(method, apiPath, status, reason, response.Body), isError: false);
+            return ToolResult(OversizedResult.Applied(method, apiPath, status, reason, responseBody), isError: false);
         }
 
         if (FeatureDetailId(target.AbsolutePath) is { } featureId)
         {
-            return ToolResult(OversizedResult.FeatureDetail(featureId, status, reason, response.Body), isError: false);
+            return ToolResult(OversizedResult.FeatureDetail(featureId, status, reason, responseBody), isError: false);
         }
 
-        var key = _continuations.Add(apiPath, status, reason, response.Body);
+        var key = _continuations.Add(apiPath, status, reason, responseBody);
         return ToolResult(OversizedResult.Chunk(_continuations.Find(key)!, key, 0), isError: false);
     }
 
