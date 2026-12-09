@@ -79,7 +79,7 @@ public static class RetrievalEndpoints
             Guid id, string resourceId, int? offset, string? revision, Guid? runId, IDbContextFactory<DevCraftDbContext> factory, CancellationToken cancellationToken) =>
         {
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
-            var (set, refusal) = await RunTracking.LoadAsync(db, id, runId, cancellationToken);
+            var (set, refusal) = await RunTracking.LoadAsync(db, id, runId, cancellationToken, requiredLogs: false);
             if (set is null)
             {
                 return refusal!;

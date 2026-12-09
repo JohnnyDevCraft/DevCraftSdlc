@@ -96,6 +96,40 @@ public class ResourceRetrievalTests : IClassFixture<ServiceFactory>
     }
 
     [Fact]
+    public async Task ResourceReadAndAcknowledgeDoNotLoadLogBodies()
+    {
+        var featureId = RetrievalSeed.Feature(_factory);
+        RetrievalSeed.Logs(_factory, featureId, RetrievalSeed.Comment(new string('b', 10_000)), RetrievalSeed.Comment(new string('c', 10_000)));
+        var (docId, runId) = _factory.WithDb(db =>
+        {
+            var doc = new FeatureDoc { FeatureId = featureId, Type = FileType.Spec, Contents = "# Spec" };
+            var run = new AgentRun { Kind = AgentRunKind.StepAgent, FeatureId = featureId, Status = FeatureStatus.Implementation, Iteration = 1 };
+            db.FeatureDocs.Add(doc);
+            db.AgentRuns.Add(run);
+            db.SaveChanges();
+            return (doc.Id.ToString(), run.Id);
+        });
+        var commands = new List<string>();
+        CommandCapture.Commands = commands;
+        HttpResponseMessage read, acknowledge;
+        try
+        {
+            read = await _client.GetAsync($"/api/features/{featureId}/resources/{docId}?runId={runId}");
+            var revision = JsonNode.Parse(await read.Content.ReadAsStringAsync())!["revision"]!.GetValue<string>();
+            acknowledge = await _client.PostAsJsonAsync($"/api/runs/{runId}/acknowledge", new { items = new[] { new { resourceId = docId, revision } } });
+        }
+        finally
+        {
+            CommandCapture.Commands = null;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, acknowledge.StatusCode);
+        Assert.All(commands.Where(c => c.Contains("FROM \"FeatureLogs\"", StringComparison.Ordinal)),
+            c => Assert.DoesNotContain(".\"Content\"", c, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ForeignResourceIdRejected()
     {
         var seeded = ManifestSeed.Full(_factory);

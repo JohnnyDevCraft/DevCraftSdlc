@@ -21,7 +21,8 @@ public static class RunTracking
     /// <summary>The Feature's resource set for a request, or why it is refused (unknown Feature, foreign or closed run).</summary>
     public sealed record Loaded(FeatureResourceSet? Set, IResult? Refusal);
 
-    public static async Task<Loaded> LoadAsync(DevCraftDbContext db, Guid featureId, Guid? runId, CancellationToken cancellationToken)
+    /// <param name="requiredLogs">False for a single resource read: it skips the required log selection and loads no log body (R2.10).</param>
+    public static async Task<Loaded> LoadAsync(DevCraftDbContext db, Guid featureId, Guid? runId, CancellationToken cancellationToken, bool requiredLogs = true)
     {
         if (!await db.Features.AnyAsync(f => f.Id == featureId, cancellationToken))
         {
@@ -31,7 +32,7 @@ public static class RunTracking
         var run = await ValidateAsync(db, featureId, runId, cancellationToken);
         return run.Refusal is not null
             ? new Loaded(null, run.Refusal)
-            : new Loaded(FeatureResourceSet.Load(db, featureId, run.Run), null);
+            : new Loaded(FeatureResourceSet.Load(db, featureId, run.Run, requiredLogs), null);
     }
 
     public static async Task<Validation> ValidateAsync(DevCraftDbContext db, Guid featureId, Guid? runId, CancellationToken cancellationToken)

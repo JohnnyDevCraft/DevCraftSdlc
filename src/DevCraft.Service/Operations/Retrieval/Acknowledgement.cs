@@ -36,7 +36,7 @@ public static class Acknowledgement
             return RetrievalResults.Conflict("run_closed", "This run has ended or already reported; nothing was recorded for it.");
         }
 
-        var set = FeatureResourceSet.Load(db, featureId, run)!;
+        var set = FeatureResourceSet.Load(db, featureId, run, requiredLogs: false)!; // lookup only: logs are checked by ID below (R2.10)
         var urls = new RetrievalUrls(featureId, runId);
         var runs = new CompletionValidator(db).CarryOverRuns(run);
         var ids = items.Select(i => i.ResourceId).Distinct().ToList();

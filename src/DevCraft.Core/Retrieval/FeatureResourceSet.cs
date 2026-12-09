@@ -66,9 +66,11 @@ public sealed class FeatureResourceSet
 
     /// <summary>
     /// Loads the set for <paramref name="featureId"/>, or null when there is no such Feature. <paramref name="run"/> is an
-    /// already validated run of this Feature (its agent's library and assignment apply), or null.
+    /// already validated run of this Feature (its agent's library and assignment apply), or null. With
+    /// <paramref name="requiredLogs"/> false the required log selection is skipped and no log body is read (R2.10): a
+    /// resource read or an acknowledgement only looks resources up, it never needs log revisions.
     /// </summary>
-    public static FeatureResourceSet? Load(DevCraftDbContext db, Guid featureId, AgentRun? run)
+    public static FeatureResourceSet? Load(DevCraftDbContext db, Guid featureId, AgentRun? run, bool requiredLogs = true)
     {
         var feature = db.Features.AsNoTracking()
             .Include(f => f.Project).Include(f => f.WorkItem).Include(f => f.Repo).ThenInclude(r => r!.RepoGroup)
@@ -137,12 +139,12 @@ public sealed class FeatureResourceSet
             resources.Add(new FeatureResource(sid.ToString(), name, "skill", "skills", content));
         }
 
-        var requiredLogs = SelectRequiredLogs(db, feature, run);
+        var selected = requiredLogs ? SelectRequiredLogs(db, feature, run) : [];
         var siblings = (db.Features.AsNoTracking().Where(f => f.WorkItemId == feature.WorkItemId && f.Id != feature.Id)
                 .OrderBy(f => f.StartDate)
                 .Select(f => new { f.Id, f.Name, f.Status, f.ProjectId, Project = f.Project.Name }).ToList())
             .Select(f => (f.Id, f.Name, f.Status, f.ProjectId, f.Project)).ToList();
-        return new FeatureResourceSet(feature, run, resources, requiredLogs, siblings);
+        return new FeatureResourceSet(feature, run, resources, selected, siblings);
     }
 
     /// <summary>One required resource as completion validation sees it: its ID, revision and name.</summary>
