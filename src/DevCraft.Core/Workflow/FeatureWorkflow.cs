@@ -30,6 +30,11 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
         AddLog(feature, LogType.Complete, feature.Status, content, author);
         SetStatus(feature, next.Value);
+        if (next == FeatureStatus.Implementation)
+        {
+            feature.Iteration = 1; // WI-132 R3.1: the first implementation (A2: only Advance enters Implementation)
+        }
+
         ResolutionBudget.Reset(feature);
         Save(feature);
         return WorkflowResult.Success;
@@ -244,6 +249,13 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail("A comment is required.");
         }
 
+        // WI-132 R3.1, D8: each return starts the next iteration, and the return instruction belongs to it. An unknown
+        // (legacy) iteration stays unknown rather than being guessed.
+        if (feature.Iteration is { } iteration)
+        {
+            feature.Iteration = iteration + 1;
+        }
+
         AddLog(feature, LogType.Comment, FeatureStatus.Approval, comment, author ?? LogAuthor.Operator);
         SetStatus(feature, FeatureStatus.Implementation);
         ResolutionBudget.Reset(feature);
@@ -266,22 +278,32 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
     internal void CancelLoaded(Feature feature)
     {
-        AddLog(feature, LogType.Comment, feature.Status, "Canceled by the operator.", LogAuthor.Operator);
+        AddLog(feature, LogType.Comment, feature.Status, "Canceled by the operator.", LogAuthor.Operator, systemResolved: true);
         SetStatus(feature, FeatureStatus.Canceled);
         feature.IsActive = false;
         feature.RunRequested = false;
     }
 
-    /// <summary>Adds a log entry whose date is strictly after the Feature's previous entry, so order is stable.</summary>
-    public FeatureLog AddLog(Feature feature, LogType type, FeatureStatus status, string? content, LogAuthor author)
+    /// <summary>
+    /// Adds a log entry whose date is strictly after the Feature's previous entry, so order is stable. Dates are kept to
+    /// whole microseconds, the precision every provider stores (WI-132 TASK-060). The entry records the Feature's
+    /// iteration. <paramref name="systemResolved"/> marks one of DevCraft's own status notices as resolved when written
+    /// (WI-132 D1); the call site decides, never the text, and a Block can never be one (A4).
+    /// </summary>
+    public FeatureLog AddLog(Feature feature, LogType type, FeatureStatus status, string? content, LogAuthor author, bool systemResolved = false)
     {
-        var now = clock.UtcNow;
+        if (systemResolved && type != LogType.Comment)
+        {
+            throw new ArgumentException("Only a Comment notice can be resolved when written.", nameof(systemResolved));
+        }
+
+        var now = Microseconds(clock.UtcNow);
         var last = db.FeatureLogs.Local.Where(l => l.FeatureId == feature.Id).Select(l => l.LogDate)
             .Concat(db.FeatureLogs.Where(l => l.FeatureId == feature.Id).Select(l => l.LogDate))
             .Max();
         if (last is not null && now <= last.Value)
         {
-            now = last.Value.AddTicks(1);
+            now = Microseconds(last.Value).AddTicks(TimeSpan.TicksPerMicrosecond);
         }
 
         var log = new FeatureLog
@@ -296,10 +318,21 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             AgentProcessId = author.ProcessId,
             // WI-128 R33: the one place a log entry is built, so remote input is always marked.
             Origin = author.Origin,
+            Iteration = feature.Iteration,
         };
+        if (systemResolved)
+        {
+            log.ResolvedAt = now;
+            log.ResolvedBy = LogResolution.DevCraft;
+            log.ResolutionNote = LogResolution.SystemNote;
+        }
+
         db.FeatureLogs.Add(log);
         return log;
     }
+
+    private static DateTime Microseconds(DateTime value) =>
+        new(value.Ticks - (value.Ticks % TimeSpan.TicksPerMicrosecond), value.Kind);
 
     /// <summary>
     /// Marks the completing Feature's copy for recycling (D5), unless another open Feature still uses that copy: the last

@@ -120,7 +120,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
 
         doc.Contents = PrDossier.Format(prTitle.Trim(), prDescription.Trim());
-        _features.AddLog(feature, LogType.Comment, FeatureStatus.Implementation, $"Implementation finished. Pull request title: {prTitle.Trim()}", AuthorOf(run));
+        _features.AddLog(feature, LogType.Comment, FeatureStatus.Implementation, $"Implementation finished. Pull request title: {prTitle.Trim()}", AuthorOf(run), systemResolved: true);
         MarkReported(run, AgentRunOutcome.Completed);
         return WorkflowResult.Success;
     }
@@ -470,7 +470,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
 
         _features.AddLog(feature, LogType.Comment, feature.Status,
-            $"A late report from the {run.Status} run was ignored; the Feature is now {feature.Status}.", LogAuthor.Operator);
+            $"A late report from the {run.Status} run was ignored; the Feature is now {feature.Status}.", LogAuthor.Operator, systemResolved: true);
         MarkReported(run, AgentRunOutcome.Canceled);
         return WorkflowResult.Fail($"This run worked on {run.Status}, but the Feature is now {feature.Status}; the report was ignored.");
     }
@@ -493,14 +493,14 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
 
         _features.AddLog(feature, LogType.Comment, feature.Status,
-            $"A late report from the Blocked run was ignored; it was started for an earlier block and the Feature is now {feature.Status}.", LogAuthor.Operator);
+            $"A late report from the Blocked run was ignored; it was started for an earlier block and the Feature is now {feature.Status}.", LogAuthor.Operator, systemResolved: true);
         MarkReported(run, AgentRunOutcome.Canceled);
         return WorkflowResult.Fail($"This run was started for an earlier block; the Feature is now {feature.Status} and the report was ignored.");
     }
 
     private static string? Prefer(string? value, string? fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
 
-    private static LogAuthor AuthorOf(AgentRun run) => new(run.AgentId, run.ReviewAgentId, run.ProcessId?.ToString());
+    private static LogAuthor AuthorOf(AgentRun run) => new(run.AgentId, run.ReviewAgentId, run.ProcessId?.ToString()) { RunId = run.Id };
 
     private void MarkReported(AgentRun run, AgentRunOutcome outcome)
     {
