@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using DevCraft.Cli.Tests.Beta13;
 
 namespace DevCraft.Cli.Tests.Versioning;
 
@@ -10,8 +11,7 @@ namespace DevCraft.Cli.Tests.Versioning;
 public sealed class ReadmeVersionTests
 {
     private static string RepoText(string relative) =>
-        File.ReadAllText(Path.Combine(Path.GetDirectoryName(ProductVersionFile.RepoPropsPath())!, relative))
-            .Replace("\r\n", "\n", StringComparison.Ordinal);
+        RepoFiles.Read(relative).Replace("\r\n", "\n", StringComparison.Ordinal);
 
     private static string[] ReadmeLines() => RepoText("README.md").Split('\n');
 

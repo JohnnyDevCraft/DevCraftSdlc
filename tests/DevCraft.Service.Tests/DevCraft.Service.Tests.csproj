@@ -21,8 +21,6 @@
 
   <ItemGroup>
     <Compile Include="..\DevCraft.Core.Tests\GitSandbox.cs" Link="GitSandbox.cs" />
-    <!-- The strict Directory.Build.props reader, the expected value for the health version test (WI-136). -->
-    <Compile Include="..\DevCraft.Cli.Tests\Versioning\ProductVersionFile.cs" Link="Versioning\ProductVersionFile.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,12 +1,12 @@
 using DevCraft.Cli;
-using DevCraft.Cli.Tests.Versioning;
 
 namespace DevCraft.Cli.Tests;
 
 [Collection("Console header")]
 public sealed class CliLogoRendererTests
 {
-    private static readonly string ProductVersion = ProductVersionFile.Read(ProductVersionFile.RepoPropsPath());
+    // The version the CLI reports (assembly informational version, metadata stripped); these are layout tests.
+    private static readonly string ProductVersion = DevCraftCurrentVersionProvider.Get();
 
     [Fact]
     public void CreateIncludesDevCraftLogoText()
