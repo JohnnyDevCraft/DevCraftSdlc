@@ -17,6 +17,11 @@ public static class ApiReferenceWriter
         ["GET /api/sa-log"] = "`contains=` (case-insensitive text), `from=`, `to=` (ISO dates; a date-only `to` covers that day), `summaryId=`",
         ["GET /api/workitems"] = "`projectId=` (only Work Items linked to that Project, including multi-project ones)",
         ["GET /api/summaries"] = "`contains=`, `from=`, `to=` (overlap with the covered range), `summaryId=`",
+        ["GET /api/features/{id}/context"] = "`runId=` (a managed run: records the request and tags every returned URL)",
+        ["GET /api/features/{id}/context/collections/{name}"] = "`cursor=` (from the manifest's `next`; bound to the manifest revision), `runId=`",
+        ["GET /api/features/{id}/resources/{resourceId}"] = "`offset=`, `revision=`, `runId=` (follow the chunk's `next`)",
+        ["GET /api/features/{id}/logs"] = "`order=` (desc or asc), `limit=` (up to 50), `cursor=`, `type=`, `status=`, `author=`, `contains=`, `iteration=`, `from=`, `to=`, `resolution=` (resolved or unresolved), `runId=`",
+        ["GET /api/features/{id}/logs/{logId}"] = "`offset=`, `revision=`, `runId=` (follow the chunk's `next`)",
         ["GET /api/service-log"] = "`date=` (YYYY-MM-DD, from `/api/service-log/dates`), `contains=`, `level=` (exact: Trace, Debug, Information, Warning, Error or Critical), `from=`, `to=`, `sort=` (start, end or level), `desc=`, `page=`, `pageSize=` (up to 500)",
     };
 
@@ -55,7 +60,11 @@ public static class ApiReferenceWriter
             - Work Items: `GET /api/workitems` (each row lists its `projects`; `?projectId=` keeps one Project's items), `GET /api/workitems/{id}`. Change Project links one at a time with `POST /api/workitems/{id}/projects` and `PUT|DELETE /api/workitems/{id}/projects/{projectId}`; a `PUT /api/workitems/{id}` with `projects` replaces the whole list.
             - Projects and repos: `GET /api/projects`, `GET /api/projects/{id}`, `GET /api/repos`, `GET /api/repo-groups`.
             - Update a working copy from its remote: `POST /api/repos/{id}/update` (no body) fast-forwards the copy's current branch only. It refuses, changing nothing, when the copy is missing, quarantined, dirty, detached, without an upstream, diverged, or held by a running agent or review; "Already up to date" comes back as a `warning`. Ask the operator first.
-            - Features: `GET /api/features/{id}`, `GET /api/features/{id}/context` (documents, log, work item, linked library), `GET /api/board`.
+            - Features: `GET /api/features/{id}`, `GET /api/board`. Agents read a Feature through its Feature Resource Manifest, `GET /api/features/{id}/context` (`?runId=` in a managed run): the Feature, Work Item and Project details, short text inline, and references (id, url, length, revision) to every document, library item and required log entry. Follow each collection's `next` to the end, then retrieve each reference by its `url`; large text comes in lossless chunks, so follow `next` until `complete` is true. Use the URLs given; never build paths. A stale page or chunk answers 409 with the URL to read again.
+            - Feature log: `GET /api/features/{id}/logs` pages metadata and previews, newest first; `GET /api/features/{id}/logs/{logId}` returns one entry in chunks. `POST /api/features/{id}/logs/{logId}/resolve` with `{"note":"...","runId":"..."}` records that an entry was handled; `POST /api/features/{id}/logs/{logId}/reopen` makes it required again. Without `runId` the operator is recorded as the resolver.
+            - Runs: `POST /api/runs/{runId}/acknowledge` with `{"items":[{"resourceId":"...","revision":"..."}]}` records what a run read after retrieving it in full; a managed run cannot complete while a required resource is unacknowledged.
+            - Saving a document, `PUT /api/features/{id}/docs/{type}`, answers with a `DocSavedResponse` (id, type, contentLength, revision), never the contents.
+            - Large results through MCP: a `devcraft_request` result with `complete: false` continues with its `continuation` token (send it with the same path) until complete. Never work around it with curl.
             - Library: `GET /api/library/{kind}` for skills, standards, architectures, templates and governance.
             - Library imports (ask first): `POST /api/library/import-v1` with an optional `{"folder":"/absolute/path/.devcraft"}` (`~` allowed; the folder must exist and hold `configure.json`; a folder other than the default profile imports under its own source; no body imports the default profile). `POST /api/library/import-repo` with `{"url":"https://github.com/owner/repo"}` (GitHub only). Both answer with counters and a per-item list.
             - Service log (read-only): `GET /api/service-log/dates`, then `GET /api/service-log?date=2026-01-15&contains=error`.

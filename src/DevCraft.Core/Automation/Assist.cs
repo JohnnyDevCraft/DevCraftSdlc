@@ -71,7 +71,7 @@ public static class AssistContextBuilder
                 if (!string.IsNullOrWhiteSpace(workItem.ExternalUrl)) text.AppendLine($"- Ticket: {workItem.ExternalUrl}");
                 foreach (var featureId in db.Features.AsNoTracking().Where(f => f.WorkItemId == workItem.Id).Select(f => f.Id))
                 {
-                    text.AppendLine($"- Feature: `{api}/api/features/{featureId}` (context: `{api}/api/features/{featureId}/context`)");
+                    text.AppendLine($"- Feature: `{api}/api/features/{featureId}` (resource manifest: `{api}/api/features/{featureId}/context`)");
                 }
                 break;
             case AssistTargetType.Feature when id is { } featureKey:
@@ -80,7 +80,8 @@ public static class AssistContextBuilder
                 name = feature.Name;
                 text.AppendLine($"- Feature: {feature.Name} (`{feature.Id}`), status {feature.Status}{(string.IsNullOrWhiteSpace(feature.Branch) ? "" : $", branch `{feature.Branch}`")}");
                 text.AppendLine($"- Feature: `{api}/api/features/{feature.Id}`");
-                text.AppendLine($"- Context (documents, log, work item, project, library): `{api}/api/features/{feature.Id}/context`");
+                text.AppendLine($"- Resource manifest (work item, project, and references to documents, library and required log entries; follow its URLs, never build paths): `{api}/api/features/{feature.Id}/context`");
+                text.AppendLine($"- Log index: `{api}/api/features/{feature.Id}/logs`");
                 text.AppendLine($"- Work Item: `{api}/api/workitems/{feature.WorkItemId}`");
                 text.AppendLine($"- Project: `{api}/api/projects/{feature.ProjectId}`");
                 break;

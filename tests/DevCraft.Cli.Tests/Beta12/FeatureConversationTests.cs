@@ -40,6 +40,18 @@ public sealed class FeatureConversationTests : IDisposable
         Assert.Single(api.Sent("GET", $"/api/features/{card.Id}/context"));
     }
 
+    /// <summary>WI-132 TEST-187 (R4.4): a Feature with 1,000,000 characters still gets a short prompt naming the manifest.</summary>
+    [Fact]
+    public void InitialPromptHasNoUnboundedJson()
+    {
+        var card = BoardTestData.Card("Huge feature", FeatureStatus.Implementation, workingCopy: _copy);
+        var prompt = FeatureConversation.Prompt(card, Manifest(card.Id, "rev-1", new string('h', 1_000_000)));
+
+        Assert.True(prompt.Length < 5_000, $"prompt is {prompt.Length} characters");
+        Assert.Contains($"/api/features/{card.Id}/context", prompt);
+        Assert.DoesNotContain("hhhhhhhhhh", prompt);
+    }
+
     private const string FeatureManifestReadingRulesMarker = "never build paths";
 
     private static FeatureManifest Manifest(Guid id, string revision, string description) => new(

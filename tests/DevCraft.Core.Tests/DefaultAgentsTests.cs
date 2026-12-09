@@ -18,4 +18,21 @@ public class DefaultAgentsTests
             }
         }
     }
+
+    /// <summary>WI-132 TEST-186 (R4.2): new installs get personas that read through the manifest, not "comments since".</summary>
+    [Fact]
+    public void SeededPersonasReferenceManifest()
+    {
+        foreach (var (name, prompt) in DefaultAgentPrompts.Workflow.Values)
+        {
+            Assert.True(prompt.Contains("manifest", StringComparison.OrdinalIgnoreCase), $"The {name} persona does not mention the Feature manifest.");
+            Assert.False(prompt.Contains("since your last run", StringComparison.OrdinalIgnoreCase), $"The {name} persona still reads comments since the last run.");
+            Assert.False(prompt.Contains("Read the Feature context", StringComparison.OrdinalIgnoreCase), $"The {name} persona still reads the old context.");
+        }
+
+        foreach (var (name, prompt) in DefaultAgentPrompts.Reviews)
+        {
+            Assert.True(prompt.Contains("manifest", StringComparison.OrdinalIgnoreCase), $"The {name} persona does not mention the Feature manifest.");
+        }
+    }
 }
