@@ -19,6 +19,7 @@ internal static class ApiResults
     {
         OperationFailure.NotFound => Results.NotFound(new { error = result.Result.Error }),
         OperationFailure.Invalid => Bad(result.Result.Error!),
+        OperationFailure.Forbidden => Results.Json(new { ok = false, error = result.Result.Error }, statusCode: StatusCodes.Status403Forbidden),
         _ => From(result.Result),
     };
 

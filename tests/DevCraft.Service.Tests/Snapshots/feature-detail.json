@@ -51,7 +51,11 @@
       "author": "Operator",
       "agentId": null,
       "reviewAgentId": null,
-      "origin": null
+      "origin": null,
+      "iteration": null,
+      "resolvedAt": null,
+      "resolvedBy": null,
+      "resolutionNote": null
     }
   ],
   "runs": [

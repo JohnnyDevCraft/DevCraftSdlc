@@ -270,10 +270,14 @@ public static class FeatureEndpoints
             l.Origin == LogAuthor.ManagerOrigin ? LogAuthor.Manager.DisplayName : l.Agent?.Name ?? l.ReviewAgent?.Name ?? "Operator",
             l.AgentId,
             l.ReviewAgentId,
-            l.Origin)).ToList();
+            l.Origin,
+            l.Iteration,
+            l.ResolvedAt,
+            l.ResolvedBy,
+            l.ResolutionNote)).ToList();
 
     /// <summary>
-    /// The log as every caller reads it, because agents use both the detail and the context endpoint: remote text from
+    /// The log as every caller reads it, because agents may read the detail endpoint too: remote text from
     /// DevCraft Manager is wrapped in the untrusted-input delimiter the prompt explains (security review finding 1; review 2
     /// finding 3). The UI and CLI unwrap it for display.
     /// </summary>

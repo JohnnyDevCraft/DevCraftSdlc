@@ -171,6 +171,77 @@ public sealed class FeatureOperations(
     }
 
     /// <summary>Runs a workflow call after the not-found check, then notifies the board and wakes the loop.</summary>
+    /// <summary>
+    /// Resolves a log entry (WI-132 R3.8-R3.10). Without a run the operator resolves it (A8); with one, the run must belong
+    /// to the Feature, be open and be allowed to (<see cref="LogResolutionRules"/>). Manager directives never resolve.
+    /// </summary>
+    public Task<OperationResult> ResolveLogAsync(Guid featureId, Guid logId, string? note, Guid? runId, OperationContext context, CancellationToken cancellationToken = default)
+    {
+        if (context.Author.Origin == LogAuthor.ManagerOrigin)
+        {
+            return Task.FromResult(OperationResult.Forbidden(LogResolutionRules.ManagerRefusal));
+        }
+
+        if (string.IsNullOrWhiteSpace(note))
+        {
+            return Task.FromResult(OperationResult.Invalid("A resolution note is required: say what handled the entry."));
+        }
+
+        return Resolution(featureId, logId, runId, context, (w, run) =>
+            w.Resolve(featureId, logId, run is null ? LogResolution.Operator : LogResolution.Agent, run?.Id, note), cancellationToken);
+    }
+
+    /// <summary>Reopens a resolved log entry under the same rules as resolving it (WI-132 R3.8-R3.10).</summary>
+    public Task<OperationResult> ReopenLogAsync(Guid featureId, Guid logId, Guid? runId, OperationContext context, CancellationToken cancellationToken = default) =>
+        context.Author.Origin == LogAuthor.ManagerOrigin
+            ? Task.FromResult(OperationResult.Forbidden(LogResolutionRules.ManagerRefusal))
+            : Resolution(featureId, logId, runId, context, (w, run) =>
+                w.Reopen(featureId, logId, run is null ? LogResolution.Operator : LogResolution.Agent), cancellationToken);
+
+    private async Task<OperationResult> Resolution(
+        Guid featureId, Guid logId, Guid? runId, OperationContext context, Func<FeatureWorkflow, AgentRun?, WorkflowResult> action, CancellationToken cancellationToken)
+    {
+        var result = await runner.RunAsync(context, db =>
+        {
+            var log = db.FeatureLogs.Where(l => l.Id == logId && l.FeatureId == featureId)
+                .Select(l => new { l.Id, l.Sequence, l.Type, l.Status }).FirstOrDefault();
+            if (log is null)
+            {
+                return OperationResult.NotFound("Log entry");
+            }
+
+            AgentRun? run = null;
+            if (runId is { } id)
+            {
+                run = db.AgentRuns.FirstOrDefault(r => r.Id == id);
+                if (run is null || run.FeatureId != featureId)
+                {
+                    return OperationResult.NotFound("Run");
+                }
+
+                if (run.EndedAt is not null || run.Reported)
+                {
+                    return new OperationResult(WorkflowResult.Fail("This run has ended or already reported; it cannot resolve or reopen entries."));
+                }
+
+                var latestBlock = db.FeatureLogs.Where(l => l.FeatureId == featureId && l.Type == LogType.Block && l.Status == run.Status)
+                    .OrderByDescending(l => l.Sequence).Select(l => (long?)l.Sequence).FirstOrDefault();
+                if (LogResolutionRules.Refusal(run, new LogResolutionRules.Entry(log.Sequence, log.Type, log.Status), latestBlock) is { } refusal)
+                {
+                    return OperationResult.Forbidden(refusal);
+                }
+            }
+
+            return new OperationResult(action(new FeatureWorkflow(db, SystemClock.Instance), run));
+        }, cancellationToken);
+        if (result.Result.Ok)
+        {
+            events.Publish("feature", featureId); // no coordinator trigger: a resolution changes no state the loop acts on
+        }
+
+        return result;
+    }
+
     private async Task<OperationResult> Workflow(Guid featureId, OperationContext context, Func<FeatureWorkflow, DevCraftDbContext, WorkflowResult> action, CancellationToken cancellationToken)
     {
         var result = await runner.RunAsync(context, db => db.Features.Any(f => f.Id == featureId)

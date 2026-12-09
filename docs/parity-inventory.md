@@ -71,6 +71,8 @@ Status values:
 | Document editor (PRDossier, Communication, Spec, Research, Tasks, Analysis, Issues, Results) | `PUT /api/features/{id}/docs/{type}` | Edit document opens `EditText`; save sends `PUT`, cancel discards | `FeatureDetailScreenTests.EditSavesEditableDocType`, `FeatureDetailScreenTests.CancelDiscards` | Parity |
 | Work Item Dossier and attachments read-only | - | Not offered for editing | `FeatureDetailScreenTests.DossierAndAttachmentsReadOnly` | Parity |
 | Add comment | `POST /api/features/{id}/log` | Add comment (`EditText` draft) | `FeatureExtrasTests.CommentPosted` | Parity |
+| Resolve a log entry (required note) | `POST /api/features/{id}/logs/{logId}/resolve` | Resolve a log entry (`EditText` note) | `FeatureDetailViewResolutionTests.ResolveUsesTerminalGuiFormAndSendsNote` | Parity |
+| Reopen a log entry | `POST /api/features/{id}/logs/{logId}/reopen` | Reopen a log entry | `FeatureDetailViewResolutionTests.ReopenOffersResolvedEntries` | Parity |
 | Image upload into the comment | `POST /api/features/{id}/images` | Add image from a file path; Markdown appended to the draft | `FeatureExtrasTests.ImageUploadAppendsMarkdown`, `FeatureExtrasTests.ImageUploadRejectsMissingFile` | Parity |
 | Export | `GET /api/features/{id}/export` | Export writes to a file path (default `./<feature-slug>.md`) | `FeatureExtrasTests.ExportWritesFile` | Parity |
 | AI Assist | `POST /api/assist/launch` (target Feature) | AI Assist: question, agent system, model and level | `FeatureExtrasTests.AssistSendsNamesAndValues` | Parity |

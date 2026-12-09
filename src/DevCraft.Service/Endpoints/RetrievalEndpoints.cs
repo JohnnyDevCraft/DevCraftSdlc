@@ -1,11 +1,14 @@
+using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Data;
+using DevCraft.Service.Operations;
 using DevCraft.Service.Operations.Retrieval;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Service.Endpoints;
 
 /// <summary>
-/// Bounded Feature retrieval for agents (WI-132): the log index and single entries. Logic lives in
+/// Bounded Feature retrieval for agents (WI-132): the manifest, collection pages, resources, the log index, single
+/// entries, and resolving or reopening entries. Logic lives in
 /// <c>Operations/Retrieval</c>; these handlers only bind the request.
 /// </summary>
 public static class RetrievalEndpoints
@@ -91,6 +94,15 @@ public static class RetrievalEndpoints
             return RetrievalResults.Ok(chunk);
         });
 
+        // WI-132 R3.8-R3.10: record or withdraw a resolution; the response is the entry's resolution state.
+        features.MapPost("/{id:guid}/logs/{logId:guid}/resolve", async (
+            Guid id, Guid logId, ResolveLogRequest? body, FeatureOperations operations, IDbContextFactory<DevCraftDbContext> factory, CancellationToken cancellationToken) =>
+            await ResolutionState(await operations.ResolveLogAsync(id, logId, body?.Note, body?.RunId, OperationContext.Operator, cancellationToken), factory, logId, cancellationToken));
+
+        features.MapPost("/{id:guid}/logs/{logId:guid}/reopen", async (
+            Guid id, Guid logId, ReopenLogRequest? body, FeatureOperations operations, IDbContextFactory<DevCraftDbContext> factory, CancellationToken cancellationToken) =>
+            await ResolutionState(await operations.ReopenLogAsync(id, logId, body?.RunId, OperationContext.Operator, cancellationToken), factory, logId, cancellationToken));
+
         features.MapGet("/{id:guid}/logs", async (
             Guid id, HttpRequest request, IDbContextFactory<DevCraftDbContext> factory, CancellationToken cancellationToken,
             string? order, int? iteration, string? type, string? status, string? author, string? contains,
@@ -140,5 +152,19 @@ public static class RetrievalEndpoints
             .SelectMany(q => q.Value.Select(v => $"{Uri.EscapeDataString(q.Key)}={Uri.EscapeDataString(v ?? "")}"))
             .Append($"cursor={cursor}");
         return $"{path}?{string.Join("&", query)}";
+    }
+
+    private static async Task<IResult> ResolutionState(OperationResult result, IDbContextFactory<DevCraftDbContext> factory, Guid logId, CancellationToken cancellationToken)
+    {
+        if (!result.Result.Ok)
+        {
+            return ApiResults.From(result);
+        }
+
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var log = await db.FeatureLogs.AsNoTracking().Where(l => l.Id == logId)
+            .Select(l => new LogResolutionState(l.Id, l.ResolvedAt != null, l.ResolvedAt, l.ResolvedBy, l.ResolvedByRunId, l.ResolutionNote))
+            .SingleAsync(cancellationToken);
+        return RetrievalResults.Ok(log);
     }
 }

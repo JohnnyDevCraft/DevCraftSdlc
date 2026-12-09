@@ -237,6 +237,16 @@ export class ApiService {
     return this.put(`/api/features/${featureId}/docs/${type}`, { contents });
   }
 
+  /** Records that a log entry has been handled; the note says how (WI-132 R3.8). */
+  resolveLog(featureId: string, logId: string, note: string): Promise<unknown> {
+    return this.post(`/api/features/${featureId}/logs/${logId}/resolve`, { note });
+  }
+
+  /** Makes a resolved log entry required again (WI-132 R3.8). */
+  reopenLog(featureId: string, logId: string): Promise<unknown> {
+    return this.post(`/api/features/${featureId}/logs/${logId}/reopen`, {});
+  }
+
   addLog(featureId: string, comment: string): Promise<unknown> {
     return this.post(`/api/features/${featureId}/log`, { comment });
   }

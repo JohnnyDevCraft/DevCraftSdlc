@@ -362,6 +362,74 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         feature.StatusChangedAt = clock.UtcNow;
     }
 
+    /// <summary>
+    /// Records that <paramref name="logId"/> has been handled (WI-132 R3.8). A note is required. Resolving an entry that
+    /// is already resolved changes nothing, so a retried call keeps the first resolution.
+    /// </summary>
+    public WorkflowResult Resolve(Guid featureId, Guid logId, string resolver, Guid? runId, string? note)
+    {
+        if (string.IsNullOrWhiteSpace(note))
+        {
+            return WorkflowResult.Fail("A resolution note is required: say what handled the entry.");
+        }
+
+        var log = db.FeatureLogs.FirstOrDefault(l => l.Id == logId && l.FeatureId == featureId);
+        if (log is null)
+        {
+            return WorkflowResult.Fail("Log entry not found on this Feature.");
+        }
+
+        if (log.ResolvedAt is not null)
+        {
+            return WorkflowResult.Success;
+        }
+
+        log.ResolvedAt = clock.UtcNow;
+        log.ResolvedBy = resolver;
+        log.ResolvedByRunId = runId;
+        log.ResolutionNote = note.Trim();
+        db.SaveChanges();
+        return WorkflowResult.Success;
+    }
+
+    /// <summary>
+    /// Makes a resolved entry required again (WI-132 R3.8): clears the resolution and appends it, with who reopened it
+    /// and when, to the entry's resolution history. Reopening an unresolved entry changes nothing.
+    /// </summary>
+    public WorkflowResult Reopen(Guid featureId, Guid logId, string actor)
+    {
+        var log = db.FeatureLogs.FirstOrDefault(l => l.Id == logId && l.FeatureId == featureId);
+        if (log is null)
+        {
+            return WorkflowResult.Fail("Log entry not found on this Feature.");
+        }
+
+        if (log.ResolvedAt is null)
+        {
+            return WorkflowResult.Success;
+        }
+
+        var history = string.IsNullOrEmpty(log.ResolutionHistory)
+            ? new System.Text.Json.Nodes.JsonArray()
+            : System.Text.Json.Nodes.JsonNode.Parse(log.ResolutionHistory)!.AsArray();
+        history.Add(new System.Text.Json.Nodes.JsonObject
+        {
+            ["resolvedAt"] = log.ResolvedAt,
+            ["resolvedBy"] = log.ResolvedBy,
+            ["resolvedByRunId"] = log.ResolvedByRunId,
+            ["note"] = log.ResolutionNote,
+            ["reopenedAt"] = clock.UtcNow,
+            ["reopenedBy"] = actor,
+        });
+        log.ResolutionHistory = history.ToJsonString();
+        log.ResolvedAt = null;
+        log.ResolvedBy = null;
+        log.ResolvedByRunId = null;
+        log.ResolutionNote = null;
+        db.SaveChanges();
+        return WorkflowResult.Success;
+    }
+
     private Feature? Load(Guid id) => db.Features.FirstOrDefault(f => f.Id == id);
 
     private void Save(Feature feature)
