@@ -27,6 +27,31 @@ public class McpOversizedResultTests
         Assert.True(bytes <= ResponseBudget.MaxResultBytes + LineAllowance, $"{bytes} bytes");
     }
 
+    /// <summary>
+    /// A service body cut to exactly the budget (escaping-heavy, as a lossless chunk can be) comes back inline: the
+    /// envelope allowance already covers the status line, so it is not counted twice (found by WI-132 TEST-206).
+    /// </summary>
+    [Fact]
+    public async Task BodyAtTheServiceBudgetStaysInline()
+    {
+        var builder = new System.Text.StringBuilder("{\"text\":\"");
+        while (DevCraft.Core.Retrieval.ResponseBudget.McpSize(builder + "\\\"\"}") <= DevCraft.Core.Retrieval.ResponseBudget.MaxResultBytes)
+        {
+            builder.Append("\\\"");
+        }
+
+        var body = builder.ToString()[..^2] + "\"}";
+        Assert.True(DevCraft.Core.Retrieval.ResponseBudget.Fits(body));
+        Assert.True(DevCraft.Core.Retrieval.ResponseBudget.McpSize(body) > DevCraft.Core.Retrieval.ResponseBudget.MaxResultBytes - 20);
+        using var mcp = new McpTestServer(_ => (HttpStatusCode.OK, body));
+
+        var (text, isError, lineBytes) = await mcp.CallAsync("/api/features/00000000-0000-0000-0000-000000000001/resources/x");
+
+        Assert.False(isError);
+        Assert.StartsWith("HTTP 200", text);
+        Assert.True(lineBytes <= DevCraft.Core.Retrieval.ResponseBudget.MaxResultBytes, $"{lineBytes} bytes");
+    }
+
     [Fact]
     public async Task OversizedWriteReportsApplied()
     {

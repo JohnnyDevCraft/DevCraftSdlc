@@ -242,7 +242,9 @@ public sealed class DevCraftMcpServer(McpServerOptions options, HttpMessageHandl
         }
 
         var text = $"HTTP {status} {response.ReasonPhrase}\n\n{response.Body}";
-        if (ResponseBudget.Fits(text))
+        // The envelope allowance in the budget covers this short status line, so the body alone is measured: a service
+        // page or chunk cut to exactly the budget must come back inline, never through the generic continuation (R5.1).
+        if (ResponseBudget.Fits(response.Body ?? ""))
         {
             return ToolResult(text, isError: status >= 400);
         }
