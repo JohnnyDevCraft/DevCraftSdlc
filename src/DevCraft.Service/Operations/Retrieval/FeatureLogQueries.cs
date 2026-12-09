@@ -15,6 +15,7 @@ public static class FeatureLogQueries
 {
     /// <summary>The characters read from SQL for a preview, before it is neutralized and cut to 200.</summary>
     private const int PreviewSource = 400;
+    private const int ShrunkPreviewChars = 40;
 
     public sealed record IndexFilter(
         string? Order, int? Iteration, string? Type, string? Status, string? Author, string? Contains,
@@ -91,8 +92,10 @@ public static class FeatureLogQueries
             return new LogIndexPage(featureId, descending ? "desc" : "asc", total, page.Count, remaining, next, page);
         }
 
+        // Shrinking cuts the served text and wraps it again, so a Manager preview keeps both markers (R2.11, A13).
+        var heads = rows.ToDictionary(r => r.Id);
         var paged = CollectionPager.Page(items, page => RetrievalJson.Serialize(Build(page)),
-            shrink: item => item with { Preview = item.Preview.Length > 40 ? item.Preview[..40] : item.Preview });
+            shrink: item => item with { Preview = LogText.Preview(heads[item.Id].Head, heads[item.Id].Origin, ShrunkPreviewChars) });
         return RetrievalResults.Ok(Build(paged.Items));
     }
 

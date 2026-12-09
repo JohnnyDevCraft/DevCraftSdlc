@@ -23,13 +23,14 @@ public static class LogText
         IsRemote(origin) ? $"{RemoteInstructionText.Opening}\n{servedSlice}\n{RemoteInstructionText.Closing}" : servedSlice;
 
     /// <summary>
-    /// At most <see cref="ResponseBudget.PreviewChars"/> characters of served text, never ending on a lone surrogate, and
-    /// wrapped when remote (WI-132 A13).
+    /// At most <paramref name="maxChars"/> (default <see cref="ResponseBudget.PreviewChars"/>) characters of served text,
+    /// never ending on a lone surrogate, and wrapped when remote (WI-132 A13). The served text is cut before it is wrapped,
+    /// so a shorter preview keeps both markers.
     /// </summary>
-    public static string Preview(string? content, string? origin)
+    public static string Preview(string? content, string? origin, int maxChars = ResponseBudget.PreviewChars)
     {
         var served = Served(content, origin);
-        var preview = served.Length <= ResponseBudget.PreviewChars ? served : served[..ResponseBudget.PreviewChars];
+        var preview = served.Length <= maxChars ? served : served[..maxChars];
         if (preview.Length > 0 && char.IsHighSurrogate(preview[^1]))
         {
             preview = preview[..^1];
