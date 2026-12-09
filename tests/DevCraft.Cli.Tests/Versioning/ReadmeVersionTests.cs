@@ -5,8 +5,8 @@ namespace DevCraft.Cli.Tests.Versioning;
 
 /// <summary>
 /// The README never presents a specific release as current, describes how a merge to master publishes the props
-/// version, and documents the one bump operation; doc headings carry no version (WI-136). Keyword checks, not prose
-/// snapshots.
+/// version, and its bump steps name only Directory.Build.props (WI-136, WI-138); doc headings carry no version.
+/// Keyword checks, not prose snapshots.
 /// </summary>
 public sealed class ReadmeVersionTests
 {
@@ -52,7 +52,7 @@ public sealed class ReadmeVersionTests
     }
 
     [Fact]
-    public void ReadmeDocumentsSingleBumpOperation()
+    public void ReadmeBumpStepNamesOnlyProps()
     {
         string release = ReleaseSection();
         int bump = release.IndexOf("### Bumping the version", StringComparison.Ordinal);
@@ -60,9 +60,11 @@ public sealed class ReadmeVersionTests
         Assert.True(bump >= 0, "README.md '## Release' has no '### Bumping the version' steps.");
         string steps = release[bump..];
         Assert.Contains("`Directory.Build.props`", steps);
-        Assert.Contains("npm run version:sync", steps);
         Assert.Contains("docs/release-notes/", steps);
         Assert.Contains("merge", steps);
+        Assert.DoesNotContain("npm run version:sync", steps);
+        Assert.DoesNotContain("package.json", steps);
+        Assert.DoesNotContain("package-lock.json", steps);
     }
 
     [Theory]
