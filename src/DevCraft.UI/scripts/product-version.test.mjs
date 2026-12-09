@@ -143,3 +143,24 @@ test('writeVersionModule reports whether it wrote', () => withFixture((f) => {
   assert.equal(writeVersionModule('1.0.0', f.outPath), false);
   assert.equal(writeVersionModule('1.0.1', f.outPath), true);
 }));
+
+test('the CLI runs when invoked through a symlinked path', () => withFixture((f) => {
+  const linkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'devcraft-version-link-'));
+  try {
+    const linked = path.join(linkDir, 'scripts');
+    fs.symlinkSync(path.dirname(script), linked, 'dir');
+    const result = spawnSync(process.execPath, [path.join(linked, 'product-version.mjs'), '--print', '--props', f.props(propsXml('3.2.1'))], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, '3.2.1\n');
+  } finally {
+    fs.rmSync(linkDir, { recursive: true, force: true });
+  }
+}));
+
+test('--props and --out without a value fail naming the missing file path', () => withFixture((f) => {
+  for (const flag of ['--props', '--out']) {
+    const result = f.run(flag);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, new RegExp(`${flag} needs a file path`));
+  }
+}));

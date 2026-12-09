@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -72,9 +72,11 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--print') options.print = true;
-    else if (arg === '--props' && argv[i + 1]) options.props = path.resolve(argv[++i]);
-    else if (arg === '--out' && argv[i + 1]) options.out = path.resolve(argv[++i]);
-    else throw new ProductVersionError(`Unknown argument '${arg}'. Use --print, --props <file> or --out <file>.`);
+    else if (arg === '--props' || arg === '--out') {
+      const value = argv[++i];
+      if (!value) throw new ProductVersionError(`${arg} needs a file path.`);
+      options[arg.slice(2)] = path.resolve(value);
+    } else throw new ProductVersionError(`Unknown argument '${arg}'. Use --print, --props <file> or --out <file>.`);
   }
   return options;
 }
@@ -89,7 +91,18 @@ function main(argv) {
   if (writeVersionModule(version, options.out)) console.log(`${path.basename(options.out)}: version ${version}`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+/** True when Node ran this file as the main module. Compares real paths: Node resolves symlinks for import.meta.url
+ * but process.argv[1] keeps the spelling it was given (a symlinked checkout, or /tmp and /var on macOS). */
+function invokedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   try {
     main(process.argv.slice(2));
   } catch (error) {

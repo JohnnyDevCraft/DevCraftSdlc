@@ -26,6 +26,7 @@ describe('App sidebar', () => {
     const footer = (fixture.nativeElement as HTMLElement).querySelector('.sidenav .sidenav-credits') as HTMLElement;
     expect(footer).toBeTruthy();
     expect(footer.textContent).toContain('Designed By: JohnnyDevCraft');
+    expect(APP_VERSION).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
     expect(footer.textContent).toContain(`Version: ${APP_VERSION}`);
     expect(footer.textContent).toContain('Copyright © 2026');
   });

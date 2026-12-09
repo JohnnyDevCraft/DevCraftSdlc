@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DevCraft.Core.Data;
@@ -137,6 +138,21 @@ public class ApiTests : IClassFixture<ServiceFactory>
         var response = await _factory.CreateClient().GetAsync("/api/health");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // Wiring only: the endpoint reports the service assembly's informational version. It compares the endpoint with
+    // the attribute it reads, never with Directory.Build.props, so a version bump cannot break it.
+    [Fact]
+    public async Task Health_ReportsTheServiceInformationalVersion()
+    {
+        string expected = typeof(Program).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+
+        var health = await _factory.CreateClient().GetFromJsonAsync<JsonObject>("/api/health");
+
+        string? version = health!["version"]?.GetValue<string>();
+        Assert.False(string.IsNullOrWhiteSpace(version));
+        Assert.Equal(expected, version);
     }
 
     [Fact]
