@@ -88,4 +88,22 @@ public class LogResolutionTests
         Assert.Equal(LogResolution.Operator, history[0].GetProperty("reopenedBy").GetString());
         Assert.Equal("second fix", history[1].GetProperty("note").GetString());
     }
+
+    [Fact]
+    public void ReopenRecordsTheReopeningRun()
+    {
+        var (directory, context, clock, feature, log) = Setup();
+        using var _ = directory;
+        using var __ = context;
+        var workflow = new FeatureWorkflow(context, clock);
+        var runId = Guid.NewGuid();
+        workflow.Resolve(feature.Id, log.Id, LogResolution.Operator, null, "fixed");
+        workflow.Reopen(feature.Id, log.Id, LogResolution.Agent, runId);
+        workflow.Resolve(feature.Id, log.Id, LogResolution.Operator, null, "fixed again");
+        workflow.Reopen(feature.Id, log.Id, LogResolution.Operator);
+
+        var history = JsonDocument.Parse(log.ResolutionHistory!).RootElement;
+        Assert.Equal(runId, history[0].GetProperty("reopenedByRunId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, history[1].GetProperty("reopenedByRunId").ValueKind);
+    }
 }

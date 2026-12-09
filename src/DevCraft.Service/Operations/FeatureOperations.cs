@@ -170,7 +170,6 @@ public sealed class FeatureOperations(
         return Notify(featureId, result);
     }
 
-    /// <summary>Runs a workflow call after the not-found check, then notifies the board and wakes the loop.</summary>
     /// <summary>
     /// Resolves a log entry (WI-132 R3.8-R3.10). Without a run the operator resolves it (A8); with one, the run must belong
     /// to the Feature, be open and be allowed to (<see cref="LogResolutionRules"/>). Manager directives never resolve.
@@ -196,7 +195,7 @@ public sealed class FeatureOperations(
         context.Author.Origin == LogAuthor.ManagerOrigin
             ? Task.FromResult(OperationResult.Forbidden(LogResolutionRules.ManagerRefusal))
             : Resolution(featureId, logId, runId, context, (w, run) =>
-                w.Reopen(featureId, logId, run is null ? LogResolution.Operator : LogResolution.Agent), cancellationToken);
+                w.Reopen(featureId, logId, run is null ? LogResolution.Operator : LogResolution.Agent, run?.Id), cancellationToken);
 
     private async Task<OperationResult> Resolution(
         Guid featureId, Guid logId, Guid? runId, OperationContext context, Func<FeatureWorkflow, AgentRun?, WorkflowResult> action, CancellationToken cancellationToken)
@@ -242,6 +241,7 @@ public sealed class FeatureOperations(
         return result;
     }
 
+    /// <summary>Runs a workflow call after the not-found check, then notifies the board and wakes the loop.</summary>
     private async Task<OperationResult> Workflow(Guid featureId, OperationContext context, Func<FeatureWorkflow, DevCraftDbContext, WorkflowResult> action, CancellationToken cancellationToken)
     {
         var result = await runner.RunAsync(context, db => db.Features.Any(f => f.Id == featureId)

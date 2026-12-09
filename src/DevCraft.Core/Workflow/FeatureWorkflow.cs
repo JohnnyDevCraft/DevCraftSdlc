@@ -394,9 +394,10 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
     /// <summary>
     /// Makes a resolved entry required again (WI-132 R3.8): clears the resolution and appends it, with who reopened it
-    /// and when, to the entry's resolution history. Reopening an unresolved entry changes nothing.
+    /// and when, to the entry's resolution history; <paramref name="runId"/> is the reopening run, null for the operator.
+    /// Reopening an unresolved entry changes nothing.
     /// </summary>
-    public WorkflowResult Reopen(Guid featureId, Guid logId, string actor)
+    public WorkflowResult Reopen(Guid featureId, Guid logId, string actor, Guid? runId = null)
     {
         var log = db.FeatureLogs.FirstOrDefault(l => l.Id == logId && l.FeatureId == featureId);
         if (log is null)
@@ -420,6 +421,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             ["note"] = log.ResolutionNote,
             ["reopenedAt"] = clock.UtcNow,
             ["reopenedBy"] = actor,
+            ["reopenedByRunId"] = runId,
         });
         log.ResolutionHistory = history.ToJsonString();
         log.ResolvedAt = null;
