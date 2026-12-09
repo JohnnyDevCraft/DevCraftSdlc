@@ -188,6 +188,7 @@ app.MapPost("/api/loop/tick", async (TickCoordinator tick) => Results.Ok(await t
 
 RunEndpoints.Map(app);
 FeatureEndpoints.Map(app);
+RetrievalEndpoints.Map(app);
 WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
 TrelloEndpoints.Map(app);
