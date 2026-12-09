@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Core.Data;
 
-public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : DbContext(options)
+public partial class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : DbContext(options)
 {
     /// <summary>Longest Manager origin stored; short enough for a unique index on every provider.</summary>
     public const int OriginMaxLength = 512;
@@ -38,6 +38,7 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
     public DbSet<ReviewAgentSkill> ReviewAgentSkills => Set<ReviewAgentSkill>();
     public DbSet<ReviewAgentGovernance> ReviewAgentGovernance => Set<ReviewAgentGovernance>();
     public DbSet<AgentRun> AgentRuns => Set<AgentRun>();
+    public DbSet<RunResource> RunResources => Set<RunResource>();
     public DbSet<TrelloWatcher> TrelloWatchers => Set<TrelloWatcher>();
     public DbSet<TrelloCardFailure> TrelloCardFailures => Set<TrelloCardFailure>();
     public DbSet<SchemaInfo> SchemaInfo => Set<SchemaInfo>();
@@ -115,6 +116,9 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
             entity.HasOne(l => l.ReviewAgent).WithMany().HasForeignKey(l => l.ReviewAgentId).OnDelete(DeleteBehavior.SetNull);
             entity.Property(l => l.AgentProcessId).HasMaxLength(64);
             entity.Property(l => l.Origin).HasMaxLength(32);
+            entity.Property(l => l.ResolvedBy).HasMaxLength(32);
+            entity.HasIndex(l => new { l.FeatureId, l.Sequence }).IsUnique().HasDatabaseName(SchemaV13.SequenceIndex);
+            entity.HasIndex(l => new { l.FeatureId, l.ResolvedAt }).HasDatabaseName(SchemaV13.ResolvedIndex);
         });
 
         modelBuilder.Entity<SALogEntry>()
@@ -160,6 +164,14 @@ public class DevCraftDbContext(DbContextOptions<DevCraftDbContext> options) : Db
             entity.HasOne(r => r.Agent).WithMany().HasForeignKey(r => r.AgentId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(r => r.ReviewAgent).WithMany().HasForeignKey(r => r.ReviewAgentId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(r => r.EndedAt);
+        });
+
+        modelBuilder.Entity<RunResource>(entity =>
+        {
+            entity.HasOne(r => r.Run).WithMany().HasForeignKey(r => r.RunId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(r => r.ResourceId).HasMaxLength(200);
+            entity.Property(r => r.Revision).HasMaxLength(64);
+            entity.HasIndex(r => new { r.RunId, r.ResourceId, r.Revision }).IsUnique();
         });
 
         modelBuilder.Entity<SchemaInfo>().Property(s => s.Id).ValueGeneratedNever();

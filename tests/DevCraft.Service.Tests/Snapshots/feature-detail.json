@@ -84,7 +84,10 @@
       "endReason": null,
       "reportedAt": null,
       "workingDirectory": null,
-      "payload": null
+      "payload": null,
+      "iteration": null,
+      "manifestRequestedAt": null,
+      "completionRefusedAt": null
     }
   ]
 }

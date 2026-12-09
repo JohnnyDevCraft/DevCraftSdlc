@@ -55,6 +55,24 @@ public static class SchemaUpgrader
                 Step(fromVersion, $"data for version {version + 1}", () => dataStep(context));
             }
 
+            for (var version = fromVersion; version < target; version++)
+            {
+                var indexes = IndexesFrom(version);
+                Step(fromVersion, $"indexes for version {version + 1}", () =>
+                {
+                    foreach (var (name, table) in indexes)
+                    {
+                        if (!IndexExists(context, name, table))
+                        {
+                            foreach (var command in CreateIndexSql(context, name, table))
+                            {
+                                context.Database.ExecuteSqlRaw(command);
+                            }
+                        }
+                    }
+                });
+            }
+
             Step(fromVersion, "recording the schema version",
                 () => context.SchemaInfo.ExecuteUpdate(s => s.SetProperty(i => i.Version, target)));
             transaction.Commit();
@@ -94,6 +112,8 @@ public static class SchemaUpgrader
         },
         // Version 10 (2.0.0-beta.13): runs that opened a terminal in beta.12 were the attended ones (Spec R1.6).
         9 => context => context.AgentRuns.ExecuteUpdate(s => s.SetProperty(r => r.Attended, r => r.Interactive)),
+        // Version 13 (WI-132): log sequences, served lengths and proven iterations (TASK-045).
+        12 => UpgradeData.BackfillLogs,
         _ => _ => { },
     };
 
@@ -152,6 +172,8 @@ public static class SchemaUpgrader
         10 => [("FeatureLogs", "Origin", AddShortTextColumn(provider, "FeatureLogs", "Origin"))],
         // Version 12 (WI-133): automatic resolution attempt count and escalation time on Features (R5.1, R5.4). No data step.
         11 => SchemaV12.FeatureColumns.Select(c => (SchemaV12.Table, c.Name, c.Add(provider, SchemaV12.Table, c.Name))),
+        // Version 13 (WI-132): log sequence, length, iteration and resolution; run iteration and manifest fields.
+        12 => SchemaV13.Columns.Select(c => (c.Table, c.Name, c.Add(provider, c.Table, c.Name))),
         _ => [],
     };
 
@@ -168,6 +190,18 @@ public static class SchemaUpgrader
         4 => ["TrelloCardFailures"],
         // Version 11 (WI-128, 2.0.0-beta.14): two-way DevCraft Manager integration (D1, D5, D10).
         10 => ["ManagerSyncSettings", "ManagerSyncStates", "ManagerSyncRecords", "ManagerDirectiveJournal"],
+        // Version 13 (WI-132): what each agent run retrieved and acknowledged (R4.5).
+        12 => [SchemaV13.RunResourcesTable],
+        _ => [],
+    };
+
+    /// <summary>
+    /// Indexes on existing tables, created after the data steps (in the same transaction, before the version is
+    /// recorded) because they need the backfilled values; skipped when they exist, so a rerun is safe.
+    /// </summary>
+    private static IEnumerable<(string Name, string Table)> IndexesFrom(int version) => version switch
+    {
+        12 => SchemaV13.Indexes,
         _ => [],
     };
 
@@ -179,7 +213,33 @@ public static class SchemaUpgrader
     [
         .. StepsFrom(version, context.Database.ProviderName ?? "").Select(step => step.Sql),
         .. TablesFrom(version).SelectMany(table => CreateTableSql(context, table)),
+        .. IndexesFrom(version).SelectMany(index => CreateIndexSql(context, index.Name, index.Table)),
     ];
+
+    private static IEnumerable<string> CreateIndexSql(DevCraftDbContext context, string name, string table)
+    {
+        var model = context.GetService<IDesignTimeModel>().Model.GetRelationalModel();
+        var operations = context.GetService<IMigrationsModelDiffer>().GetDifferences(null, model)
+            .Where(o => o is CreateIndexOperation index && index.Table == table && index.Name == name)
+            .ToList();
+        if (operations.Count != 1)
+        {
+            throw new InvalidOperationException($"The model has no index {name} on {table}.");
+        }
+
+        return context.GetService<IMigrationsSqlGenerator>().Generate(operations, context.Model).Select(c => c.CommandText);
+    }
+
+    private static bool IndexExists(DevCraftDbContext context, string name, string table)
+    {
+        var provider = context.Database.ProviderName ?? "";
+        var sql = provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase)
+            ? "SELECT COUNT(*) AS [Value] FROM sys.indexes WHERE name = {0} AND object_id = OBJECT_ID({1})"
+            : provider.Contains("MySql", StringComparison.OrdinalIgnoreCase)
+                ? "SELECT COUNT(*) AS `Value` FROM information_schema.statistics WHERE table_schema = DATABASE() AND index_name = {0} AND table_name = {1}"
+                : "SELECT COUNT(*) AS \"Value\" FROM sqlite_master WHERE type = 'index' AND name = {0} AND tbl_name = {1}";
+        return context.Database.SqlQueryRaw<int>(sql, name, table).AsEnumerable().Single() > 0;
+    }
 
     /// <summary>Creates one table, with its indexes, exactly as EnsureCreated would for this provider.</summary>
     private static void CreateTable(DevCraftDbContext context, string table)
@@ -287,7 +347,7 @@ public static class SchemaUpgrader
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL";
     }
 
-    private static string AddGuidColumn(string provider, string table, string column)
+    internal static string AddGuidColumn(string provider, string table, string column)
     {
         if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
         {
@@ -330,6 +390,36 @@ public static class SchemaUpgrader
         }
 
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NULL";
+    }
+
+    internal static string AddIntColumnNotNull(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] int NOT NULL DEFAULT 0";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` int NOT NULL DEFAULT 0";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NOT NULL DEFAULT 0";
+    }
+
+    internal static string AddBigIntColumnNotNull(string provider, string table, string column)
+    {
+        if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE [{table}] ADD [{column}] bigint NOT NULL DEFAULT 0";
+        }
+
+        if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"ALTER TABLE `{table}` ADD COLUMN `{column}` bigint NOT NULL DEFAULT 0";
+        }
+
+        return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NOT NULL DEFAULT 0";
     }
 
     /// <summary>A nullable string column of at most 32 characters, as EF maps an enum stored as text.</summary>

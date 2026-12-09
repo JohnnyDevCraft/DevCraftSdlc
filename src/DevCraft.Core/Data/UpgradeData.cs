@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Domain;
 
@@ -67,5 +68,45 @@ internal static class UpgradeData
         }
 
         context.SaveChanges();
+    }
+
+    /// <summary>
+    /// Schema 13 (WI-132 TASK-045): gives every Feature's log its sequence (undated entries first, then by date, ties by
+    /// ID), the served content length, and the iteration where the history proves it, which also sets the Feature's own
+    /// iteration (D8). Only Features with unnumbered entries are touched, so a rerun changes nothing. Writes only the new
+    /// columns.
+    /// </summary>
+    public static void BackfillLogs(DevCraftDbContext context)
+    {
+        var featureIds = context.FeatureLogs.Where(l => l.Sequence == 0).Select(l => l.FeatureId).Distinct().ToList();
+        foreach (var featureId in featureIds)
+        {
+            var feature = context.Features.Where(f => f.Id == featureId).Select(f => new { f.Status }).Single();
+            var logs = context.FeatureLogs.Where(l => l.FeatureId == featureId)
+                .Select(l => new { l.Id, l.Type, l.Status, l.LogDate, l.Content, l.Origin })
+                .AsEnumerable()
+                .OrderBy(l => l.LogDate.HasValue)
+                .ThenBy(l => l.LogDate)
+                .ThenBy(l => l.Id)
+                .ToList();
+            var derived = Workflow.IterationDeriver.Derive(
+                logs.Select(l => new Workflow.IterationDeriver.Entry(l.Type, l.Status, l.LogDate)).ToList(), feature.Status);
+            for (var i = 0; i < logs.Count; i++)
+            {
+                var id = logs[i].Id;
+                long sequence = i + 1;
+                var length = Retrieval.LogText.Served(logs[i].Content, logs[i].Origin).Length;
+                var iteration = derived?.Entries[i];
+                context.FeatureLogs.Where(l => l.Id == id).ExecuteUpdate(s => s
+                    .SetProperty(l => l.Sequence, sequence)
+                    .SetProperty(l => l.ContentLength, length)
+                    .SetProperty(l => l.Iteration, iteration));
+            }
+
+            if (derived?.Current is { } current)
+            {
+                context.Features.Where(f => f.Id == featureId).ExecuteUpdate(s => s.SetProperty(f => f.Iteration, current));
+            }
+        }
     }
 }
