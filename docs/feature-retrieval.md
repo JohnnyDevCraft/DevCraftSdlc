@@ -98,9 +98,11 @@ are resolved by DevCraft when written. Blocks never are.
 - `POST /api/features/{id}/logs/{logId}/resolve` with `{ "note": "…", "runId": "…" }`. The note is required. Resolving
   twice keeps the first resolution.
 - `POST /api/features/{id}/logs/{logId}/reopen` with `{ "runId": "…" }` clears it and appends the earlier resolution to
-  the entry's history.
+  the entry's history, with who reopened it, when, and the reopening run's ID (`reopenedByRunId`, null for the operator).
 - With a run: the run must belong to the Feature and be open. Implementation step runs, review runs and blocked runs may
-  handle any entry; a step run resumed after a block only that block and the answers after it.
+  handle any entry; a step run resumed after a block only that block and the Comments after it. The answers and the
+  unblock comment are written while the Feature is Blocked, so a Comment with status `Blocked` or the step's own status
+  counts.
 - Without a run, the operator is recorded as the resolver. DevCraft Manager cannot resolve or reopen, and resolution
   and iteration are never sent to Manager.
 - The UI log view and the CLI Feature detail show iteration and resolution and offer both actions.
@@ -110,12 +112,15 @@ are resolved by DevCraft when written. Blocks never are.
 - Reading a resource or log entry to its last chunk with `runId` records a retrieval of that revision for the run.
 - `POST /api/runs/{runId}/acknowledge` with `{ "items": [ { "resourceId": "…", "revision": "…" } ] }` (up to 200)
   records what the run read. An item with no recorded full retrieval of that revision answers `retrieve_first` with its
-  URL; an item outside the Feature answers `not_in_feature`. Accepted items are kept even when others are rejected (409).
+  URL; an item outside the Feature answers `not_in_feature`; an item without a `resourceId` or `revision` answers
+  `bad_request`. Accepted items are kept even when others are rejected (409). Reading a resource or acknowledging loads
+  no log body.
 - A run that requested the manifest with its run ID is **validated**: `complete`, `complete-implementation` and
   `unblock` are refused while a required resource of the latest manifest is unacknowledged, with up to 20 missing IDs and
   revisions plus a count. A review's report is refused once and then accepted with a warning entry. `block` and a
   blocked run's escalation comment are never refused.
-- A retry of the same step and iteration keeps acknowledgements and retrievals whose revision is unchanged.
+- A retry of the same step and iteration by the same agent keeps acknowledgements and retrievals whose revision is
+  unchanged. Another agent never inherits them: two review agents of one iteration each read for themselves.
 - Runs that never requested the manifest complete as before; DevCraft adds a resolved warning entry naming the run and
   the unacknowledged resources. Operator moves and interactive conversations have no run and get no warning.
 
@@ -159,6 +164,10 @@ around truncated results. The CLI Feature conversation prompt names the manifest
 
 ## Limitations
 
-- Resolve and reopen calls without `runId` are recorded as the operator's, whoever made them.
+- Resolve and reopen calls without `runId` are recorded as the operator's, whoever made them. Every agent shares the
+  API token, so the service cannot tell an agent from the operator; this stays open for an operator decision.
+- A full retrieval is recorded when the last chunk of a revision is served. DevCraft does not track which earlier chunks
+  a run read, so a run that jumps straight to the final `offset` is recorded as having read the whole resource. The
+  check holds for agents that follow the `next` links, as the run protocol tells them to.
 - The budget was measured in Claude Code with ASCII-heavy JSON only. CJK and emoji results were not measured, and
   Codex was not installed, so it is unverified.
