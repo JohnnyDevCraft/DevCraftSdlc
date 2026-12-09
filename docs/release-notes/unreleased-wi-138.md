@@ -12,6 +12,9 @@ No version number has been chosen for this change yet. It replaces the WI-136 sy
 - `src/DevCraft.UI/electron-builder.config.mjs` extends `electron-builder.yml` and sets the app version from props when
   electron-builder loads it. The macOS DMG, Windows NSIS and Linux DEB names, their metadata and the packaged
   `package.json` all carry the props version; electron-builder makes the NSIS numeric and DEB `~` forms itself.
+- The installers (`install.sh`, `install.ps1`) now pick the newest published release that has an archive for the
+  platform, instead of failing when the newest release was published without its archives (as `v2.0.0-beta.18` was,
+  after its release build failed on the old drift tests).
 - The release workflow reads the tag version with `product-version.mjs --print` instead of a `sed` one-liner. Its
   release-safety rules (tag must match props, publish only from `master` or a matching tag, skip an existing tag,
   read-only default permissions, one release at a time) are unchanged.
@@ -42,7 +45,7 @@ No version number has been chosen for this change yet. It replaces the WI-136 sy
 | Sidebar footer | `src/DevCraft.UI/src/app/app.ts:57`, `app.html` | Consumer | Keep |
 | Footer spec | `src/DevCraft.UI/src/app/app.spec.ts` | Test | Rewritten (wiring check, any value) |
 | Sync script and tests | `src/DevCraft.UI/scripts/sync-version.mjs`, `sync-version.test.mjs` | Sync machinery | Removed |
-| npm scripts | `src/DevCraft.UI/package.json` scripts | Entrypoints | Rewritten (`generate:version`, nine `pre` hooks, `dist*` use the builder config) |
+| npm scripts | `src/DevCraft.UI/package.json` scripts | Entrypoints | Rewritten (`generate:version`; `serve`, `build`, `watch`, `test`, `start` and `dist*` call the generator inline, not via `pre` hooks, so `ignore-scripts=true` cannot skip it; `dist*` use the builder config) |
 | Builder metadata | `src/DevCraft.UI/electron-builder.yml` (`${version}` in `artifactName`, `dmg.title`, `nsis.artifactName`, `deb.artifactName`) | Consumer | Keep (unchanged) |
 | Builder config | `src/DevCraft.UI/electron-builder.config.mjs` | Tracked, computes the version at load time | New (holds no version) |
 | CI drift check | `.github/workflows/ci.yml` `desktop-app` `npm run version:check` | Drift gate | Removed |
@@ -65,7 +68,7 @@ No version number has been chosen for this change yet. It replaces the WI-136 sy
 | UI README | `src/DevCraft.UI/README.md` "Version" | Docs | New section |
 | Agent guidance | `AGENT.md` "Bumping the product version" | Docs | New section |
 | DevCraft format marker | `.devcraft/version` | Not the product version | Excluded |
-| Installers | `install.sh`, `install.ps1` | Resolve release tags at run time | Excluded |
+| Installers | `install.sh`, `install.ps1` | Resolve release tags at run time | Excluded from the version (they skip releases without the platform archive) |
 | Agent worktrees | `.claude/worktrees/**` | Untracked copies | Excluded |
 | Historical release notes | `docs/release-notes/*.md` | History | Excluded |
 | README placeholders | `<version>` in README | Placeholder | Excluded |

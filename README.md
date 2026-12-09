@@ -12,7 +12,7 @@ DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://ra
 
 The installer creates `~/.DevCraft`, copies the DevCraft binary and profile seed files into it, preserves an existing `soul.md`, and adds `~/.DevCraft` to the shell path.
 
-By default, the installer chooses the highest published DevCraft SemVer release, including prereleases such as beta builds. To install a specific release, set `DEVCRAFT_VERSION`. Replace `<version>` with a version from the [Releases page](https://github.com/JohnnyDevCraft/DevCraftSdlc/releases), without the leading `v`:
+By default, the installer chooses the highest published DevCraft SemVer release, including prereleases such as beta builds, that has an archive for your platform; a release published without its archives is skipped. To install a specific release, set `DEVCRAFT_VERSION`. Replace `<version>` with a version from the [Releases page](https://github.com/JohnnyDevCraft/DevCraftSdlc/releases), without the leading `v`:
 
 ```sh
 DEVCRAFT_VERSION="<version>" DEVCRAFT_REPOSITORY="JohnnyDevCraft/DevCraftSdlc" sh -c "$(curl -fsSL https://raw.githubusercontent.com/JohnnyDevCraft/DevCraftSdlc/master/install.sh)"

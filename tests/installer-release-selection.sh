@@ -73,6 +73,56 @@ download() {
 }
 assert_equal "v2.0.0-beta.5" "$(resolve_release_tag)" "falls back to the list when there is no latest release"
 
+# A published release can have no assets (its build failed after the release was created). Only releases that carry
+# this platform's archive are candidates, so the installer falls back to the newest one that does.
+cat > "$TMP_DIR/releases-assets.json" <<'JSON'
+[
+  {
+    "tag_name": "v2.0.0-beta.18",
+    "draft": false,
+    "assets": []
+  },
+  {
+    "tag_name": "v2.0.0-beta.17",
+    "draft": false,
+    "assets": [
+      {
+        "name": "DevCraft-linux-x64.tar.gz",
+        "browser_download_url": "https://github.com/o/r/releases/download/v2.0.0-beta.17/DevCraft-linux-x64.tar.gz"
+      }
+    ]
+  },
+  {
+    "tag_name": "v2.0.0-beta.16",
+    "draft": false,
+    "assets": [
+      {
+        "name": "DevCraft-linux-x64.tar.gz",
+        "browser_download_url": "https://github.com/o/r/releases/download/v2.0.0-beta.16/DevCraft-linux-x64.tar.gz"
+      },
+      {
+        "name": "DevCraft-osx-arm64.tar.gz",
+        "browser_download_url": "https://github.com/o/r/releases/download/v2.0.0-beta.16/DevCraft-osx-arm64.tar.gz"
+      }
+    ]
+  }
+]
+JSON
+assert_equal "v2.0.0-beta.17" "$(select_release_tag_from_metadata "$TMP_DIR/releases-assets.json" "DevCraft-linux-x64.tar.gz")" "skips a release without this platform's archive"
+assert_equal "v2.0.0-beta.16" "$(select_release_tag_from_metadata "$TMP_DIR/releases-assets.json" "DevCraft-osx-arm64.tar.gz")" "picks the newest release that has this platform's archive"
+if ( select_release_tag_from_metadata "$TMP_DIR/releases-assets.json" "DevCraft-win-arm64.tar.gz" ) > /dev/null; then
+    printf 'FAIL: no release with the archive should select nothing\n' >&2
+    exit 1
+fi
+
+download() {
+    case "$1" in
+        */releases/latest) printf '{\n  "tag_name": "v2.0.0-beta.18",\n  "draft": false,\n  "assets": []\n}\n' > "$2" ;;
+        *) cat "$TMP_DIR/releases-assets.json" > "$2" ;;
+    esac
+}
+assert_equal "v2.0.0-beta.17" "$(resolve_release_tag "DevCraft-linux-x64.tar.gz")" "an empty latest release does not win"
+
 DEVCRAFT_VERSION="1.0.0-alpha.12"
 export DEVCRAFT_VERSION
 assert_equal "v1.0.0-alpha.12" "$(resolve_release_tag)" "honors explicit version override"
