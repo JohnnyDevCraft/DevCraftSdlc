@@ -97,13 +97,18 @@ public class ResolveEndpointTests : IClassFixture<ServiceFactory>
     {
         var featureId = RetrievalSeed.Feature(_factory, FeatureStatus.Research, iteration: null);
         var earlier = RetrievalSeed.Logs(_factory, featureId, RetrievalSeed.Comment("unrelated earlier note", FeatureStatus.Research, null))[0];
+        // As real data has it: the answers and the unblock comment are written while the Feature is Blocked.
         var ids = RetrievalSeed.Logs(_factory, featureId,
             new FeatureLog { Type = LogType.Block, Status = FeatureStatus.Research, Content = "which database?" },
-            RetrievalSeed.Comment("use SQLite", FeatureStatus.Research, null));
+            RetrievalSeed.Comment("use SQLite", FeatureStatus.Blocked, null),
+            RetrievalSeed.Comment("Questions answered", FeatureStatus.Blocked, null),
+            RetrievalSeed.Comment("step's own note after resuming", FeatureStatus.Research, null));
         var runId = Run(featureId, AgentRunKind.StepAgent, FeatureStatus.Research);
 
         Assert.Equal(HttpStatusCode.OK, (await Resolve(featureId, ids[0], "answered", runId)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Resolve(featureId, ids[1], "applied", runId)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Resolve(featureId, ids[2], "unblocked", runId)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Resolve(featureId, ids[3], "mine", runId)).StatusCode);
         var refused = await Resolve(featureId, earlier, "not mine", runId);
 
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
