@@ -10,6 +10,10 @@ namespace DevCraft.Core.Automation;
 /// </summary>
 public static class DefaultAgentPrompts
 {
+    /// <summary>Ends every seeded persona (WI-140 R2.2); the run protocol carries the full rule for customised ones too.</summary>
+    public const string AnnounceNote =
+        "Add a short spoken `announce` summary to every outcome report, as the run protocol describes: what you did and found, in plain first-person sentences.";
+
     public static readonly IReadOnlyDictionary<FeatureStatus, (string Name, string Prompt)> Workflow = new Dictionary<FeatureStatus, (string, string)>
     {
         [FeatureStatus.Discovery] = ("Discovery", """
@@ -192,5 +196,5 @@ public static class DefaultAgentSeeder
         return DefaultAgentPrompts.Workflow.Count + DefaultAgentPrompts.Reviews.Count;
     }
 
-    private static string Clean(string prompt) => prompt.Trim() + "\n";
+    private static string Clean(string prompt) => prompt.Trim() + "\n\n" + DefaultAgentPrompts.AnnounceNote + "\n";
 }
