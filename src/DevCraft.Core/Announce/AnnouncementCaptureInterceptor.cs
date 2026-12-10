@@ -30,7 +30,10 @@ public sealed class AnnouncementCaptureInterceptor(IAnnouncementSink sink, IServ
 
         public List<AnnouncementEvent> Held { get; } = [];
 
-        /// <summary>Work Items whose Features changed status on this context: a later change of the Work Item alone is its roll-up.</summary>
+        /// <summary>
+        /// Work Items whose Features changed status in this context's previous save: a change of the Work Item alone in the
+        /// next save is its roll-up (FeatureWorkflow saves, then rolls up). Replaced on every save (PR #15 review S3).
+        /// </summary>
         public HashSet<Guid> FeatureWorkItems { get; } = [];
     }
 
@@ -246,6 +249,7 @@ public sealed class AnnouncementCaptureInterceptor(IAnnouncementSink sink, IServ
             });
         }
 
+        state.FeatureWorkItems.Clear();
         state.FeatureWorkItems.UnionWith(featureWorkItems);
         return facts;
     }

@@ -279,4 +279,23 @@ public class AnnouncementCaptureInterceptorTests
 
         Assert.Equal(AnnounceOrigin.Rollup, h.Sink.Events.Single(e => e.IsWorkItemChange).Origin);
     }
+
+    // PR #15 review S3: only the save right after the Feature change is its roll-up; a later direct change is spoken as such.
+    [Fact]
+    public void DirectWorkItemChangeInLaterSave_IsNotRollup()
+    {
+        using var h = new CaptureHarness();
+        var (workItemId, featureId) = h.Seed();
+        using var db = h.Context();
+        db.ChangeScope = new ChangeScope(AnnounceOrigin.Operator);
+
+        db.Features.Single(f => f.Id == featureId).Status = FeatureStatus.Planning;
+        db.SaveChanges();
+        db.Features.Single(f => f.Id == featureId).Name = "Renamed";
+        db.SaveChanges();
+        db.WorkItems.Single(w => w.Id == workItemId).Status = WorkItemStatus.Canceled;
+        db.SaveChanges();
+
+        Assert.Equal(AnnounceOrigin.Operator, h.Sink.Events.Single(e => e.IsWorkItemChange).Origin);
+    }
 }
