@@ -46,6 +46,7 @@ public class AnnounceConfigTests
 
         Assert.False(AppConfigChanges.RestartRequired(before, after));
         Assert.True(after.Announce.Enabled);
+        Assert.False(before.Announce.Enabled);
     }
 
     [Fact]
