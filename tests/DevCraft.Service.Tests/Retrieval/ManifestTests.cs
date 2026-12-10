@@ -32,7 +32,7 @@ public class ManifestTests : IClassFixture<ServiceFactory>
 
         var manifest = await _reader.GetAsync($"/api/features/{seeded.FeatureId}/context");
 
-        Assert.Equal(1, manifest["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(2, manifest["schemaVersion"]!.GetValue<int>());
         Assert.Equal(16, manifest["revision"]!.GetValue<string>().Length);
         Assert.Equal(seeded.FeatureId, manifest["feature"]!["id"]!.GetValue<Guid>());
         Assert.Equal(1, manifest["feature"]!["iteration"]!.GetValue<int>());

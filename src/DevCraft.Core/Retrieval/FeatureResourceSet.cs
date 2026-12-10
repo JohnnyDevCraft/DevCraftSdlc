@@ -1,3 +1,4 @@
+using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Automation;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
@@ -30,8 +31,9 @@ public sealed class FeatureResourceSet
 
     private readonly Dictionary<string, FeatureResource> _byId = new(StringComparer.Ordinal);
 
-    private FeatureResourceSet(Feature feature, AgentRun? run, List<FeatureResource> resources, List<RequiredLog> requiredLogs, List<(Guid Id, string Name, FeatureStatus Status, Guid ProjectId, string Project)> siblings)
+    private FeatureResourceSet(Feature feature, AgentRun? run, List<FeatureResource> resources, List<RequiredLog> requiredLogs, List<(Guid Id, string Name, FeatureStatus Status, Guid ProjectId, string Project)> siblings, ManifestNextStep nextStep)
     {
+        NextStep = nextStep;
         Feature = feature;
         Run = run;
         Resources = resources;
@@ -55,6 +57,9 @@ public sealed class FeatureResourceSet
     public List<RequiredLog> RequiredLogs { get; }
 
     public List<(Guid Id, string Name, FeatureStatus Status, Guid ProjectId, string Project)> Siblings { get; }
+
+    /// <summary>The next step from the shared evaluator, resolved once so both revision sites agree (WI-140 R3.4).</summary>
+    public ManifestNextStep NextStep { get; }
 
     public FeatureResource? Find(string id) => _byId.GetValueOrDefault(id);
 
@@ -144,7 +149,7 @@ public sealed class FeatureResourceSet
                 .OrderBy(f => f.StartDate)
                 .Select(f => new { f.Id, f.Name, f.Status, f.ProjectId, Project = f.Project.Name }).ToList())
             .Select(f => (f.Id, f.Name, f.Status, f.ProjectId, f.Project)).ToList();
-        return new FeatureResourceSet(feature, run, resources, selected, siblings);
+        return new FeatureResourceSet(feature, run, resources, selected, siblings, ManifestNextStepResolver.Resolve(db, feature));
     }
 
     /// <summary>One required resource as completion validation sees it: its ID, revision and name.</summary>

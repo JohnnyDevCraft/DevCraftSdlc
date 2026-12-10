@@ -44,7 +44,8 @@ public sealed record ImportResult(
     string? Description,
     string? AcceptanceCriteria,
     string? ReproSteps,
-    string? Dossier);
+    string? Dossier,
+    string? Announce = null);
 
 public sealed record SummaryCompletion(bool Ok, string? Error, Guid? SummaryId, IReadOnlyList<Guid> Linked, IReadOnlyList<Guid> Skipped)
 {

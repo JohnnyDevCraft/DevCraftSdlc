@@ -38,6 +38,7 @@ public sealed class TrelloWatcherMonitor(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            db.ChangeScope = new Core.Announce.ChangeScope(Core.Announce.AnnounceOrigin.Tracker); // WI-140 R5.2
             var now = DateTime.UtcNow;
             var due = (await db.TrelloWatchers.AsNoTracking().ToListAsync(cancellationToken))
                 .Where(w => force

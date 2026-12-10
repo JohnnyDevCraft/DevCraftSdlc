@@ -27,12 +27,12 @@ data is split into pages and chunks that each fit one tool result, and agents fo
 
    ```json
    {
-     "schemaVersion": 1,
+     "schemaVersion": 2,
      "revision": "3f2a9c41d07be815",
      "runId": "…",
      "readingRules": "Read every item of every required collection, …",
      "feature": { "id": "…", "name": "…", "description": { "value": "short text", "reference": null }, "status": "Implementation", "iteration": 2, … },
-     "workItem": { "titleId": "WI-132", "acceptanceCriteria": { "value": null, "reference": { "id": "workitem:…:acceptanceCriteria", "url": "…", "required": true, … } }, … },
+     "workItem": { "titleId": "WI-132", "automationLevel": "Gated", "acceptanceCriteria": { "value": null, "reference": { "id": "workitem:…:acceptanceCriteria", "url": "…", "required": true, … } }, … },
      "project": { … },
      "siblings": [ … ],
      "collections": [
@@ -42,9 +42,16 @@ data is split into pages and chunks that each fit one tool result, and agents fo
        { "name": "featureDocuments", … }, { "name": "workItemDocuments", … }, { "name": "projectDocuments", … },
        { "name": "standards", … }, { "name": "architectures", … }, { "name": "governance", … }, { "name": "skills", … }
      ],
-     "links": { "self": "…", "logIndex": "/api/features/…/logs", "acknowledge": "/api/runs/…/acknowledge" }
+     "links": { "self": "…", "logIndex": "/api/features/…/logs", "acknowledge": "/api/runs/…/acknowledge" },
+     "nextStep": { "stage": "Analysis", "agentName": "Analysis agent", "agentId": "…", "agentGated": true, "agentAvailable": true,
+       "disposition": "AwaitingRun", "note": "Informational only; agent slots and working copies are decided at launch." }
    }
    ```
+
+   `nextStep` (schema 2, WI-140) comes from the same rules as the automation loop. `disposition` is `AutoContinue`,
+   `AwaitingRun`, `AwaitingPullRequest` (Implementation), `AwaitingApproval` (Approval), `NoAgent` or `Unknown`
+   (closed). A Blocked Feature names the stage it returns to on unblock. It is context only: it never authorizes or
+   promises a launch. The revision changes when the automation level or the next step changes.
 
 2. For each collection with a `next`, `GET` it and keep following `next` until it is null. Pages are bound to the
    manifest revision: if the Feature changed in between, the page answers **409** with `reread` naming the manifest.

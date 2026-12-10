@@ -12,6 +12,12 @@ public partial interface IDevCraftApiClient
     /// <summary>Replaces the whole config; send the object read from <see cref="GetSettingsJsonAsync"/> so nothing is lost.</summary>
     Task<ApiResult<SettingsSaveResponse>> SaveSettingsAsync(JsonObject settings, CancellationToken cancellationToken = default);
 
+    /// <summary>DevCraft Announce status (<c>GET /api/announce/status</c>, WI-140 R9.2).</summary>
+    Task<ApiResult<AnnounceStatusResponse>> GetAnnounceStatusAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Queues the Test Announcement (<c>POST /api/announce/test</c>): 202, or a conflict when speech is unavailable.</summary>
+    Task<ApiResult<AnnounceStatusResponse>> TestAnnouncementAsync(CancellationToken cancellationToken = default);
+
     /// <summary>The terminals on this platform; the service discovers them on every call, so this is also the rescan.</summary>
     Task<ApiResult<TerminalsResponse>> GetTerminalsAsync(CancellationToken cancellationToken = default);
 

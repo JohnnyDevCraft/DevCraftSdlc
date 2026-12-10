@@ -18,7 +18,7 @@ public static class DevCraftAgentPreamble
 
         {ApiAccess(context)}
 
-        Rules: ask the operator before changing settings or agents, deleting anything, or starting, stopping or approving automation. Never copy the token anywhere. Write Feature code only in its Implementation state.
+        Rules: ask the operator before changing settings or agents, deleting anything, or starting, stopping or approving automation. Never copy the token anywhere. Write Feature code only in its Implementation state. When you report a run outcome, add the short spoken `announce` summary the run protocol describes.
         """.ReplaceLineEndings("\n").Trim();
 
     /// <summary>

@@ -13,6 +13,7 @@ public static class SettingsGroups
     public const string BuiltInSystem = "builtInAgents.system";
     public const string SummarySystem = "situation.summaryAgent.system";
     public const string DefaultTerminal = "terminal.default";
+    public const string AnnounceEnabled = "announce.enabled";
 
     public static readonly IReadOnlyList<SettingsGroup> All =
     [
@@ -58,6 +59,11 @@ public static class SettingsGroups
             new("shell.executable", "Shell executable (empty: $SHELL)", NeedsRestart: true),
             new("situation.scale", "Situation scale (weeks or sprint)", SettingsFieldKind.Choice, Choices: ["weeks", "sprint"]),
             new("situation.enabled", "Situational awareness enabled (yes or no)", SettingsFieldKind.YesNo),
+        ]),
+        new("DevCraft Announce",
+        [
+            // Applies live: the service turns speech on or off without a restart (WI-140 R9.1).
+            new(AnnounceEnabled, "Speak status changes (yes or no)", SettingsFieldKind.YesNo),
         ]),
     ];
 

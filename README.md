@@ -132,6 +132,10 @@ instructions, stops it when the run ends, and closes the window. Stopping the se
 See [Agent terminals](docs/terminals.md) for the supported terminals, the Default terminal setting, how runs end and
 the smoke runbook.
 
+DevCraft Announce (off by default) speaks status changes aloud through the operating system's own speech. Turn it on in
+Settings > DevCraft Announce; see [DevCraft Announce](docs/announce.md) for what it says, the per-platform requirements
+and the smoke tests.
+
 ### Work Items, Projects and Repo Groups
 
 Each Work Item has a Project list, shown in the left column of the Work Item and editable on the New and Edit form.

@@ -26,6 +26,7 @@ public class AppConfig
     public LoggingSettings Logging { get; set; } = new();
     public TerminalSettings Terminal { get; set; } = new();
     public AssistSettings Assist { get; set; } = new();
+    public AnnounceSettings Announce { get; set; } = new();
 
     /// <summary>Trello lists the service watches for new cards (WI-13).</summary>
 

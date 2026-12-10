@@ -57,9 +57,10 @@ public sealed class FeatureConversationTests : IDisposable
     private static FeatureManifest Manifest(Guid id, string revision, string description) => new(
         FeatureManifest.CurrentSchemaVersion, revision, null, "Read every item ... Use the URLs given; never build paths.",
         new ManifestFeature(id, "Talk feature", new TextField(description), FeatureStatus.Implementation, 1, null, null, null, Guid.NewGuid(), Guid.NewGuid()),
-        new ManifestWorkItem(Guid.NewGuid(), 1, "WI-1", "Item", new TextField(""), new TextField(""), new TextField(""), WorkItemSystem.AdHoc, null, null),
+        new ManifestWorkItem(Guid.NewGuid(), 1, "WI-1", "Item", new TextField(""), new TextField(""), new TextField(""), WorkItemSystem.AdHoc, null, null, AutomationLevel.Gated),
         new ManifestProject(Guid.NewGuid(), "P", new TextField(""), "https://example.test"),
-        [], [], new ManifestLinks($"/api/features/{id}/context", $"/api/features/{id}/logs", null));
+        [], [], new ManifestLinks($"/api/features/{id}/context", $"/api/features/{id}/logs", null),
+        new ManifestNextStep(null, null, null, false, false, ManifestNextStepDisposition.AwaitingPullRequest, ManifestNextStep.InformationalNote));
 
     [Fact]
     public void OpenWorkingCopyReplacesOpenFeatureDirectory()

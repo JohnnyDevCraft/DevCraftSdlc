@@ -76,6 +76,16 @@ async function render() {
     deleteTrelloWatcher: vi.fn().mockResolvedValue(null),
     trelloConnection: vi.fn().mockResolvedValue({ hasApiKey: true, connected: true, username: 'john', error: null }),
     saveSettings: vi.fn().mockResolvedValue({ ok: true, restartRequired: true }),
+    announceStatus: vi.fn().mockResolvedValue({
+      enabled: false,
+      backend: 'macOS say',
+      availability: 'Detected',
+      reason: null,
+      guidance: null,
+      lastResult: null,
+      lastError: null,
+    }),
+    testAnnouncement: vi.fn(),
     terminals: vi.fn().mockResolvedValue({
       platform: 'Linux',
       default: 'konsole',
@@ -510,5 +520,42 @@ describe('Settings', () => {
     expect(panel).toBeTruthy();
     expect(api.managerStatus).toHaveBeenCalled();
     expect(panel.querySelector('[data-default-origin]')?.textContent).toContain('https://manage.xelseor.com');
+  });
+
+  it('shows the DevCraft Announce panel above the AppConfig form', async () => {
+    const { element, api } = await render();
+    const panel = element.querySelector('[data-panel="announce"]') as HTMLElement;
+    const form = Array.from(element.querySelectorAll('form')).find((f) => f.querySelector('h2')?.textContent === 'AppConfig.json') as HTMLElement;
+    expect(form).toBeTruthy();
+    expect(panel).toBeTruthy();
+    expect(api.announceStatus).toHaveBeenCalled();
+    expect(panel.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  // WI-140 TEST-235
+  it('settings save keeps the fresh announce value instead of a stale copy', async () => {
+    const { fixture, element, api } = await render();
+    api.settings.mockResolvedValueOnce({ ...config(), announce: { enabled: true } });
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
+    await settle(fixture);
+    expect(api.saveSettings.mock.calls[0][0].announce).toEqual({ enabled: true });
+  });
+
+  // WI-140 TEST-236
+  it('hides the restart notice when the save needs no restart', async () => {
+    const { fixture, element, api, dialogs } = await render();
+    api.saveSettings.mockResolvedValueOnce({ ok: true, restartRequired: false });
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
+    await settle(fixture);
+    expect(dialogs.info).toHaveBeenCalledWith('Settings saved.');
+    expect(element.querySelector('[data-saved]')?.textContent?.trim()).toBe('Saved.');
+  });
+
+  it('keeps the restart notice when the save needs a restart', async () => {
+    const { fixture, element, dialogs } = await render();
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
+    await settle(fixture);
+    expect(dialogs.info).toHaveBeenCalledWith('Settings saved. Restart the service to apply.');
+    expect(element.querySelector('[data-saved]')?.textContent).toContain('Restart the service to apply.');
   });
 });

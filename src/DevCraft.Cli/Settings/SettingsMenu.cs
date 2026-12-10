@@ -7,7 +7,7 @@ namespace DevCraft.Cli.Settings;
 
 /// <summary>
 /// Main menu > DevCraft Settings (Beta 12 Package 8, R8): the service settings, service control and log, rescans,
-/// desktop instructions, the imports, Trello, DevCraft Manager (WI-128) and Edit Soul. Settings are saved through the API
+/// desktop instructions, the imports, Trello, DevCraft Manager (WI-128), DevCraft Announce (WI-140) and Edit Soul. Settings are saved through the API
 /// only; no screen here writes the profile <c>configure.json</c> (TASK-095).
 /// </summary>
 public sealed class SettingsMenu(SettingsDependencies dependencies) : ICliSection
@@ -23,13 +23,14 @@ public sealed class SettingsMenu(SettingsDependencies dependencies) : ICliSectio
     public const string ImportSituationLogs = "Import Situational Awareness Logs";
     public const string Trello = "Trello";
     public const string Manager = "DevCraft Manager";
+    public const string Announce = "DevCraft Announce";
     public const string EditSoul = "Edit Soul";
     public const string Back = "Back";
 
     public static readonly IReadOnlyList<string> Entries =
     [
         EditSettings, Service, ServiceLog, RescanAgents, RescanTerminals, DesktopInstructions,
-        ImportLibraryFolder, ImportLibraryUrl, ImportSituationLogs, Trello, Manager, EditSoul, Back,
+        ImportLibraryFolder, ImportLibraryUrl, ImportSituationLogs, Trello, Manager, Announce, EditSoul, Back,
     ];
 
     public SettingsMenu()
@@ -77,6 +78,9 @@ public sealed class SettingsMenu(SettingsDependencies dependencies) : ICliSectio
                     break;
                 case Manager:
                     new ManagerScreen(session, dependencies.Browser, dependencies.SignInWait).Run();
+                    break;
+                case Announce:
+                    new AnnounceScreen(session).Run();
                     break;
                 case EditSoul:
                     SoulEditCommand.Run(dependencies.Context(), session.Console);

@@ -232,7 +232,11 @@ public sealed class ManagerDirectiveExecutor(
         ManagerDirectiveVerdict verdict;
         try
         {
-            verdict = await rules.ApplyAsync(directive, ManagerDirectiveTarget.Of(directive)!, serverClock, operation, cancellationToken);
+            // Every change a directive makes is the Manager's, including its direct contexts (WI-140 R5.2, Analysis A6).
+            using (Core.Announce.ChangeScope.Enter(new Core.Announce.ChangeScope(Core.Announce.AnnounceOrigin.Manager)))
+            {
+                verdict = await rules.ApplyAsync(directive, ManagerDirectiveTarget.Of(directive)!, serverClock, operation, cancellationToken);
+            }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

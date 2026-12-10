@@ -15,7 +15,9 @@ public sealed record FeatureManifest(
     ManifestProject Project,
     IReadOnlyList<ManifestSibling> Siblings,
     IReadOnlyList<ManifestCollection> Collections,
-    ManifestLinks Links)
+    ManifestLinks Links,
+    ManifestNextStep NextStep)
 {
-    public const int CurrentSchemaVersion = 1;
+    /// <summary>2 adds the Work Item's automation level and the next step (WI-140 R3.4).</summary>
+    public const int CurrentSchemaVersion = 2;
 }

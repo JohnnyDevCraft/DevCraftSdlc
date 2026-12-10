@@ -52,7 +52,8 @@ public sealed class NoDuplicateSettingsStoreTests : IDisposable
                 status = "NotConnected", account = (string?)null, installationName = "Mac", installationKey = Guid.Empty, effectiveOrigin = "https://manage.xelseor.com",
                 useDefaultOrigin = true, pendingDirectiveCount = 0, heldRecords = Array.Empty<object>(), heldRecordCount = 0,
                 capabilities = Array.Empty<string>(), directivesEnabled = false, serverDirectivesEnabled = false,
-            });
+            })
+            .On("GET", "/api/announce/status", new { enabled = false, backend = "macOS say", availability = "Detected" });
         var console = new FakeConsoleInteraction([],
         [
             SettingsMenu.EditSettings, SettingsEditor.Back,
@@ -64,6 +65,7 @@ public sealed class NoDuplicateSettingsStoreTests : IDisposable
             SettingsMenu.ImportLibraryFolder, SettingsMenu.ImportLibraryUrl, SettingsMenu.ImportSituationLogs,
             SettingsMenu.Trello, TrelloScreen.Back,
             SettingsMenu.Manager, ManagerScreen.Back,
+            SettingsMenu.Announce, AnnounceScreen.Back,
             SettingsMenu.EditSoul,
             SettingsMenu.Back,
         ]);
