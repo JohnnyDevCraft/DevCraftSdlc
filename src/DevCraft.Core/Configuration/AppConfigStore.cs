@@ -38,6 +38,7 @@ public static class AppConfigStore
         config.Terminal ??= new TerminalSettings();
         config.Assist ??= new AssistSettings();
         config.Assist.LastAgent ??= new BuiltInAgentSettings();
+        config.Announce ??= new AnnounceSettings();
         return config;
     }
 

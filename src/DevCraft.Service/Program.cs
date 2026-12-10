@@ -4,6 +4,7 @@ using DevCraft.Core.Configuration;
 using DevCraft.Core.Data;
 using DevCraft.Core.Logging;
 using DevCraft.Service;
+using DevCraft.Service.Announce;
 using DevCraft.Service.Endpoints;
 using DevCraft.Service.Operations;
 using Microsoft.Extensions.FileProviders;
@@ -65,6 +66,7 @@ builder.Services.AddSingleton<IGitInspector, GitInspector>();
 builder.Services.AddSingleton<DevCraft.Core.Library.ILibraryRepoFetcher>(sp => new DevCraft.Core.Library.GitHubLibraryFetcher(sp.GetRequiredService<IShellRunner>()));
 builder.Services.AddSingleton<PullRequestService>();
 builder.Services.AddSingleton<EventHub>();
+builder.Services.AddAnnounce(environment);
 builder.Services.AddSingleton<TickCoordinator>();
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = ServiceShutdown.HostTimeout);
 builder.Services.AddSingleton<RunEndpoints.Reporter>();
@@ -157,8 +159,9 @@ app.MapGet("/api/health", (ServiceEnvironment env) => Results.Ok(new
 app.MapGet("/api/events", (HttpContext context, EventHub events) => events.StreamAsync(context, context.RequestAborted));
 app.MapGet("/api/settings", (ServiceEnvironment env) => Results.Ok(env.Config));
 ServiceLogEndpoints.Map(app);
+AnnounceEndpoints.Map(app);
 var endpointSources = ((IEndpointRouteBuilder)app).DataSources;
-app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceActivityLog log) =>
+app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceActivityLog log, DevCraft.Core.Speech.SpeechQueue speech, EventHub events) =>
 {
     // A new terminal choice must be one this computer has; nothing is saved otherwise (TASK-033).
     var terminalError = TerminalChoice.Validate(env.Config.Terminal.Default, config.Terminal.Default,
@@ -168,9 +171,20 @@ app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceA
         return Results.BadRequest(new { error = terminalError });
     }
 
+    // Only the Announce toggle applies live; every other change still needs a restart (WI-140 R9.1).
+    AppConfigStore.Normalize(config);
+    var before = env.Config;
+    var restartRequired = AppConfigChanges.RestartRequired(before, config);
+    var announceChanged = before.Announce.Enabled != config.Announce.Enabled;
     env.SaveConfig(config);
+    speech.SetEnabled(config.Announce.Enabled);
+    if (announceChanged)
+    {
+        events.Publish(AnnounceServices.EventKind);
+    }
+
     AssistEndpoints.WriteApiReference(endpointSources, env, log);
-    return Results.Ok(new { ok = true, restartRequired = true });
+    return Results.Ok(new { ok = true, restartRequired });
 });
 app.MapGet("/api/terminals", (ServiceEnvironment env) =>
 {
