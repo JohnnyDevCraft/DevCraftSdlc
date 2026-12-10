@@ -329,7 +329,7 @@ public sealed partial class AutomationEngine(
             var dossier = PrDossier.Parse(db.FeatureDocs.FirstOrDefault(d => d.FeatureId == feature.Id && d.Type == FileType.PRDossier)?.Contents);
             if (dossier is null)
             {
-                _features.Block(feature.Id, LogAuthor.Operator, "The implementation finished without a pull request title and description.");
+                _features.Block(feature.Id, LogAuthor.Operator, PullRequestBlocks.MissingDossier);
                 continue;
             }
 
@@ -345,7 +345,7 @@ public sealed partial class AutomationEngine(
             if (!result.Ok)
             {
                 report.Errors.Add(result.Error!);
-                _features.Block(feature.Id, LogAuthor.Operator, "DevCraft could not create the pull request. " + result.Error);
+                _features.Block(feature.Id, LogAuthor.Operator, PullRequestBlocks.CreationFailed + result.Error);
                 continue;
             }
 
@@ -567,93 +567,41 @@ public sealed partial class AutomationEngine(
 
         foreach (var feature in features)
         {
-            if (feature.Status == FeatureStatus.Implementation && PullRequestPending(feature.Id))
-            {
-                continue;
-            }
-
-            // A quarantined copy starts no automatic run, for example when a stopped agent left it dirty (D7).
-            if (feature.Repo!.CleanupStatus != RepoCleanupStatus.None && !feature.RunRequested)
-            {
-                continue;
-            }
-
-            var agent = AgentSelector.Find(db, feature);
-            if (agent is null)
+            // The per-Feature rules live in the shared evaluator (WI-140 R4.2), so Announce and the manifest agree with the loop.
+            var next = NextActionEvaluator.ForFeature(db, feature, options.MaxBlockResolutionAttempts);
+            if (next.Kind == NextActionKind.NoAgent)
             {
                 // Blocked Features too, so the Board can say there is no Blocked agent (WI-133 TASK-032).
                 report.NoAgent.Add(feature.Id);
                 continue;
             }
 
-            var automation = feature.WorkItem.AutomationLevel;
-            var eligible = feature.RunRequested
-                           || automation == AutomationLevel.Full
-                           || (automation == AutomationLevel.Gated && !agent.Gated);
-            if (!eligible)
+            if (next.NeedsEscalation)
+            {
+                Escalate(feature);
+            }
+
+            if (!next.StartsRun)
             {
                 continue;
             }
 
-            var kind = AgentRunKind.StepAgent;
-            if (feature.Status == FeatureStatus.Blocked)
-            {
-                kind = AgentRunKind.Blocked;
-                if (!MayStartResolver(feature))
-                {
-                    continue;
-                }
-            }
-
-            var runKind = kind;
+            var agent = db.Agents.Include(a => a.System).Include(a => a.Model).Include(a => a.ThinkingLevel).Single(a => a.Id == next.AgentId);
+            var runKind = feature.Status == FeatureStatus.Blocked ? AgentRunKind.Blocked : AgentRunKind.StepAgent;
             candidates.Add((feature.StatusChangedAt, feature.Id, () => StartFeatureRun(feature, agent, runKind)));
         }
     }
 
     /// <summary>
-    /// The resolver rules (WI-133 R5.1 to R5.6). The operator's Run always starts one (R5.5, PD6). Otherwise one resolver
-    /// per block: a block that already had one waits for the operator. A resolver released by a service stop or
-    /// restart does not count as having tried (PD3), but its attempt still counts, so a restart never passes the limit
-    /// (R5.6). At the limit nothing starts and one escalation entry is written per block (R5.4).
+    /// At the resolution limit nothing starts and one escalation entry is written per block (WI-133 R5.4). The evaluator
+    /// decides that it is needed; the write stays here (WI-140 R4.3).
     /// </summary>
-    private bool MayStartResolver(Feature feature)
+    private void Escalate(Feature feature)
     {
-        var block = _features.LatestBlock(feature.Id);
-        if (block?.LogDate is not { } blockedAt)
-        {
-            return false;
-        }
-
-        // The operator's Run always grants one attempt, even at a limit of 0: the limit stops automatic starts only (PD6).
-        if (feature.RunRequested)
-        {
-            return true;
-        }
-
-        if (BlockedState.ResolverTried(db, feature.Id, blockedAt))
-        {
-            return false;
-        }
-
-        if (!ResolutionBudget.Exhausted(feature, options.MaxBlockResolutionAttempts))
-        {
-            return true;
-        }
-
-        if (ResolutionBudget.NeedsEscalation(feature, block))
-        {
-            ResolutionBudget.MarkEscalated(feature, block, clock.UtcNow);
-            _features.AddLog(feature, LogType.Comment, FeatureStatus.Blocked, ResolutionBudget.Escalation(options.MaxBlockResolutionAttempts), LogAuthor.Operator, systemResolved: true);
-            db.SaveChanges();
-        }
-
-        return false;
-    }
-
-    private bool PullRequestPending(Guid featureId)
-    {
-        var run = LatestImplementationRun(featureId);
-        return run is { Outcome: AgentRunOutcome.Completed, PullRequestDone: false };
+        var block = _features.LatestBlock(feature.Id)!;
+        ResolutionBudget.MarkEscalated(feature, block, clock.UtcNow);
+        _features.AddLog(feature, LogType.Comment, FeatureStatus.Blocked, ResolutionBudget.Escalation(options.MaxBlockResolutionAttempts), LogAuthor.Operator, systemResolved: true);
+        db.SaveChanges();
     }
 
     private bool StartFeatureRun(Feature feature, Agent agent, AgentRunKind kind)
