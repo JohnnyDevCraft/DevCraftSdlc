@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "revision": "<rev>",
   "runId": null,
   "readingRules": "Read every item of every required collection, following each collection\u0027s next URL to the end. Retrieve each required resource in full, one at a time, by its url (large ones come in chunks: follow next until complete). Use the URLs given; never build paths. Page links.logIndex for any other history. When you work for a run, acknowledge what you read (links.acknowledge) and read this manifest again before you complete; if its revision changed, handle the new or changed required resources. If you cannot obtain required information, block with the reason instead of reporting success.",
@@ -37,7 +37,8 @@
     },
     "system": "AdHoc",
     "externalId": null,
-    "externalUrl": null
+    "externalUrl": null,
+    "automationLevel": "None"
   },
   "project": {
     "id": "<id2>",
@@ -167,5 +168,14 @@
     "self": "/api/features/<id1>/context",
     "logIndex": "/api/features/<id1>/logs",
     "acknowledge": null
+  },
+  "nextStep": {
+    "stage": null,
+    "agentName": null,
+    "agentId": null,
+    "agentGated": false,
+    "agentAvailable": false,
+    "disposition": "AwaitingPullRequest",
+    "note": "Informational only; agent slots and working copies are decided at launch."
   }
 }

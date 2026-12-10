@@ -48,6 +48,8 @@ public static class FeatureManifestBuilder
             $"schema={FeatureManifest.CurrentSchemaVersion}", $"status={f.Status}", $"iteration={f.Iteration}", $"name={f.Name}",
             $"branch={f.Branch}", $"pr={f.PullRequestUrl}", $"repo={f.RepoId}", $"wi={f.WorkItem.Name}|{f.WorkItem.TitleId}|{f.WorkItem.ExternalUrl}",
             $"project={f.Project.Name}|{f.Project.RemoteRepoUrl}", $"run={set.Run?.Id}",
+            $"automation={f.WorkItem.AutomationLevel}", // WI-140 R3.4
+            $"next={set.NextStep.Stage}|{set.NextStep.AgentId}|{set.NextStep.AgentGated}|{set.NextStep.Disposition}",
         };
         parts.AddRange(set.Resources.Where(r => r.Collection is null).Select(r => $"{r.Id}={ContentRevision.Of(r.Text)}"));
         parts.AddRange(set.Siblings.Select(s => $"sibling={s.Id}|{s.Name}|{s.Status}"));
@@ -77,7 +79,7 @@ public static class FeatureManifestBuilder
             Field(FeatureResourceSet.WorkItemField(wi.Id, "description")),
             Field(FeatureResourceSet.WorkItemField(wi.Id, "repoSteps")),
             Field(FeatureResourceSet.WorkItemField(wi.Id, "acceptanceCriteria")),
-            wi.System, wi.ExternalId, wi.ExternalUrl);
+            wi.System, wi.ExternalId, wi.ExternalUrl, wi.AutomationLevel);
         var project = new ManifestProject(p.Id, p.Name, Field(FeatureResourceSet.ProjectField(p.Id, "description")), p.RemoteRepoUrl);
         var siblings = set.Siblings.Select(s => new ManifestSibling(s.Id, s.Name, s.Status, s.ProjectId, s.Project)).ToList();
         var links = new ManifestLinks(urls.Manifest, urls.LogIndex, set.Run is null ? null : $"/api/runs/{set.Run.Id}/acknowledge");
@@ -85,7 +87,7 @@ public static class FeatureManifestBuilder
         // Start with every collection empty and pointing at its first page, then fill first pages while the whole
         // manifest still fits the budget (R1.7).
         var pages = FeatureResourceSet.CollectionOrder.Select(name => Empty(name, collections[name], revision, set, urls)).ToList();
-        FeatureManifest Compose() => new(FeatureManifest.CurrentSchemaVersion, revision, set.Run?.Id, ReadingRules, feature, workItem, project, siblings, pages.ToList(), links);
+        FeatureManifest Compose() => new(FeatureManifest.CurrentSchemaVersion, revision, set.Run?.Id, ReadingRules, feature, workItem, project, siblings, pages.ToList(), links, set.NextStep);
         for (var i = 0; i < pages.Count; i++)
         {
             var name = pages[i].Name;
