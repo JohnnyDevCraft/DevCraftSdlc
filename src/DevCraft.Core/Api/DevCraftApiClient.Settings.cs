@@ -11,6 +11,12 @@ public sealed partial class DevCraftApiClient
     public Task<ApiResult<SettingsSaveResponse>> SaveSettingsAsync(JsonObject settings, CancellationToken cancellationToken = default) =>
         SendAsync<SettingsSaveResponse>(HttpMethod.Put, "/api/settings", settings, cancellationToken);
 
+    public Task<ApiResult<AnnounceStatusResponse>> GetAnnounceStatusAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<AnnounceStatusResponse>("/api/announce/status", cancellationToken);
+
+    public Task<ApiResult<AnnounceStatusResponse>> TestAnnouncementAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<AnnounceStatusResponse>(HttpMethod.Post, "/api/announce/test", null, cancellationToken);
+
     public Task<ApiResult<TerminalsResponse>> GetTerminalsAsync(CancellationToken cancellationToken = default) =>
         GetAsync<TerminalsResponse>("/api/terminals", cancellationToken);
 

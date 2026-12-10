@@ -558,8 +558,23 @@ export interface AppConfig {
   logging?: { retentionDays: number; maxFileSizeMb: number; minimumLevel: string };
   terminal?: { default: string };
   assist?: { lastAgent: AgentChoiceSetting };
+  announce?: { enabled: boolean };
   featureTypes: string[];
   [extra: string]: unknown;
+}
+
+/** Speech availability (WI-140 R7.4). Verified means the last playback finished without error, never that it was heard. */
+export type AnnounceAvailability = 'Unavailable' | 'Detected' | 'Verified';
+
+/** GET /api/announce/status (WI-140 R9.2). */
+export interface AnnounceStatus {
+  enabled: boolean;
+  backend: string;
+  availability: AnnounceAvailability;
+  reason: string | null;
+  guidance: string | null;
+  lastResult: string | null;
+  lastError: string | null;
 }
 
 /** GET /api/trello/connection. The key and token never leave the service. */

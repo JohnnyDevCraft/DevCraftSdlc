@@ -14,6 +14,10 @@ public static class AnnounceStatus
         return new AnnounceStatusResponse(enabled, status.Backend, status.State.ToString(), status.Reason, status.Guidance, status.LastResult, status.LastError);
     }
 
+    /// <summary>The 409 message: why speech is unavailable and what to do, in one line for every client.</summary>
+    public static string UnavailableMessage(AnnounceStatusResponse status) =>
+        string.Join(" ", new[] { status.Reason ?? "Speech is not available on this computer.", status.Guidance }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
     /// <summary>Queues the Test Announcement; false when speech is Unavailable. It works while Announce is off and changes no setting.</summary>
     public static bool Test(SpeechQueue queue, bool enabled, out AnnounceStatusResponse status)
     {

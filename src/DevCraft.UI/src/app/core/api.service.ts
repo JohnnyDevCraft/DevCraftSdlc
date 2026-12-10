@@ -8,6 +8,7 @@ import {
   AgentRequest,
   AgentScanResult,
   AgentSystem,
+  AnnounceStatus,
   AppConfig,
   BoardResponse,
   DocSaved,
@@ -139,6 +140,16 @@ export class ApiService {
 
   saveSettings(config: AppConfig): Promise<{ ok: boolean; restartRequired: boolean }> {
     return this.put('/api/settings', config);
+  }
+
+  /** DevCraft Announce status (WI-140 R9.2). */
+  announceStatus(): Promise<AnnounceStatus> {
+    return this.get('/api/announce/status');
+  }
+
+  /** Queues the Test Announcement; 409 when speech is unavailable (WI-140 R8.4). */
+  testAnnouncement(): Promise<AnnounceStatus> {
+    return this.post('/api/announce/test');
   }
 
   tick(): Promise<unknown> {

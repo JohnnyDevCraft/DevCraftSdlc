@@ -12,6 +12,6 @@ public static class AnnounceEndpoints
         group.MapPost("/test", (SpeechQueue queue, ServiceEnvironment env) =>
             AnnounceStatus.Test(queue, env.Config.Announce.Enabled, out var status)
                 ? Results.Accepted(value: status)
-                : Results.Conflict(new { error = status.Reason ?? "Speech is not available.", guidance = status.Guidance, status }));
+                : Results.Conflict(new { error = AnnounceStatus.UnavailableMessage(status), guidance = status.Guidance, status }));
     }
 }

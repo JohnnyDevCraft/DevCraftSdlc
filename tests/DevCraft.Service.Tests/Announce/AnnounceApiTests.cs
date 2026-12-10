@@ -149,6 +149,7 @@ public sealed class AnnounceApiTests : IClassFixture<ServiceFactory>
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("Install a voice.", body["guidance"]!.GetValue<string>());
+        Assert.Equal("No speech here. Install a voice.", body["error"]!.GetValue<string>());
     }
 
     // TEST-212

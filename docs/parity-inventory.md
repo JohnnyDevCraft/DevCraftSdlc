@@ -234,6 +234,18 @@ agent asks the operator before calling any of them. The read routes (`GET /api/m
 | Manager panel: live refresh | `GET /api/events` (kind `manager`) | Refreshed on entry and after every action, as elsewhere in the CLI (AN-24) | `ManagerScreenTests.StatusInTitleAndLines` | CLI differs |
 | (agents) operator approval before any Manager change | every `/api/manager` write route (`PUT`, `POST`, `DELETE`); reads need none | The API reference marks the `/api/manager` write routes ask-first | `ApiReferenceApprovalTests.ManagerRoutesAskFirst` | Parity |
 
+## DevCraft Announce
+
+Settings > DevCraft Announce panel (`data-panel="announce"`, above the AppConfig form) and DevCraft Settings > DevCraft
+Announce (`AnnounceScreen`), both through the service (WI-140 R9.3 to R9.5). Neither client speaks; the service does.
+There are no voice, rate, volume, pitch or language controls in either.
+
+| UI route or control | API call | CLI equivalent | Test | Status |
+|---|---|---|---|---|
+| Announce panel: "Speak status changes" toggle; re-reads settings and saves only `announce.enabled`; no restart notice | `GET /api/settings`, `PUT /api/settings` (`announce.enabled`) | DevCraft Announce > Turn Announce on or off: the settings editor's pre-filled yes/no form for the "DevCraft Announce" group (re-reads before saving; not a restart field) | `AnnounceCliTests.AnnounceEnabled_IsYesNo_NotRestart`, `AnnounceCliTests.Save_OnlyAnnouncePathChanges_NoRestartOffer`, `AnnounceCliTests.EditChoice_OpensPrefilledForm` | Parity |
+| Announce panel: Test Announcement (disabled while Unavailable; a 409 shows the service's reason and guidance) | `POST /api/announce/test` | DevCraft Announce > Test Announcement: queues the test; while Unavailable shows the guidance and sends nothing | `AnnounceCliTests.TestAction_Available_QueuesTest`, `AnnounceCliTests.TestAction_Unavailable_ShowsGuidanceNoCall` | Parity |
+| Announce panel: read-only status (on/off, backend, Unavailable / Detected / Verified in words, reason, guidance, last error); refreshes on the `announce` event | `GET /api/announce/status` | DevCraft Announce: the same fields as status lines, on or off in the menu title, the same availability wording | `AnnounceCliTests.ShowsStatusGuidanceAndActions`, `AnnounceCliTests.DetectedAndVerified_AreWordedDistinctly` | Parity |
+
 ## Disposition of existing CLI commands and menu actions
 
 Confirmed in Clarification C2. Anything not listed defaults to "kept, adapted to the service".

@@ -21,6 +21,7 @@ internal static class SettingsTestData
           "logging": { "retentionDays": 14, "maxFileSizeMb": 50, "minimumLevel": "Debug" },
           "terminal": { "default": "terminal" },
           "assist": { "lastAgent": { "system": "Claude", "model": "opus", "thinkingLevel": "high" } },
+          "announce": { "enabled": false },
           "featureTypes": [ "enabler", "bug", "story" ],
           "unknownKey": { "keep": [ 1, 2, 3 ] }
         }

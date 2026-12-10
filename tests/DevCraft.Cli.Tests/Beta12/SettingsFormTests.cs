@@ -30,6 +30,7 @@ public sealed class SettingsFormTests
         { "terminal.default", "terminal" },
         { "situation.scale", "weeks" },
         { "situation.enabled", "yes" },
+        { "announce.enabled", "no" },
     };
 
     [Theory]
@@ -52,7 +53,7 @@ public sealed class SettingsFormTests
     public void GroupsMirrorTheUi()
     {
         Assert.Equal(
-            ["General", "Database", "Automation", "WorkItem Init agent", "Summary agent", "Git", "Shell & situation"],
+            ["General", "Database", "Automation", "WorkItem Init agent", "Summary agent", "Git", "Shell & situation", "DevCraft Announce"],
             SettingsGroups.All.Select(g => g.Title));
         Assert.Equal(SpecFields.Count(), SettingsGroups.All.Sum(g => g.Fields.Count));
     }

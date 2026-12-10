@@ -21,13 +21,14 @@ import {
 } from '../../core/models';
 import { activeLevels, activeModels, activeSystems } from '../../shared/agent-choice';
 import { FolderInputComponent } from '../../shared/folder-input.component';
+import { AnnouncePanelComponent } from './announce-panel/announce-panel.component';
 import { ManagerPanelComponent } from './manager-panel/manager-panel.component';
 import { ServiceLogModalComponent } from './service-log-modal.component';
 import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component';
 
 @Component({
   selector: 'dc-settings',
-  imports: [FormsModule, DatePipe, RouterLink, TrelloWatcherWizardComponent, FolderInputComponent, ServiceLogModalComponent, ManagerPanelComponent],
+  imports: [FormsModule, DatePipe, RouterLink, TrelloWatcherWizardComponent, FolderInputComponent, ServiceLogModalComponent, ManagerPanelComponent, AnnouncePanelComponent],
   template: `
     <header class="page-head">
       <div>
@@ -187,6 +188,8 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
         }
       </section>
     </div>
+
+    <dc-announce-panel />
 
     @if (config(); as c) {
       <form class="panel pad" (submit)="$event.preventDefault(); save()">
@@ -359,7 +362,7 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
 
         <div class="actions">
           @if (saved()) {
-            <span class="accent">Saved. Restart the service to apply.</span>
+            <span class="accent" data-saved>{{ restartRequired() ? 'Saved. Restart the service to apply.' : 'Saved.' }}</span>
           }
           @if (validationError()) {
             <span class="error-text" role="alert">{{ validationError() }}</span>
@@ -452,6 +455,7 @@ export class SettingsComponent {
   protected readonly loadError = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly saved = signal(false);
+  protected readonly restartRequired = signal(true);
   protected readonly validationError = signal<string | null>(null);
 
   /** The automation descriptions (WI-133 R6.1, R5.2, R7.1); one place for this client. */
@@ -603,9 +607,13 @@ export class SettingsComponent {
     delete config['trelloWatchers'];
     this.busy.set(true);
     try {
-      await this.api.saveSettings(config);
+      // The Announce toggle saves on its own; keep its current value so this form never undoes it (WI-140 TASK-082).
+      const fresh = await this.api.settings();
+      config.announce = fresh.announce ?? config.announce;
+      const result = await this.api.saveSettings(config);
+      this.restartRequired.set(result?.restartRequired !== false);
       this.saved.set(true);
-      this.dialogs.info('Settings saved. Restart the service to apply.');
+      this.dialogs.info(this.restartRequired() ? 'Settings saved. Restart the service to apply.' : 'Settings saved.');
     } catch (e) {
       this.dialogs.error(errorMessage(e));
     } finally {
