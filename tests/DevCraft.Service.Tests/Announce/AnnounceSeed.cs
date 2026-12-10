@@ -1,3 +1,5 @@
+using DevCraft.Core.Announce;
+using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 
 namespace DevCraft.Service.Tests.Announce;
@@ -7,9 +9,18 @@ public static class AnnounceSeed
 {
     public sealed record Seeded(Guid WorkItemId, Guid? FeatureId, Guid RunId, Guid ProjectId);
 
+    /// <summary>Test setup writes are history, not announcements: they run under a Silent scope.</summary>
+    public static T Silently<T>(ServiceFactory factory, Func<DevCraftDbContext, T> action)
+    {
+        using (ChangeScope.Enter(new ChangeScope(AnnounceOrigin.Silent)))
+        {
+            return factory.WithDb(action);
+        }
+    }
+
     /// <summary>A Feature at <paramref name="status"/> with an open run of <paramref name="kind"/>; a Blocked Feature gets its Block entry.</summary>
     public static Seeded FeatureRun(ServiceFactory factory, FeatureStatus status, AgentRunKind kind, AutomationLevel automation = AutomationLevel.None, FeatureStatus blockedFrom = FeatureStatus.Research) =>
-        factory.WithDb(db =>
+        Silently(factory, db =>
         {
             var project = new Project { Name = "A" + Guid.NewGuid().ToString("N")[..6], RemoteRepoUrl = "https://example.test/a" };
             var workItem = new WorkItem { Name = "Feature – Login API", Number = NextNumber(db), Status = WorkItemStatus.InProgress, AutomationLevel = automation };
@@ -29,7 +40,7 @@ public static class AnnounceSeed
 
     /// <summary>A Work Item with one Writes Project and an open run of <paramref name="kind"/> (WorkInit or Import).</summary>
     public static Seeded WorkItemRun(ServiceFactory factory, AgentRunKind kind, WorkItemStatus status = WorkItemStatus.Ready) =>
-        factory.WithDb(db =>
+        Silently(factory, db =>
         {
             var project = new Project { Name = "W" + Guid.NewGuid().ToString("N")[..6], RemoteRepoUrl = "https://example.test/w" };
             var workItem = new WorkItem { Name = "Bug - Crash on save", Number = NextNumber(db), Status = status };
@@ -41,5 +52,5 @@ public static class AnnounceSeed
             return new Seeded(workItem.Id, null, run.Id, project.Id);
         });
 
-    private static int NextNumber(DevCraft.Core.Data.DevCraftDbContext db) => (db.WorkItems.Max(w => (int?)w.Number) ?? 0) + 1;
+    private static int NextNumber(DevCraftDbContext db) => (db.WorkItems.Max(w => (int?)w.Number) ?? 0) + 1;
 }

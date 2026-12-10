@@ -59,7 +59,11 @@ public static class CatalogEndpoints
         app.MapPost("/api/projects/import-v1", async (IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
         {
             var result = await coordinator.WithEngineAsync((_, db) =>
-                new DevCraft.Core.Migration.V1ProjectImporter(db).Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder()), CancellationToken.None);
+            {
+                // Imported statuses are history: DevCraft Announce speaks none of them (WI-140 Analysis A5).
+                db.ChangeScope = new DevCraft.Core.Announce.ChangeScope(DevCraft.Core.Announce.AnnounceOrigin.Silent);
+                return new DevCraft.Core.Migration.V1ProjectImporter(db).Import(DevCraft.Core.Library.V1LibraryImporter.DefaultProfileFolder());
+            }, CancellationToken.None);
             events.Publish("project");
             events.Publish("workitem");
             events.Publish("feature");

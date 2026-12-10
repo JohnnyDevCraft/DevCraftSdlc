@@ -28,6 +28,10 @@ public sealed class OperationRunner(IDbContextFactory<DevCraftDbContext> factory
     /// </summary>
     public static async Task<OperationResult> CommitAsync(DevCraftDbContext db, OperationContext context, Func<OperationResult> effect, CancellationToken cancellationToken)
     {
+        // Who the change is for, for DevCraft Announce (WI-140 R5.2): a Manager directive or the operator.
+        db.ChangeScope ??= new Core.Announce.ChangeScope(context.Author.Origin == Core.Workflow.LogAuthor.ManagerOrigin
+            ? Core.Announce.AnnounceOrigin.Manager
+            : Core.Announce.AnnounceOrigin.Operator);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var result = effect();
         if (!result.Result.Ok)

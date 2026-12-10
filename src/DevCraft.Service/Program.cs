@@ -28,8 +28,16 @@ builder.Services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options =
 });
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddSingleton(environment);
-builder.Services.AddDbContextFactory<DevCraftDbContext>(options =>
-    DatabaseInitializer.Configure(options, environment.Config, environment.DataFolder));
+// DevCraft Announce (WI-140 R5.1): every context the service creates captures committed status changes after commit.
+builder.Services.AddSingleton<DevCraft.Core.Announce.AnnouncementPublisher>();
+builder.Services.AddSingleton<DevCraft.Core.Announce.IAnnouncementSink>(sp => sp.GetRequiredService<DevCraft.Core.Announce.AnnouncementPublisher>());
+builder.Services.AddSingleton(sp => new DevCraft.Core.Announce.AnnouncementCaptureInterceptor(
+    sp.GetRequiredService<DevCraft.Core.Announce.IAnnouncementSink>(), sp.GetRequiredService<IServiceActivityLog>()));
+builder.Services.AddDbContextFactory<DevCraftDbContext>((sp, options) =>
+{
+    DatabaseInitializer.Configure(options, environment.Config, environment.DataFolder);
+    options.AddInterceptors(sp.GetRequiredService<DevCraft.Core.Announce.AnnouncementCaptureInterceptor>());
+});
 builder.Services.AddSingleton(_ => AutomationOptions.From(environment.Config, environment.DataFolder, environment.Token, environment.Soul));
 builder.Services.AddSingleton(_ => new OperatorShell(environment.Config.Shell.Executable));
 builder.Services.AddSingleton<IShellRunner>(sp => sp.GetRequiredService<OperatorShell>());
@@ -105,8 +113,18 @@ launcher.WaitMarked += _ => coordinator.Trigger();
 // Every stop (systemd, launchd, the Windows service manager, Ctrl+C, POST /api/service/stop) stops the agent sessions
 // DevCraft owns before the process exits (Spec R6.1). The callback blocks the shutdown until it returns.
 app.Lifetime.ApplicationStopping.Register(() => coordinator.StopForShutdownAsync(ServiceShutdown.Budget).GetAwaiter().GetResult());
+// Nothing from history or start-up is spoken: announcements start with the running service (WI-140 R5.6).
+app.Lifetime.ApplicationStarted.Register(() => app.Services.GetRequiredService<DevCraft.Core.Announce.AnnouncementPublisher>().Start());
 
 app.UseCors();
+// Changes made through the API are the operator's unless a narrower scope says otherwise (WI-140 R5.2, Analysis A6).
+app.Use(async (context, next) =>
+{
+    using (DevCraft.Core.Announce.ChangeScope.Enter(new DevCraft.Core.Announce.ChangeScope(DevCraft.Core.Announce.AnnounceOrigin.Operator)))
+    {
+        await next(context);
+    }
+});
 // API data changes all the time (statuses, runs); the UI must never get a cached copy.
 app.Use(async (context, next) =>
 {

@@ -35,7 +35,11 @@ public sealed class TestTrelloApi : ITrelloApi
             ? Task.FromResult<IReadOnlyList<TrelloList>>(lists)
             : throw new HttpRequestException("404 board not found");
 
-    public Task<IReadOnlyList<TrelloCard>> GetCardsAsync(string listId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<TrelloCard>>([]);
+    /// <summary>Cards per list; empty unless a test adds some.</summary>
+    public Dictionary<string, List<TrelloCard>> Cards { get; } = new();
+
+    public Task<IReadOnlyList<TrelloCard>> GetCardsAsync(string listId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<TrelloCard>>(Cards.TryGetValue(listId, out var cards) ? cards.ToList() : []);
 
     public Task MoveCardAsync(string cardId, string listId, CancellationToken cancellationToken = default) => Task.CompletedTask;
 

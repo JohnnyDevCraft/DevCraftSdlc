@@ -133,6 +133,8 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            // The loop's changes are Automation, even when an API call asked for the pass (WI-140 R5.2).
+            db.ChangeScope = new Core.Announce.ChangeScope(Core.Announce.AnnounceOrigin.Automation);
             var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
             var report = await engine.TickAsync(startup, cancellationToken);
             log.Log(report.LogLevel, "Automation", "tick", report.Summary());
