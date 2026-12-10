@@ -95,6 +95,17 @@ public class SpeechBackendTests
         Assert.Null(request.StdinText);
     }
 
+    // TEST-175b: PATH is read with Linux rules on every host (the Windows CI runner split on ';' and joined with '\\').
+    [Theory]
+    [InlineData("/opt/bin:/usr/bin/", "/usr/bin/spd-say")]
+    [InlineData("/opt/bin::/", "/spd-say")]
+    public void Linux_Find_UsesColonAndSlashOnEveryHost(string path, string expected)
+    {
+        var backend = new LinuxSpeechDispatcherBackend(_process, path, f => f == expected);
+
+        Assert.Equal(expected, backend.Find());
+    }
+
     // TEST-176
     [Fact]
     public async Task Linux_NeverUsesPipeStopOrCancelFlags()

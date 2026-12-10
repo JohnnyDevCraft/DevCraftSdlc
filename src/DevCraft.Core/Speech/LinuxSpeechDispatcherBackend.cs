@@ -18,9 +18,12 @@ public sealed class LinuxSpeechDispatcherBackend(ISpeechProcess process, string?
 
     public string Name => "Speech Dispatcher";
 
-    /// <summary>The first spd-say on PATH, or null.</summary>
-    public string? Find() => _path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-        .Select(folder => Path.Combine(folder, Executable))
+    /// <summary>
+    /// The first spd-say on PATH, or null. PATH is read with Linux rules (':' between entries, '/' before the file name)
+    /// whatever the host, so the result does not depend on the machine the code runs on, such as a Windows test runner.
+    /// </summary>
+    public string? Find() => _path.Split(':', StringSplitOptions.RemoveEmptyEntries)
+        .Select(folder => $"{folder.TrimEnd('/')}/{Executable}")
         .FirstOrDefault(_exists);
 
     public SpeechProbe Probe() => Find() is null
