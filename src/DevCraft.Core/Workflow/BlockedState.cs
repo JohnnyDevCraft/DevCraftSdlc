@@ -130,8 +130,14 @@ public static class BlockedState
         _ => "Read the Feature log, answer there, then Unblock, or press Run to try again.",
     };
 
-    /// <summary>A resolver already ran for the block at <paramref name="blockedAt"/>, other than one a restart released (PD3).</summary>
-    public static bool ResolverTried(DevCraftDbContext db, Guid featureId, DateTime blockedAt) =>
-        db.AgentRuns.Any(r => r.FeatureId == featureId && r.Kind == AgentRunKind.Blocked && r.StartedAt >= blockedAt
-                              && (r.Outcome == null || r.Outcome != AgentRunOutcome.Released));
+    /// <summary>
+    /// A resolver already ran for the block at <paramref name="blockedAt"/>, other than one a restart released (PD3). With
+    /// <paramref name="asOf"/> only resolvers started by then count.
+    /// </summary>
+    public static bool ResolverTried(DevCraftDbContext db, Guid featureId, DateTime blockedAt, DateTime? asOf = null)
+    {
+        var until = asOf ?? DateTime.MaxValue;
+        return db.AgentRuns.Any(r => r.FeatureId == featureId && r.Kind == AgentRunKind.Blocked && r.StartedAt >= blockedAt && r.StartedAt <= until
+                                     && (r.Outcome == null || r.Outcome != AgentRunOutcome.Released));
+    }
 }

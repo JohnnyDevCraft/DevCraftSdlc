@@ -11,7 +11,7 @@ namespace DevCraft.Core.Announce;
 /// <summary>
 /// Reads published facts, coalesces them, works out what happens next with the scheduler's own evaluator, composes the
 /// sentence and queues it when Announce is on (WI-140 R5.7, R6, TASK-053). It opens its own context, ignores the run
-/// that just reported (so it never says "running"), and never throws into the workflow (R5.10).
+/// that just reported (so it never says "running"), reads runs as of the batch's commit, and never throws into the workflow (R5.10).
 /// </summary>
 public sealed class Announcer(
     IDbContextFactory<DevCraftDbContext> contexts,
@@ -119,11 +119,13 @@ public sealed class Announcer(
 
         var children = db.Features.AsNoTracking().Where(f => f.WorkItemId == item.Id).Select(f => f.Status).ToList();
         var ids = batch.Events.Where(e => e.FeatureId is not null).Select(e => e.FeatureId!.Value).Distinct().ToList();
+        // As of the commit: the tick the report triggered may already have started the run being announced (PR #15 B1).
+        var asOf = batch.Events.Min(e => e.CommittedAt);
         var features = new Dictionary<Guid, AnnouncementFeature>();
         foreach (var feature in db.Features.Include(f => f.WorkItem).Include(f => f.Repo).ThenInclude(r => r!.RepoGroup).Where(f => ids.Contains(f.Id)).ToList())
         {
             features[feature.Id] = new AnnouncementFeature(feature.Id, feature.Name,
-                NextActionEvaluator.ForFeature(db, feature, current.ResolutionLimit, ignoreActiveRun: true));
+                NextActionEvaluator.ForFeature(db, feature, current.ResolutionLimit, ignoreActiveRun: true, asOf));
         }
 
         var input = new AnnouncementInput(
@@ -131,7 +133,7 @@ public sealed class Announcer(
             item.Name,
             batch.Events,
             features,
-            CapacityHint.SlotsFull(db, ids, current.MaxConcurrentAgents),
+            CapacityHint.SlotsFull(db, ids, current.MaxConcurrentAgents, asOf),
             new AnnouncementChildren(
                 children.Count(s => s == FeatureStatus.Complete),
                 children.Count(s => s == FeatureStatus.Canceled),

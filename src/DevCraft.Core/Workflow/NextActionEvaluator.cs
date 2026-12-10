@@ -14,9 +14,10 @@ public static class NextActionEvaluator
     /// <summary>
     /// The next action for <paramref name="feature"/> as committed. Its WorkItem must be loaded; its Repo is loaded when
     /// missing. With <paramref name="ignoreActiveRun"/> an open run is ignored, so a report that just moved the Feature
-    /// yields the next stage's action rather than "running".
+    /// yields the next stage's action rather than "running". With <paramref name="asOf"/> the resolver rules read the runs
+    /// as they were at that commit: a run started after it (the scheduler acting on the commit) is not yet counted.
     /// </summary>
-    public static NextActionResult ForFeature(DevCraftDbContext db, Feature feature, int resolutionLimit, bool ignoreActiveRun = false)
+    public static NextActionResult ForFeature(DevCraftDbContext db, Feature feature, int resolutionLimit, bool ignoreActiveRun = false, DateTime? asOf = null)
     {
         var status = feature.Status;
         if (status is FeatureStatus.Complete or FeatureStatus.Canceled)
@@ -65,7 +66,7 @@ public static class NextActionEvaluator
 
         if (status == FeatureStatus.Blocked)
         {
-            return Resolver(db, feature, agent, resolutionLimit);
+            return Resolver(db, feature, agent, resolutionLimit, asOf);
         }
 
         return new NextActionResult(NextActionKind.WillStart, status, agent.Name, agent.Id, agent.Gated, Reason: "The stage's agent starts automatically.");
@@ -109,7 +110,7 @@ public static class NextActionEvaluator
     /// The resolver rules (WI-133 R5.1 to R5.6). The operator's Run always grants one attempt; otherwise one resolver per
     /// block, and none once the budget is used up. A restart-released resolver does not count as having tried (PD3).
     /// </summary>
-    private static NextActionResult Resolver(DevCraftDbContext db, Feature feature, Agent agent, int limit)
+    private static NextActionResult Resolver(DevCraftDbContext db, Feature feature, Agent agent, int limit, DateTime? asOf)
     {
         var block = new FeatureWorkflow(db, SystemClock.Instance).LatestBlock(feature.Id);
         var byPullRequest = PullRequestBlocks.IsPullRequestBlock(block?.Content);
@@ -127,16 +128,29 @@ public static class NextActionEvaluator
             return Result(NextActionKind.ResolverMayStart, "The operator pressed Run.");
         }
 
-        if (BlockedState.ResolverTried(db, feature.Id, blockedAt))
+        if (BlockedState.ResolverTried(db, feature.Id, blockedAt, asOf))
         {
             return Result(NextActionKind.ResolverAlreadyTried, "A resolver already tried this block.");
         }
 
-        if (!ResolutionBudget.Exhausted(feature, limit))
+        if (!ResolutionBudget.Exhausted(AttemptsAsOf(db, feature, asOf), limit))
         {
             return Result(NextActionKind.ResolverMayStart, "A resolver agent may try to answer the block.");
         }
 
         return Result(NextActionKind.ResolverLimitReached, "The automatic resolution limit is reached.", ResolutionBudget.NeedsEscalation(feature, block));
+    }
+
+    /// <summary>The attempt count at <paramref name="asOf"/>: each resolver started since then counted one (WI-133 R5.2).</summary>
+    private static int AttemptsAsOf(DevCraftDbContext db, Feature feature, DateTime? asOf)
+    {
+        var attempts = ResolutionBudget.Attempts(feature);
+        if (asOf is not { } at)
+        {
+            return attempts;
+        }
+
+        var since = db.AgentRuns.Count(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.Blocked && r.StartedAt > at);
+        return Math.Max(0, attempts - since);
     }
 }

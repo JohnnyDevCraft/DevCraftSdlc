@@ -12,11 +12,11 @@ public class AnnouncerTests
     private readonly ManualTimeProvider _time = new();
     private readonly RecordingUtteranceQueue _queue = new();
 
-    private Announcer Create(Harness h, bool enabled = true, Action? onCreate = null) =>
-        new(new HarnessContexts(h.Directory, onCreate), new AnnouncementCoalescer(_time), () => new AnnouncerSettings(enabled, h.Options.MaxConcurrentAgents, 2), _queue, h.Log);
+    private Announcer Create(Harness h, bool enabled = true, Action? onCreate = null, int limit = 2) =>
+        new(new HarnessContexts(h.Directory, onCreate), new AnnouncementCoalescer(_time), () => new AnnouncerSettings(enabled, h.Options.MaxConcurrentAgents, limit), _queue, h.Log);
 
-    private static AnnouncementEvent Moved(Feature feature, FeatureStatus from, FeatureStatus to) =>
-        new(Guid.NewGuid(), AnnouncementFact.StatusChange, feature.WorkItemId, feature.Id, DateTime.UtcNow, AnnounceOrigin.AgentReport) { FeatureFrom = from, FeatureTo = to };
+    private static AnnouncementEvent Moved(Feature feature, FeatureStatus from, FeatureStatus to, DateTime? committedAt = null) =>
+        new(Guid.NewGuid(), AnnouncementFact.StatusChange, feature.WorkItemId, feature.Id, committedAt ?? DateTime.UtcNow, AnnounceOrigin.AgentReport) { FeatureFrom = from, FeatureTo = to };
 
     private void Flush(Announcer announcer)
     {
@@ -129,5 +129,71 @@ public class AnnouncerTests
         await loop;
 
         Assert.Contains("Planning will begin automatically.", text);
+    }
+
+    // PR #15 review B1: the tick starts the resolver before the announcer composes; it is spoken as of the commit.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(1)]
+    public async Task BlockedRunStartedAfterCommit_SaysResolverWillTry(int limit)
+    {
+        using var h = new Harness(maxAgents: 1);
+        h.Options.MaxBlockResolutionAttempts = limit;
+        h.AddAgent(FeatureStatus.Blocked);
+        var feature = h.AddFeature(FeatureStatus.Research, AutomationLevel.Full);
+        new DevCraft.Core.Workflow.FeatureWorkflow(h.Context, h.Clock).Block(feature.Id, DevCraft.Core.Workflow.LogAuthor.Operator, "Which database?");
+        var committedAt = h.Clock.UtcNow;
+        h.Clock.Advance(TimeSpan.FromMilliseconds(50));
+        await h.Engine().TickAsync();
+        Assert.Single(h.Context.AgentRuns, r => r.Kind == AgentRunKind.Blocked && r.Outcome == null);
+        var announcer = Create(h, limit: limit);
+
+        announcer.Accept(Moved(feature, FeatureStatus.Research, FeatureStatus.Blocked, committedAt));
+        Flush(announcer);
+
+        var text = Assert.Single(_queue.Items).Text;
+        Assert.EndsWith("A resolver agent will try to answer it first.", text);
+        Assert.DoesNotContain("decision", text);
+    }
+
+    // PR #15 review B1: the step run that started for the advance does not count as a taken slot.
+    [Fact]
+    public async Task StepRunStartedAfterCommit_NotSpokenAsWaitingForSlot()
+    {
+        using var h = new Harness(maxAgents: 1);
+        h.AddAgent(FeatureStatus.Planning);
+        var feature = h.AddFeature(FeatureStatus.Planning, AutomationLevel.Full);
+        var committedAt = h.Clock.UtcNow;
+        h.Clock.Advance(TimeSpan.FromMilliseconds(50));
+        await h.Engine().TickAsync();
+        Assert.Single(h.Context.AgentRuns, r => r.Kind == AgentRunKind.StepAgent && r.Outcome == null);
+        var announcer = Create(h);
+
+        announcer.Accept(Moved(feature, FeatureStatus.Research, FeatureStatus.Planning, committedAt));
+        Flush(announcer);
+
+        Assert.EndsWith("Research is complete. Planning will begin automatically.", Assert.Single(_queue.Items).Text);
+    }
+
+    // PR #15 review B1: a run of another Feature that started after the commit still fills the slot.
+    [Fact]
+    public void OtherFeatureRunStartedAfterCommit_StillFillsSlot()
+    {
+        using var h = new Harness(maxAgents: 1);
+        h.AddAgent(FeatureStatus.Planning);
+        var feature = h.AddFeature(FeatureStatus.Planning, AutomationLevel.Full);
+        var committedAt = h.Clock.UtcNow;
+        h.Context.AgentRuns.Add(new AgentRun
+        {
+            Kind = AgentRunKind.StepAgent, FeatureId = h.AddFeature(FeatureStatus.Analysis, AutomationLevel.None).Id,
+            Status = FeatureStatus.Analysis, StartedAt = committedAt.AddMilliseconds(50),
+        });
+        h.Context.SaveChanges();
+        var announcer = Create(h);
+
+        announcer.Accept(Moved(feature, FeatureStatus.Research, FeatureStatus.Planning, committedAt));
+        Flush(announcer);
+
+        Assert.EndsWith("Planning will start automatically when an agent slot becomes available.", Assert.Single(_queue.Items).Text);
     }
 }

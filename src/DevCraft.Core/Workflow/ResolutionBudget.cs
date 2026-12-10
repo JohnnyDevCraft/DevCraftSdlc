@@ -13,7 +13,10 @@ public static class ResolutionBudget
     public static int Attempts(Feature feature) => feature.ResolutionAttempts ?? 0;
 
     /// <summary>True when no further resolver may start automatically (a limit of 0 never allows one, PD6).</summary>
-    public static bool Exhausted(Feature feature, int limit) => Attempts(feature) >= limit;
+    public static bool Exhausted(Feature feature, int limit) => Exhausted(Attempts(feature), limit);
+
+    /// <summary>True when <paramref name="attempts"/> leave no automatic start under <paramref name="limit"/>.</summary>
+    public static bool Exhausted(int attempts, int limit) => attempts >= limit;
 
     /// <summary>Counts one attempt; saved with the resolver run it belongs to.</summary>
     public static int Count(Feature feature) => (feature.ResolutionAttempts = Attempts(feature) + 1).Value;
