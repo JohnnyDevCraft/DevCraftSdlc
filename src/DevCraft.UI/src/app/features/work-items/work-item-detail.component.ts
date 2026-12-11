@@ -172,6 +172,9 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
         <div class="detail-main">
           <section class="panel pad">
             <h2 class="label">Features</h2>
+            @if (mergeRollUp(); as rollUp) {
+              <p class="small muted" data-merge-rollup>{{ rollUp }}</p>
+            }
             <div class="table-wrap">
               <table class="table">
                 <thead>
@@ -200,7 +203,13 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
                       <td class="small break" data-feature-branch [class.mono]="!!f.branch" [class.muted]="!f.branch">{{ f.branch ?? notAssigned }}</td>
                       <td>
                         @if (f.pullRequestUrl) {
+                          <span class="badge" data-feature-path>PR</span>
                           <a [href]="f.pullRequestUrl" target="_blank" rel="noopener">Open</a>
+                        } @else if (f.localOnly) {
+                          <span class="badge" data-feature-path>{{ localOnlyLabel }}</span>
+                        }
+                        @if (f.localMergeStatus === 'Merged' || f.localMergeStatus === 'MergedManually') {
+                          <span class="badge green" data-feature-merged>{{ f.localMergeStatus === 'Merged' ? 'Merged' : 'Merged manually' }}</span>
                         }
                       </td>
                       <td class="cell-actions" data-feature-menu>
@@ -379,6 +388,22 @@ export class WorkItemDetailComponent {
   }
 
   /** Each row's menu: the same actions as the card and the details view, from the one list (R3.2). Empty rows get none. */
+  protected readonly localOnlyLabel = 'Local-only — no PR';
+
+  /**
+   * Per-Feature merge progress for a Work Item with local-only Features (WI-143 R9.2): informational only; each Feature
+   * merges and completes on its own, so nothing here suggests the Work Item merges as one.
+   */
+  protected readonly mergeRollUp = computed(() => {
+    const features = (this.item()?.features ?? []).filter((f) => f.status !== 'Canceled');
+    if (!features.some((f) => f.localOnly)) {
+      return null;
+    }
+
+    const merged = features.filter((f) => f.localMergeStatus === 'Merged' || f.localMergeStatus === 'MergedManually' || f.status === 'Complete').length;
+    return `${merged} of ${features.length} merged`;
+  });
+
   protected readonly rowMenus = computed(() => {
     const menus = new Map<string, ActionMenuItem[]>();
     for (const f of this.item()?.features ?? []) {

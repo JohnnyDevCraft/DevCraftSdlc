@@ -765,20 +765,37 @@ public sealed partial class AutomationEngine(
     private void AddReviewCandidates(List<(DateTime, Guid?, Func<bool>)> candidates)
     {
         var features = db.Features.Include(f => f.Repo).ThenInclude(r => r!.RepoGroup)
-            .Where(f => f.Status == FeatureStatus.Approval && f.PullRequestUrl != null)
+            .Where(f => f.Status == FeatureStatus.Approval && (f.PullRequestUrl != null || (f.RepoId != null && f.Branch != null)))
             .ToList();
         foreach (var feature in features)
         {
+            // A Feature with no PR has a review target only when its copy is local-only (R8.1); the tip is read every tick.
+            var local = feature.PullRequestUrl is null ? LocalReviewOf(feature) : null;
+            if (feature.PullRequestUrl is null && local is null)
+            {
+                continue;
+            }
+
             if (db.AgentRuns.Any(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.Review && r.EndedAt == null))
             {
                 continue;
             }
 
+            // PR reviews count from the move to Approval; local reviews also only at the current tip (R8.5, D14).
             var reviewed = db.AgentRuns
                 .Where(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.Review && r.StartedAt >= feature.StatusChangedAt)
+                .Select(r => new { r.ReviewAgentId, r.ReviewedCommit })
+                .AsEnumerable()
+                .Where(r => local is null || r.ReviewedCommit == local.Tip)
                 .Select(r => r.ReviewAgentId)
                 .ToHashSet();
-            var next = AgentSelector.ReviewAgentsFor(db, feature.ProjectId).FirstOrDefault(a => !reviewed.Contains(a.Id));
+            var agents = AgentSelector.ReviewAgentsFor(db, feature.ProjectId);
+            var next = agents.FirstOrDefault(a => !reviewed.Contains(a.Id));
+            if (local is not null)
+            {
+                BindReviewedCommit(feature, next is null ? local.Tip : null);
+            }
+
             if (next is null)
             {
                 continue;
@@ -793,11 +810,52 @@ public sealed partial class AutomationEngine(
                     ReviewAgentId = next.Id,
                     Status = FeatureStatus.Approval,
                     StartedAt = clock.UtcNow,
+                    ReviewedCommit = local?.Tip,
                 };
-                var workingDirectory = ReviewDirectory(feature);
-                var prompt = prompts.BuildReview(feature, next, run, workingDirectory);
+                // A local review reads the Feature's own copy: the branch exists nowhere else (D6, R8.3).
+                var workingDirectory = local is null ? ReviewDirectory(feature) : WorkingCopyAllocator.PathOf(feature.Repo!);
+                var prompt = prompts.BuildReview(feature, next, run, workingDirectory, local);
                 return Launch(run, next.System, next.Model.Value, next.ThinkingLevel?.Value, workingDirectory, prompt, feature, new LogAuthor(null, next.Id));
             }));
+        }
+    }
+
+    /// <summary>
+    /// The local review target of a Feature with no pull request (R8.1): its copy has no remote, its branch exists and the
+    /// base resolves. Null otherwise, including when Git cannot be read; nothing is blocked from here.
+    /// </summary>
+    private LocalReview? LocalReviewOf(Feature feature)
+    {
+        if (feature.Repo is null || string.IsNullOrWhiteSpace(feature.Branch))
+        {
+            return null;
+        }
+
+        var path = WorkingCopyAllocator.PathOf(feature.Repo);
+        if (!git.Exists(path) || _local.Remotes(path) is not { Ok: true, LocalOnly: true })
+        {
+            return null;
+        }
+
+        var resolved = _local.ResolveLocalBase(path, options.BaseBranch);
+        if (resolved.Branch is null || _local.Tip(path, feature.Branch) is not { } tip)
+        {
+            return null;
+        }
+
+        return new LocalReview(resolved.Branch, feature.Branch, _local.MergeBase(path, resolved.Branch, feature.Branch), tip);
+    }
+
+    /// <summary>
+    /// The commit every current review agrees on, or null while one is missing or the tip moved (R8.5, TASK-049).
+    /// Saved only when it changes.
+    /// </summary>
+    private void BindReviewedCommit(Feature feature, string? commit)
+    {
+        if (feature.ReviewedCommit != commit)
+        {
+            feature.ReviewedCommit = commit;
+            db.SaveChanges();
         }
     }
 

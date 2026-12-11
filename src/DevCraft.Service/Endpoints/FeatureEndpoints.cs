@@ -21,7 +21,7 @@ public static class FeatureEndpoints
         app.MapGet("/api/board", Board);
 
         var features = app.MapGroup("/api/features");
-        features.MapGet("", async (IDbContextFactory<DevCraftDbContext> factory, Guid? workItemId, Guid? projectId) =>
+        features.MapGet("", async (IDbContextFactory<DevCraftDbContext> factory, DevCraft.Core.Git.ILocalGit localGit, Guid? workItemId, Guid? projectId) =>
         {
             await using var db = await factory.CreateDbContextAsync();
             var query = db.Features.AsNoTracking().Include(f => f.Project).Include(f => f.WorkItem).Include(f => f.Repo).ThenInclude(r => r!.RepoGroup).AsQueryable();
@@ -35,10 +35,10 @@ public static class FeatureEndpoints
                 query = query.Where(f => f.ProjectId == projectId);
             }
 
-            return Results.Ok((await query.ToListAsync()).Select(f => Card(f, null, false)));
+            return Results.Ok((await query.ToListAsync()).Select(f => Local(Card(f, null, false), f, localGit)));
         });
 
-        features.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options) =>
+        features.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, DevCraft.Core.Git.ILocalGit localGit) =>
         {
             await using var db = await factory.CreateDbContextAsync();
             var feature = await LoadFull(db, id);
@@ -50,7 +50,7 @@ public static class FeatureEndpoints
             // The same Run rule and tick report as the board, so detail offers Run exactly when the board does (WI-4 R3.9).
             var agents = await db.Agents.AsNoTracking().ToListAsync();
             return Results.Ok(new FeatureDetailResponse(
-                Card(feature, coordinator.LastReport, agents, db, options),
+                Card(feature, coordinator.LastReport, agents, db, options, localGit),
                 feature.RepoId is null && feature.WorkItem.InitPlan != null,
                 feature.Description,
                 feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new FeatureDocView(d.Id, d.Type, d.FileName, d.Contents)).ToList(),
@@ -170,7 +170,7 @@ public static class FeatureEndpoints
         return ApiResults.From(result);
     }
 
-    private static async Task<IResult> Board(IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, bool? includeClosed)
+    private static async Task<IResult> Board(IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, DevCraft.Core.Git.ILocalGit localGit, bool? includeClosed)
     {
         await using var db = await factory.CreateDbContextAsync();
         var features = await db.Features.AsNoTracking()
@@ -183,7 +183,7 @@ public static class FeatureEndpoints
             .Select(status => new BoardColumn(
                 status,
                 features.Where(f => f.Status == status).OrderBy(f => f.StatusChangedAt)
-                    .Select(f => Card(f, report, agents, db, options)).ToList()))
+                    .Select(f => Card(f, report, agents, db, options, localGit)).ToList()))
             .ToList();
         return Results.Ok(new BoardResponse(
             columns,
@@ -191,11 +191,17 @@ public static class FeatureEndpoints
     }
 
     /// <summary>A card with the shared Run rule and blocked-state reason (<see cref="FeatureRunWait"/>).</summary>
-    private static FeatureCard Card(Feature feature, TickReport? report, List<Agent> agents, DevCraftDbContext db, AutomationOptions options)
+    private static FeatureCard Card(Feature feature, TickReport? report, List<Agent> agents, DevCraftDbContext db, AutomationOptions options,
+        DevCraft.Core.Git.ILocalGit localGit)
     {
         var (waiting, reason) = FeatureRunWait.For(feature, agents, db, options.MaxBlockResolutionAttempts);
-        return reason is null ? Card(feature, report, waiting) : Card(feature, report, waiting) with { BlockedReason = reason };
+        var card = Local(Card(feature, report, waiting), feature, localGit);
+        return reason is null ? card : card with { BlockedReason = reason };
     }
+
+    /// <summary>The local-only label and merge state (WI-143 R8.4, R9.1).</summary>
+    private static FeatureCard Local(FeatureCard card, Feature feature, DevCraft.Core.Git.ILocalGit localGit) =>
+        card with { LocalOnly = DevCraft.Core.Git.LocalOnlyProbe.IsLocalOnly(feature, localGit), LocalMergeStatus = feature.LocalMergeStatus };
 
     private static FeatureCard Card(Feature f, TickReport? report, bool waitingForOperator) => new(
         f.Id,

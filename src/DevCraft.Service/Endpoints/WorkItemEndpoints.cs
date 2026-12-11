@@ -34,7 +34,7 @@ public static class WorkItemEndpoints
             return Results.Ok(list.Select(w => Summary(w, counts.GetValueOrDefault(w.Id), runs[w.Id].ToList(), links[w.Id].ToList())));
         });
 
-        items.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options) =>
+        items.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, DevCraft.Core.Git.ILocalGit localGit) =>
         {
             await using var db = await factory.CreateDbContextAsync();
             var item = await db.WorkItems.AsNoTracking().Include(w => w.Projects).ThenInclude(p => p.Project).FirstOrDefaultAsync(w => w.Id == id);
@@ -95,6 +95,7 @@ public static class WorkItemEndpoints
                     f.IsActive,
                     FeatureRunWait.For(f, agents, db, options.MaxBlockResolutionAttempts).Waiting,
                     f.RunRequested,
+                    LocalOnly: DevCraft.Core.Git.LocalOnlyProbe.IsLocalOnly(f, localGit),
                     LocalMergeStatus: f.LocalMergeStatus)).ToList()));
         });
 

@@ -56,6 +56,12 @@ public sealed partial class LocalGit : ILocalGit
         return exit == 0 ? output.Trim() : null;
     }
 
+    public string? MergeBase(string path, string left, string right)
+    {
+        var (exit, output) = Read(path, "merge-base", left, right);
+        return exit == 0 ? output.Trim() : null;
+    }
+
     public bool IsAncestor(string path, string ancestor, string descendant) =>
         Read(path, "merge-base", "--is-ancestor", ancestor, descendant).ExitCode == 0;
 

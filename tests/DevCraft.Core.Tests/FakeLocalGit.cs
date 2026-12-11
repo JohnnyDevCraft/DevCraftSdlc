@@ -17,6 +17,8 @@ public sealed class FakeLocalGit : ILocalGit
 
     public string? Tip(string path, string reference) => null;
 
+    public string? MergeBase(string path, string left, string right) => null;
+
     public bool IsAncestor(string path, string ancestor, string descendant) => false;
 
     public int CommitsAhead(string path, string baseRef, string feature) => 0;

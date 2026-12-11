@@ -122,8 +122,14 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     private static string Utc(DateTime? at) =>
         at is { } value ? value.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + " UTC" : "an unknown date";
 
-    public string BuildReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory)
+    /// <param name="local">Set for a local-only Feature: the review reads the branch diff against the base, read-only (WI-143 R8.2).</param>
+    public string BuildReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory, LocalReview? local = null)
     {
+        if (local is not null)
+        {
+            return BuildLocalReview(feature, agent, run, workingDirectory, local);
+        }
+
         var text = Header(run, workingDirectory);
         text.AppendLine($"You are the DevCraft review agent **{agent.Name}**.").AppendLine();
         FeatureFacts(text, feature, run);
@@ -138,6 +144,40 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
             Do not push, merge, approve or comment on GitHub. Record your review as one Markdown comment with
             `POST /api/runs/{run.Id}/comment` (findings with file and line, severity, and suggested fixes; say plainly
             if you found nothing). That call ends your run.
+            """).AppendLine();
+        Endpoints(text, run);
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// The review of a local-only Feature (WI-143 R8.2, R8.3, D6): it runs in the Feature's own copy and reads the change
+    /// with `git diff` and `git log`; it changes nothing in the repository and never runs `gh`.
+    /// </summary>
+    private string BuildLocalReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory, LocalReview local)
+    {
+        var text = Header(run, workingDirectory);
+        text.AppendLine($"You are the DevCraft review agent **{agent.Name}**.").AppendLine();
+        FeatureFacts(text, feature, run);
+        text.AppendLine(ManagedRunProtocol(AgentRunKind.Review, FeatureStatus.Approval, run.Id, feature.Id)).AppendLine();
+        text.AppendLine("## Your review").AppendLine();
+        text.AppendLine(Instructions(agent, "Review the change for correctness, tests and maintainability.")).AppendLine();
+        text.AppendLine(ReadingReminder).AppendLine();
+        text.AppendLine("## The change (local-only repository)").AppendLine();
+        text.AppendLine($"- Repository: `{workingDirectory}`");
+        text.AppendLine($"- Base: `{local.BaseBranch}`");
+        text.AppendLine($"- Feature branch: `{local.FeatureBranch}` at `{local.Tip}`");
+        text.AppendLine($"- Merge base: `{local.MergeBase ?? "none found"}`").AppendLine();
+        text.AppendLine($"""
+            Review the change in `{workingDirectory}` without switching branches: read it with
+            `git diff {local.BaseBranch}...{local.FeatureBranch}` and `git log {local.BaseBranch}..{local.FeatureBranch}`,
+            and read files at the feature tip with `git show {local.Tip}:<path>`.
+            Do not commit, merge, check out, push or change the working tree; this repository has no remote and the
+            operator merges it locally. Your review applies to commit `{local.Tip}` only.
+            """).AppendLine();
+        text.AppendLine("## How to report").AppendLine();
+        text.AppendLine($"""
+            Record your review as one Markdown comment with `POST /api/runs/{run.Id}/comment` (findings with file and
+            line, severity, and suggested fixes; say plainly if you found nothing). That call ends your run.
             """).AppendLine();
         Endpoints(text, run);
         return text.ToString();

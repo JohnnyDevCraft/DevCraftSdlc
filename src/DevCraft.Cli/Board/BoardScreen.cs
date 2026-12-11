@@ -81,6 +81,11 @@ public sealed class BoardScreen(FeatureTools tools) : ICliSection
             badges.Add(BlockedState.Label(reason));
         }
 
+        if (card.LocalOnly)
+        {
+            badges.Add(WorkItems.WorkItemDetailText.LocalOnlyLabel);
+        }
+
         if (card.IsActive)
         {
             badges.Add("Running");

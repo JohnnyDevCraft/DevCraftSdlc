@@ -34,6 +34,9 @@ import { FeatureAction, availableActions, featureActionLabels, isLaunchAction } 
         <dd>{{ c.workItem.automationLevel }}</dd>
       </dl>
       <div class="badges">
+        @if (c.localOnly) {
+          <span class="badge" data-local-only title="This repository has no remote: DevCraft reviews the branch locally and the operator merges it locally.">Local-only — no PR</span>
+        }
         @if (c.blockedReason; as reason) {
           <span class="badge warn" data-blocked-reason [attr.title]="reasons[reason].action">{{ reasons[reason].label }}</span>
         }

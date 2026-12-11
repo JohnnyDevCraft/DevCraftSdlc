@@ -59,6 +59,15 @@ describe('FeatureCard', () => {
     expect(element.querySelector('[data-repo-group]')?.textContent?.trim()).toBe('A');
   });
 
+  it('shows the Local-only — no PR badge on a local-only card only', async () => {
+    const local = await render(card({ localOnly: true }));
+    expect(local.querySelector('[data-local-only]')?.textContent?.trim()).toBe('Local-only — no PR');
+    TestBed.resetTestingModule();
+
+    const remote = await render(card({ localOnly: false }));
+    expect(remote.querySelector('[data-local-only]')).toBeNull();
+  });
+
   it('shows neither row by default when unset, so the card does not grow', async () => {
     const element = await render(card());
 

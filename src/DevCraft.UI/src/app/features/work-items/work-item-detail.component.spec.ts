@@ -218,6 +218,33 @@ describe('WorkItemDetail', () => {
     expect(element.querySelector('[data-release-copy]')).toBeNull();
   });
 
+  it("shows Local-only label and partial merge roll-up '1 of 2 merged' without all-or-nothing wording", async () => {
+    const element = await render(
+      item({
+        status: 'InProgress',
+        features: [
+          { id: 'f1', name: 'Solo', status: 'Approval', branch: 'feature/x', pullRequestUrl: null, project: 'Solo', workingCopy: '/a/solo', repoGroup: 'A', running: false, localOnly: true, localMergeStatus: 'Merged' },
+          { id: 'f2', name: 'Api', status: 'Approval', branch: 'b', pullRequestUrl: 'https://github.com/o/r/pull/1', project: 'Api', workingCopy: '/a/api', repoGroup: 'A', running: false, localOnly: false, localMergeStatus: 'None' },
+        ],
+      }),
+    );
+
+    const paths = [...element.querySelectorAll('[data-feature-path]')].map((e) => e.textContent?.trim());
+    expect(paths).toEqual(['Local-only — no PR', 'PR']);
+    expect(element.querySelector('[data-feature-merged]')?.textContent).toContain('Merged');
+    const rollUp = element.querySelector('[data-merge-rollup]')?.textContent ?? '';
+    expect(rollUp).toContain('1 of 2 merged');
+    expect(rollUp.toLowerCase()).not.toMatch(/all or nothing|atomic|all merged/);
+  });
+
+  it('shows no merge roll-up when no Feature is local-only', async () => {
+    const element = await render(
+      item({ features: [{ id: 'f2', name: 'Api', status: 'Approval', branch: 'b', pullRequestUrl: 'https://x/pull/1', project: 'Api', workingCopy: null, repoGroup: null, running: false }] }),
+    );
+
+    expect(element.querySelector('[data-merge-rollup]')).toBeNull();
+  });
+
   it('shows the AI Assistance button in the header', async () => {
     const element = await render(item({}));
     expect(element.querySelector('.page-head [data-ai-assist]')).toBeTruthy();

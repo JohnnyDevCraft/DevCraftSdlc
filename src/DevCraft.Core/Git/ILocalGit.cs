@@ -20,6 +20,9 @@ public interface ILocalGit
     /// <summary>The commit a branch or ref points at, or null when it does not exist.</summary>
     string? Tip(string path, string reference);
 
+    /// <summary>The merge base of two refs, or null when they share no history or Git fails.</summary>
+    string? MergeBase(string path, string left, string right);
+
     /// <summary>True when <paramref name="ancestor"/> is reachable from <paramref name="descendant"/>.</summary>
     bool IsAncestor(string path, string ancestor, string descendant);
 

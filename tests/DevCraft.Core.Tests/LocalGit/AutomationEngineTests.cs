@@ -152,4 +152,185 @@ public sealed class AutomationEngineTests : IDisposable
         Assert.Empty(h.Git.FastForwards);
         Assert.Empty(_sandbox.Must(copy, "remote").Trim());
     }
+
+    /// <summary>A local-only Feature in Approval on <paramref name="branch"/> with one commit beyond main, and one review agent.</summary>
+    private (Harness H, Feature Feature, string Copy) LocalApproval(string branch = "feature/r", int reviewers = 1)
+    {
+        var h = new Harness();
+        h.LocalGit = new Core.Git.LocalGit();
+        h.Group.Path = _sandbox.Root;
+        var feature = h.AddFeature(FeatureStatus.Approval, AutomationLevel.None);
+        var copy = _sandbox.CreateLocalOnly(feature.Repo!.FolderName);
+        _sandbox.Must(copy, "checkout", "-b", branch);
+        _sandbox.Commit(copy, "work.txt", "work\n", "Feature work");
+        feature.Branch = branch;
+        feature.StatusChangedAt = h.Clock.UtcNow;
+        feature.Iteration = 1;
+        for (var i = 0; i < reviewers; i++)
+        {
+            h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Reviewer " + i, System = h.System, Model = h.Model, Active = true });
+        }
+
+        h.Context.SaveChanges();
+        return (h, feature, copy);
+    }
+
+    /// <summary>TEST-087 (R8.1).</summary>
+    [Fact]
+    public async Task LocalOnlyFeatureInApprovalBecomesReviewCandidate()
+    {
+        var (h, feature, _) = LocalApproval();
+        using var _h = h;
+
+        await h.Engine().TickAsync();
+
+        var run = Assert.Single(h.Context.AgentRuns.Where(r => r.FeatureId == feature.Id));
+        Assert.Equal(AgentRunKind.Review, run.Kind);
+        var prompt = File.ReadAllText(h.Launcher.Launches.Single().PromptFile);
+        Assert.Contains("git diff main...feature/r", prompt);
+        Assert.DoesNotContain("gh pr", prompt);
+    }
+
+    /// <summary>TEST-089 (D6, R8.3): the review reads the Feature's own copy, never a review-group copy.</summary>
+    [Fact]
+    public async Task LocalReviewRunsInOwnCopyNotForPrs()
+    {
+        var (h, feature, copy) = LocalApproval();
+        using var _h = h;
+        var prGroup = new RepoGroup { Name = "PR", Path = Path.Combine(h.Directory.Path, "pr"), ForPrs = true, SortOrder = 5 };
+        h.Context.Repos.Add(new Repo { ProjectId = feature.ProjectId, RepoGroup = prGroup, FolderName = "pr1" });
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        Assert.Equal(copy, Assert.Single(h.Launcher.Launches).WorkingDirectory);
+    }
+
+    /// <summary>TEST-090 (R8.5, D14).</summary>
+    [Fact]
+    public async Task ReviewRunRecordsReviewedCommit()
+    {
+        var (h, feature, copy) = LocalApproval();
+        using var _h = h;
+
+        await h.Engine().TickAsync();
+
+        Assert.Equal(_sandbox.Head(copy), h.Context.AgentRuns.Single(r => r.FeatureId == feature.Id).ReviewedCommit);
+    }
+
+    /// <summary>A finished review at the tip binds the Feature to that commit, and no second review starts (R8.5).</summary>
+    [Fact]
+    public async Task FinishedReviewAtTipSetsFeatureReviewedCommit()
+    {
+        var (h, feature, copy) = LocalApproval();
+        using var _h = h;
+        await h.Engine().TickAsync();
+        var run = h.Context.AgentRuns.Single(r => r.FeatureId == feature.Id);
+        new AgentRunReporter(h.Context, h.Clock).Comment(run.Id, "Looks fine.");
+        h.Launcher.ExitAll();
+
+        await h.Engine().TickAsync();
+
+        Assert.Equal(_sandbox.Head(copy), h.Context.Features.Single(f => f.Id == feature.Id).ReviewedCommit);
+        Assert.Single(h.Context.AgentRuns.Where(r => r.FeatureId == feature.Id));
+    }
+
+    /// <summary>TEST-091 (R8.5): a commit after the review makes it stale; a new review starts and the binding clears.</summary>
+    [Fact]
+    public async Task MovedTipMakesReviewStaleAndRequeues()
+    {
+        var (h, feature, copy) = LocalApproval();
+        using var _h = h;
+        await h.Engine().TickAsync();
+        new AgentRunReporter(h.Context, h.Clock).Comment(h.Context.AgentRuns.Single().Id, "Looks fine.");
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync();
+
+        _sandbox.Commit(copy, "more.txt", "more\n", "More work");
+        await h.Engine().TickAsync();
+
+        var runs = h.Context.AgentRuns.Where(r => r.FeatureId == feature.Id).OrderBy(r => r.StartedAt).ToList();
+        Assert.Equal(2, runs.Count);
+        Assert.Equal(_sandbox.Head(copy), runs[1].ReviewedCommit);
+        Assert.Null(h.Context.Features.Single(f => f.Id == feature.Id).ReviewedCommit);
+    }
+
+    /// <summary>With no review agent the tip is the reviewed commit the merge preview shows (TASK-049).</summary>
+    [Fact]
+    public async Task NoReviewAgentsBindsTheTip()
+    {
+        var (h, feature, copy) = LocalApproval(reviewers: 0);
+        using var _h = h;
+
+        await h.Engine().TickAsync();
+
+        Assert.Equal(_sandbox.Head(copy), h.Context.Features.Single(f => f.Id == feature.Id).ReviewedCommit);
+    }
+
+    /// <summary>TEST-092: a PR Feature keeps the time rule; nothing is read from Git and no commit is recorded.</summary>
+    [Fact]
+    public async Task PrReviewStalenessUnchanged()
+    {
+        using var h = new Harness();
+        var local = new RecordingLocalGit();
+        h.LocalGit = local;
+        var feature = h.AddFeature(FeatureStatus.Approval, AutomationLevel.None);
+        feature.PullRequestUrl = "https://github.com/o/r/pull/1";
+        feature.Branch = "b";
+        feature.StatusChangedAt = h.Clock.UtcNow;
+        h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
+        h.Context.SaveChanges();
+        await h.Engine().TickAsync();
+        new AgentRunReporter(h.Context, h.Clock).Comment(h.Context.AgentRuns.Single().Id, "ok");
+        h.Launcher.ExitAll();
+
+        await h.Engine().TickAsync();
+
+        Assert.Single(h.Context.AgentRuns);
+        Assert.Null(h.Context.AgentRuns.Single().ReviewedCommit);
+        Assert.Null(h.Context.Features.Single().ReviewedCommit);
+        Assert.Contains("gh pr checkout", File.ReadAllText(h.Launcher.Launches.Single().PromptFile));
+        Assert.DoesNotContain(local.Calls, c => c.StartsWith("Tip", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// TEST-093 (R8.4): findings return the Feature for fixes; the fix is committed on the same branch; back in Approval a
+    /// new review runs at the new tip and binds it. (Planned as a Service test; run here on the engine with real Git.)
+    /// </summary>
+    [Fact]
+    public async Task ReturnForFixesThenReReviewThenApprovalReady()
+    {
+        var (h, feature, copy) = LocalApproval();
+        using var _h = h;
+        h.AddAgent(FeatureStatus.Implementation);
+        await h.Engine().TickAsync();
+        new AgentRunReporter(h.Context, h.Clock).Comment(h.Context.AgentRuns.Single().Id, "Missing a test.");
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync();
+        var first = _sandbox.Head(copy);
+
+        h.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(new FeatureWorkflow(h.Context, h.Clock).ReturnToImplementation(feature.Id, "Add the test.").Ok);
+        h.Context.Features.Single(f => f.Id == feature.Id).RunRequested = true;
+        h.Context.SaveChanges();
+        await h.Engine().TickAsync();
+        var fix = h.Context.AgentRuns.Single(r => r.Kind == AgentRunKind.StepAgent);
+        _sandbox.Commit(copy, "test.txt", "test\n", "Add the test");
+        new AgentRunReporter(h.Context, h.Clock).CompleteImplementation(fix.Id, "[WI-1] - Core", "Body", "feature/r");
+        h.Launcher.ExitAll();
+        h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+
+        var after = h.Context.Features.Single(f => f.Id == feature.Id);
+        Assert.Equal(FeatureStatus.Approval, after.Status);
+        Assert.Equal(2, after.Iteration);
+        var second = h.Context.AgentRuns.Where(r => r.Kind == AgentRunKind.Review).OrderBy(r => r.StartedAt).Last();
+        Assert.Equal(_sandbox.Head(copy), second.ReviewedCommit);
+        Assert.NotEqual(first, second.ReviewedCommit);
+        new AgentRunReporter(h.Context, h.Clock).Comment(second.Id, "Fixed.");
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync();
+        Assert.Equal(_sandbox.Head(copy), h.Context.Features.Single(f => f.Id == feature.Id).ReviewedCommit);
+    }
 }

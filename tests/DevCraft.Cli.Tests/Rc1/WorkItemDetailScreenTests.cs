@@ -28,4 +28,24 @@ public sealed class WorkItemDetailScreenTests
         Assert.Equal(expected, console.SelectChoices[console.SelectTitles.IndexOf("Login API (Blocked)")]);
         Assert.Contains("Open in VS Code", expected);
     }
+
+    /// <summary>TEST-132 (WI-143 R8.4, R9.2, A6): the path per Feature and an informational "n of m merged" roll-up.</summary>
+    [Fact]
+    public void ShowsLocalOnlyLabelAndMergeRollUp()
+    {
+        var id = Guid.NewGuid();
+        var solo = new WorkItemFeature(Guid.NewGuid(), "Solo", FeatureStatus.Approval, "feature/x", null, "Solo", "G", "/copies/solo", false,
+            LocalOnly: true, LocalMergeStatus: LocalMergeStatus.Merged);
+        var api = new WorkItemFeature(Guid.NewGuid(), "Api", FeatureStatus.Approval, "b", "https://github.com/o/r/pull/1", "Api", "G", "/copies/api", false);
+        var fake = new FakeApi().On("GET", $"/api/workitems/{id}", WorkItemData.Detail(id, status: WorkItemStatus.InProgress, features: [solo, api]));
+        var console = new FakeConsoleInteraction([], [WorkItemDetailScreen.Back]);
+
+        new WorkItemDetailScreen(CliSessions.Create(fake, console)).Show(id);
+
+        var text = string.Join("\n", console.StatusMessages);
+        Assert.Contains("Solo | Solo | Approval | G | feature/x | Local-only — no PR | Merged", text);
+        Assert.Contains("Api | Api | Approval | G | b | PR https://github.com/o/r/pull/1", text);
+        Assert.Contains("1 of 2 merged", text);
+        Assert.DoesNotContain("all or nothing", text, StringComparison.OrdinalIgnoreCase);
+    }
 }

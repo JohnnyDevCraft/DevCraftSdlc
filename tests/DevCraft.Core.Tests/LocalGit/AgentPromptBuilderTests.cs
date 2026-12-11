@@ -39,4 +39,26 @@ public sealed class AgentPromptBuilderTests
         Assert.Contains("This Feature was returned from Approval", prompt);
         Assert.DoesNotContain("pull request is", prompt);
     }
+
+    /// <summary>TEST-088 (R8.2): the local review reads the diff and log, changes nothing and never runs `gh`.</summary>
+    [Fact]
+    public void LocalReviewPromptIsReadOnlyAndHasNoGh()
+    {
+        var feature = new Feature { Name = "Board", Status = FeatureStatus.Approval, Branch = "feature/x" };
+        var agent = new ReviewAgent { Name = "Security" };
+        var run = new AgentRun { Kind = AgentRunKind.Review };
+
+        var prompt = new AgentPromptBuilder(Options).BuildReview(feature, agent, run, "/copy", new LocalReview("main", "feature/x", "abc123", "def456"));
+
+        Assert.Contains("Review the change", prompt);
+        Assert.Contains("`/copy`", prompt);
+        Assert.Contains("git diff main...feature/x", prompt);
+        Assert.Contains("git log main..feature/x", prompt);
+        Assert.Contains("abc123", prompt);
+        Assert.Contains("def456", prompt);
+        Assert.Contains("Do not commit, merge, check out, push or change the working tree", prompt);
+        Assert.DoesNotContain("gh pr", prompt);
+        Assert.DoesNotContain("`gh", prompt);
+        Assert.DoesNotContain("pull request", prompt);
+    }
 }

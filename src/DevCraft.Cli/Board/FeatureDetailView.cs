@@ -48,7 +48,7 @@ public static class FeatureDetailView
         text.AppendLine($"Repo group: {card.RepoGroup ?? (detail.WaitingForRepoGroup ? "Waiting for repo group" : "Not assigned")}");
         text.AppendLine($"Branch: {card.Branch ?? "Not assigned"}");
         text.AppendLine($"Working copy: {card.WorkingCopy ?? "None"}");
-        text.AppendLine($"Pull request: {card.PullRequestUrl ?? "None"}");
+        text.AppendLine($"Pull request: {card.PullRequestUrl ?? (card.LocalOnly ? WorkItems.WorkItemDetailText.LocalOnlyLabel : "None")}");
         List<string> badges = BoardScreen.Badges(card);
         if (badges.Count > 0)
         {
