@@ -402,6 +402,7 @@ public class RepoAvailabilityTests
         public GitStatusSummary Status(string path) => Note(path, inner.Status(path));
         public int UnpushedCount(string path) => Note(path, inner.UnpushedCount(path));
         public bool HasRemote(string path) => Note(path, inner.HasRemote(path));
+        public Core.Git.RemotesResult Remotes(string path) => Note(path, inner.Remotes(path));
         public GitResult AddAll(string path) => Note(path, inner.AddAll(path));
         public bool HasStagedChanges(string path) => Note(path, inner.HasStagedChanges(path));
         public GitResult Commit(string path, string message) => Note(path, inner.Commit(path, message));
@@ -554,6 +555,25 @@ public class RepoAvailabilityTests
         Assert.Equal(RepoCleanupStatus.Failed, stored.CleanupStatus);
         Assert.Contains("2 commit", stored.CleanupError);
         Assert.Contains("Make safe and release", stored.CleanupError);
+    }
+
+    /// <summary>PR #16 review S2: unreadable remotes are not "local-only"; the copy is held, not reset.</summary>
+    [Fact]
+    public void ResetReleasedCopies_PendingWithUnreadableRemotes_MarksFailed()
+    {
+        using var w = new World();
+        var feature = w.AddFeature(w.Api, null, FeatureStatus.Complete, 69, "john/feature/wi-69");
+        var repo = w.RepoOf(w.GroupA, w.Api);
+        w.Mark(repo, RepoCleanupStatus.Pending, feature.Id);
+        w.Git.Branches[Path.Combine("/a", "api")] = "john/feature/wi-69";
+        w.Git.UnreadableRemotes.Add(Path.Combine("/a", "api"));
+
+        w.Availability().ResetReleasedCopies(new TickReport());
+
+        Assert.Empty(w.Git.Resets);
+        var stored = w.Db.Repos.Single(r => r.Id == repo.Id);
+        Assert.Equal(RepoCleanupStatus.Failed, stored.CleanupStatus);
+        Assert.Contains("could not read the repository's remotes", stored.CleanupError);
     }
 
     [Fact]

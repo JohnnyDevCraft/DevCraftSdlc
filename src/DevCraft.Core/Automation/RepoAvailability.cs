@@ -207,8 +207,16 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
         }
 
         // A repository with no remote keeps its commits on the named branch, in the same repository; switching to the base
-        // leaves that branch in place, so there is nothing to push first (WI-143 R7.4, R10.8).
-        if (current != target && git.HasRemote(path) && git.UnpushedCount(path) is var unpushed and > 0)
+        // leaves that branch in place (ResetToBase never deletes a branch), so there is nothing to push first (WI-143 R7.4,
+        // R10.8). A Git error reading the remotes is never "no remote" (PR #16 review S2).
+        var remotes = current != target ? git.Remotes(path) : null;
+        if (remotes is { Ok: false })
+        {
+            Fail(repo, path, $"DevCraft could not read the repository's remotes in {path}, so the copy was not reset. {remotes.Error} Fix the repository, then Retry.", report);
+            return false;
+        }
+
+        if (remotes is { LocalOnly: false } && git.UnpushedCount(path) is var unpushed and > 0)
         {
             Fail(repo, path, $"Branch {current} in {path} has {unpushed} commit(s) on no remote; push it or use Make safe and release, then Retry.", report);
             return false;

@@ -358,7 +358,14 @@ internal sealed class FakeGitInspector : IGitInspector
 
     public int UnpushedCount(string path) => Unpushed.GetValueOrDefault(path);
 
-    public bool HasRemote(string path) => !LocalOnly.Contains(path);
+    public bool HasRemote(string path) => !LocalOnly.Contains(path) && !UnreadableRemotes.Contains(path);
+
+    /// <summary>Copies whose <c>git remote</c> fails (PR #16 review S2).</summary>
+    public HashSet<string> UnreadableRemotes { get; } = new(StringComparer.Ordinal);
+
+    public Core.Git.RemotesResult Remotes(string path) => UnreadableRemotes.Contains(path)
+        ? Core.Git.RemotesResult.Failed($"git remote failed in {path}: fatal: unable to read config")
+        : new Core.Git.RemotesResult(true, LocalOnly.Contains(path) ? [] : ["origin"], null);
 
     /// <summary>Changing git commands, in order (add, commit, push, checkout).</summary>
     public List<(string Path, string Command)> Commands { get; } = [];

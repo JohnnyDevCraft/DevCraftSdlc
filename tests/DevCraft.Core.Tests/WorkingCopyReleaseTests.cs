@@ -136,6 +136,21 @@ public class WorkingCopyReleaseTests : IDisposable
         Assert.NotNull(_db.Features.Single().RepoId);
     }
 
+    /// <summary>PR #16 review S2: a Git error reading the remotes is never "no remote"; nothing is committed, pushed or released.</summary>
+    [Fact]
+    public void MakeSafe_UnreadableRemotesRefusedAndKeepsCopy()
+    {
+        OnBranch("feature/logo", dirty: true);
+        _git.UnreadableRemotes.Add(_path);
+
+        var result = Release.MakeSafeAndRelease(_feature.Id);
+
+        Assert.False(result.Ok);
+        Assert.Contains("could not read the repository's remotes", result.Error);
+        Assert.Empty(_git.Commands);
+        Assert.NotNull(_db.Features.Single().RepoId);
+    }
+
     [Fact]
     public void MakeSafe_RefusedOnBaseBranch()
     {

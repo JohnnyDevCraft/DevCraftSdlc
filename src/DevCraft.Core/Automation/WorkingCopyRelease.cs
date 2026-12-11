@@ -51,6 +51,13 @@ public sealed class WorkingCopyRelease(DevCraftDbContext db, IGitInspector git, 
             return WorkflowResult.Fail($"Make safe and release needs the copy {path} on the Feature's own branch, not on {target}.");
         }
 
+        // Read before anything is written: a Git error is never "no remote", so it never skips the push (PR #16 review S2).
+        var remotes = git.Remotes(path!);
+        if (!remotes.Ok)
+        {
+            return WorkflowResult.Fail($"DevCraft could not read the repository's remotes, so nothing was committed or pushed. {remotes.Error} The copy is still assigned.");
+        }
+
         var added = git.AddAll(path!);
         if (!added.Ok)
         {
@@ -69,7 +76,7 @@ public sealed class WorkingCopyRelease(DevCraftDbContext db, IGitInspector git, 
 
         // A repository with no remote keeps the commit on the Feature's branch in the same repository; nothing is pushed
         // (WI-143 R7.4, R7.5).
-        var localOnly = !git.HasRemote(path!);
+        var localOnly = remotes.LocalOnly;
         if (!localOnly)
         {
             var pushed = git.PushWithUpstream(path!, feature.Branch!);

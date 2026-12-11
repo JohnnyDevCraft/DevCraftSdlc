@@ -36,6 +36,7 @@ public sealed class GatedGitInspector : IGitInspector
     public GitStatusSummary Status(string path) => _inner.Status(path);
     public int UnpushedCount(string path) => _inner.UnpushedCount(path);
     public bool HasRemote(string path) => _inner.HasRemote(path);
+    public Core.Git.RemotesResult Remotes(string path) => _inner.Remotes(path);
     public GitResult AddAll(string path) => _inner.AddAll(path);
     public bool HasStagedChanges(string path) => _inner.HasStagedChanges(path);
     public GitResult Commit(string path, string message) => _inner.Commit(path, message);

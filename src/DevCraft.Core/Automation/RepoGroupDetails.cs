@@ -55,9 +55,15 @@ public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, st
                 missing = false;
                 target = _availability.BaseBranchFor(path);
                 status = git.Status(path);
-                // A repository with no remote has nothing to push; its branches stay in the copy (WI-143 R7.4).
-                localOnly = !git.HasRemote(path);
-                unpushed = localOnly ? 0 : git.UnpushedCount(path);
+                // A repository with no remote has nothing to push; its branches stay in the copy (WI-143 R7.4). A Git error
+                // is shown as an error, never as "local-only" (PR #16 review S2).
+                var remotes = git.Remotes(path);
+                localOnly = remotes.LocalOnly;
+                unpushed = remotes is { Ok: true, LocalOnly: false } ? git.UnpushedCount(path) : 0;
+                if (!remotes.Ok)
+                {
+                    error = remotes.Error;
+                }
             }
 
             block = _availability.Evaluate(repo, repo.Project.Name, repo.RepoGroup?.Name ?? "");

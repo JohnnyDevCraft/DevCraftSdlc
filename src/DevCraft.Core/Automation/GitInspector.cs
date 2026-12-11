@@ -257,6 +257,14 @@ public sealed partial class GitInspector : IGitInspector
         return exitCode == 0 && !string.IsNullOrWhiteSpace(output);
     }
 
+    public Git.RemotesResult Remotes(string path)
+    {
+        var (exitCode, output) = Run(path, null, ReadOnlyEnvironment, "remote");
+        return exitCode != 0
+            ? Git.RemotesResult.Failed($"git remote failed in {path}: {output.Trim()}")
+            : new Git.RemotesResult(true, output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), null);
+    }
+
     /// <summary>How long a network command (the pull) may run inside the tick gate before it is killed (D3).</summary>
     public static readonly TimeSpan PullTimeout = TimeSpan.FromSeconds(120);
 

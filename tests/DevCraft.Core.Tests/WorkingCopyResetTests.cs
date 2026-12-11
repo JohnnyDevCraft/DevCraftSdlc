@@ -195,6 +195,21 @@ public class WorkingCopyResetTests : IDisposable
         Assert.Empty(_git.Resets);
     }
 
+    /// <summary>PR #16 review S2: unreadable remotes are not "local-only"; Reset refuses rather than discarding unpushed work.</summary>
+    [Fact]
+    public void Reset_UnreadableRemotes_Refused()
+    {
+        _git.Branches[_apiPath] = "operator/experiment";
+        _git.Unpushed[_apiPath] = 3;
+        _git.UnreadableRemotes.Add(_apiPath);
+
+        var result = Reset().Reset(_apiCopy.Id, confirmed: true);
+
+        Assert.False(result.Ok);
+        Assert.Contains("could not read the repository's remotes", result.Error);
+        Assert.Empty(_git.Resets);
+    }
+
     [Fact]
     public void Reset_MissingOrUnrootedPath_Refused()
     {
