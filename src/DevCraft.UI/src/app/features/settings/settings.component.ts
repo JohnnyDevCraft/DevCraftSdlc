@@ -16,6 +16,7 @@ import {
   SituationImportResult,
   ServiceState,
   TerminalsResponse,
+  EditorsResponse,
   ServiceVerb,
   TrelloWatcherView,
 } from '../../core/models';
@@ -339,15 +340,29 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
                 <option [value]="terminal()" selected>{{ terminal() }} (not found)</option>
               }
               @for (t of availableTerminals(); track t.id) {
-                <option [value]="t.id" [selected]="t.id === terminal()">{{ t.name }}{{ t.close === 'Limited' ? ' (window may stay open)' : '' }}</option>
+                <option [value]="t.id" [selected]="t.id === terminal()">{{ t.name }}{{ t.close === 'Limited' ? ' (window may stay open)' : '' }}{{ t.folderSupported === false ? ' (no Open in Terminal)' : '' }}</option>
               }
             </select>
             @if (terminalCloseNote(); as note) {
               <span class="muted small" data-terminal-close>{{ note }}</span>
             }
+            @if (terminalFolderNote(); as note) {
+              <span class="muted small" data-terminal-folder>{{ note }}</span>
+            }
+          </label>
+          <label class="field">
+            <span class="label">Open in VS Code</span>
+            <select name="vsCode" (change)="vsCode.set(selectValue($event))" [disabled]="!editorItems().length">
+              @for (e of editorItems(); track e.id) {
+                <option [value]="e.id" [selected]="e.id === shownEditor()">{{ e.name }}</option>
+              }
+            </select>
+            @if (editorNote(); as note) {
+              <span class="muted small" data-editor-message>{{ note }}</span>
+            }
           </label>
           <div class="field actions left">
-            <button type="button" class="btn ghost small" (click)="loadTerminals()">Rescan terminals</button>
+            <button type="button" class="btn ghost small" data-rescan (click)="rescan()">Rescan</button>
           </div>
           <label class="field"><span class="label">Shell executable</span><input name="shell" [(ngModel)]="c.shell.executable" placeholder="(default: $SHELL)" /></label>
           <label class="field">
@@ -508,6 +523,23 @@ export class SettingsComponent {
   protected readonly terminal = signal('');
   protected readonly availableTerminals = computed(() => (this.terminals()?.terminals ?? []).filter((t) => t.available));
   protected readonly terminalAvailable = computed(() => this.availableTerminals().some((t) => t.id === this.terminal()));
+  /** Why the chosen (or default) terminal cannot be used for Open in Terminal (WI-143 R1.4). */
+  protected readonly terminalFolderNote = computed(() => {
+    const list = this.terminals();
+    const id = this.terminal() || list?.default;
+    return list?.terminals.find((t) => t.id === id)?.message ?? null;
+  });
+
+  // Open in VS Code (editor.vsCode.id; empty means the first install found, WI-143 R1.6)
+  protected readonly editors = signal<EditorsResponse | null>(null);
+  protected readonly vsCode = signal('');
+  protected readonly editorItems = computed(() => this.editors()?.items ?? []);
+  /** The saved install, or the first one found when none is saved: a single install is the only option (R1.1). */
+  protected readonly shownEditor = computed(() => this.vsCode() || this.editorItems()[0]?.id || '');
+  protected readonly editorNote = computed(() => {
+    const list = this.editors();
+    return list?.items.find((e) => e.id === this.shownEditor())?.message ?? list?.message ?? null;
+  });
 
   // Trello watchers (stored by the service, not in AppConfig.json)
   protected readonly watchers = signal<TrelloWatcherView[]>([]);
@@ -557,6 +589,7 @@ export class SettingsComponent {
       this.biModel.set(config.builtInAgents?.model ?? '');
       this.biLevel.set(config.builtInAgents?.thinkingLevel ?? '');
       this.terminal.set(config.terminal?.default ?? '');
+      this.vsCode.set(config.editor?.vsCode?.id ?? '');
       this.saSystem.set(config.situation?.summaryAgent?.system ?? '');
       this.saModel.set(config.situation?.summaryAgent?.model ?? '');
       this.saLevel.set(config.situation?.summaryAgent?.thinkingLevel ?? '');
@@ -575,6 +608,7 @@ export class SettingsComponent {
     }
     void this.loadWatchers();
     void this.loadTerminals();
+    void this.loadEditors();
   }
 
   protected async save(): Promise<void> {
@@ -598,6 +632,7 @@ export class SettingsComponent {
     config.git.branchVariables = variables;
     config.builtInAgents = { ...config.builtInAgents, system: this.biSystem(), model: this.biModel(), thinkingLevel: this.biLevel() };
     config.terminal = { ...config.terminal, default: this.terminal() };
+    config.editor = { vsCode: { id: this.vsCode(), path: config.editor?.vsCode?.path ?? '' } };
     config.situation = {
       ...config.situation,
       summaryAgent: this.saSystem()
@@ -646,6 +681,19 @@ export class SettingsComponent {
       this.dialogs.error(errorMessage(e));
     } finally {
       this.scanning.set(false);
+    }
+  }
+
+  /** One Rescan for both lists (WI-143 R1.7). */
+  protected async rescan(): Promise<void> {
+    await Promise.all([this.loadTerminals(), this.loadEditors()]);
+  }
+
+  protected async loadEditors(): Promise<void> {
+    try {
+      this.editors.set(await this.api.editors());
+    } catch {
+      this.editors.set(null);
     }
   }
 

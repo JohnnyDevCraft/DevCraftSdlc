@@ -158,5 +158,14 @@ public sealed class SettingsEditor(CliSession session, Func<IServiceManager?> se
                 session.Console.WriteStatus($"Installed terminals: {string.Join(", ", found.Terminals.Where(t => t.Available).Select(TerminalLabel.For))}. Platform default: {found.Default ?? "(none)"}.");
             }
         }
+
+        if (group.Fields.Any(f => f.Path == SettingsGroups.VsCode))
+        {
+            ApiResult<DevCraft.Core.Launching.EditorListing> editors = session.Call(ct => session.Client.GetEditorsAsync(ct));
+            if (editors.Value is { } listing)
+            {
+                session.Console.WriteStatus(TerminalLabel.Editors(listing));
+            }
+        }
     }
 }

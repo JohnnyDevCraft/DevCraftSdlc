@@ -20,6 +20,7 @@ internal static class SettingsTestData
           "situation": { "enabled": true, "scale": "weeks", "summaryAgent": { "system": "", "model": "", "thinkingLevel": "" } },
           "logging": { "retentionDays": 14, "maxFileSizeMb": 50, "minimumLevel": "Debug" },
           "terminal": { "default": "terminal" },
+          "editor": { "vsCode": { "id": "vscode:/Applications/Visual Studio Code.app", "path": "/Applications/Visual Studio Code.app" } },
           "assist": { "lastAgent": { "system": "Claude", "model": "opus", "thinkingLevel": "high" } },
           "announce": { "enabled": false },
           "featureTypes": [ "enabler", "bug", "story" ],

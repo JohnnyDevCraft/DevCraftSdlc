@@ -557,6 +557,8 @@ export interface AppConfig {
   situation: { enabled: boolean; scale: SituationScale; summaryAgent?: AgentChoiceSetting };
   logging?: { retentionDays: number; maxFileSizeMb: number; minimumLevel: string };
   terminal?: { default: string };
+  /** Open in VS Code's install (WI-143 R1.5); empty id means the first install found. */
+  editor?: { vsCode: { id: string; path: string } };
   assist?: { lastAgent: AgentChoiceSetting };
   announce?: { enabled: boolean };
   featureTypes: string[];
@@ -826,6 +828,26 @@ export interface TerminalInfo {
   name: string;
   available: boolean;
   close?: TerminalClose;
+  /** Whether Open in Terminal can use it (WI-143 R1.3); older services omit it. */
+  folderSupported?: boolean;
+  /** Why Open in Terminal cannot use it. */
+  message?: string | null;
+}
+
+/** One VS Code install, or a saved one no longer found (WI-143 R1.7). */
+export interface EditorItem {
+  id: string;
+  name: string;
+  path: string;
+  available: boolean;
+  supported: boolean;
+  message: string | null;
+}
+
+export interface EditorsResponse {
+  selected: string;
+  items: EditorItem[];
+  message: string | null;
 }
 
 export interface TerminalsResponse {

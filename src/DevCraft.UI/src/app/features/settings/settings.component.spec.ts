@@ -65,9 +65,19 @@ const watcher = {
   lastError: 'Trello: 429',
 };
 
-async function render() {
+const vsCode = {
+  id: 'vscode:/Applications/Visual Studio Code.app',
+  name: 'Visual Studio Code',
+  path: '/Applications/Visual Studio Code.app',
+  available: true,
+  supported: true,
+  message: null,
+};
+
+async function render(overrides: Record<string, unknown> = {}) {
   const events = new Subject<ServiceEvent>();
   const api = {
+    editors: vi.fn().mockResolvedValue({ selected: '', items: [vsCode], message: null }),
     settings: vi.fn().mockResolvedValue(config()),
     health: vi.fn().mockResolvedValue({ status: 'running', version: '2.0.0' }),
     agentSystems: vi.fn().mockResolvedValue(systems),
@@ -159,6 +169,7 @@ async function render() {
       topLevelSummaries: 1,
       errors: ['log-entries.json: entry 9 has no date'],
     }),
+    ...overrides,
   };
   const dialogs = { confirm: vi.fn().mockResolvedValue(true), info: vi.fn(), error: vi.fn() };
   await TestBed.configureTestingModule({
@@ -504,9 +515,81 @@ describe('Settings', () => {
   it('rescan reloads the terminal list', async () => {
     const { fixture, element, api } = await render();
     const before = api.terminals.mock.calls.length;
-    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Rescan terminals')!.click();
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Rescan')!.click();
     await settle(fixture);
     expect(api.terminals.mock.calls.length).toBe(before + 1);
+  });
+
+  it('single VS Code install is the only option', async () => {
+    const { element } = await render();
+    const select = element.querySelector('select[name="vsCode"]') as HTMLSelectElement;
+    expect(optionValues(element, 'select[name="vsCode"]')).toEqual([vsCode.id]);
+    expect(select.value).toBe(vsCode.id);
+  });
+
+  it('stale saved editor stays selected with message', async () => {
+    const stale = {
+      id: 'vscode:/Users/me/Applications/Visual Studio Code.app',
+      name: 'Visual Studio Code (not found)',
+      path: '/Users/me/Applications/Visual Studio Code.app',
+      available: false,
+      supported: true,
+      message: 'The saved Visual Studio Code installation (/Users/me/Applications/Visual Studio Code.app) was not found.',
+    };
+    const saved = { ...config(), editor: { vsCode: { id: stale.id, path: stale.path } } };
+    const { element } = await render({
+      settings: vi.fn().mockResolvedValue(saved),
+      editors: vi.fn().mockResolvedValue({ selected: stale.id, items: [vsCode, stale], message: null }),
+    });
+    const select = element.querySelector('select[name="vsCode"]') as HTMLSelectElement;
+    expect(select.value).toBe(stale.id);
+    expect(select.selectedOptions[0].textContent).toContain('(not found)');
+    expect(element.querySelector('[data-editor-message]')?.textContent).toContain('was not found');
+  });
+
+  it('rescan reloads both lists and shows messages', async () => {
+    const editors = vi
+      .fn()
+      .mockResolvedValueOnce({ selected: '', items: [vsCode], message: null })
+      .mockResolvedValue({ selected: '', items: [], message: 'No Visual Studio Code installation was found.' });
+    const terminals = vi.fn().mockResolvedValue({
+      platform: 'Linux',
+      default: 'x-terminal-emulator',
+      selected: '',
+      terminals: [
+        {
+          id: 'x-terminal-emulator',
+          name: 'System default',
+          available: true,
+          close: 'OnExit',
+          folderSupported: false,
+          message: 'System default is not supported for Open in Terminal; choose another terminal in Settings.',
+        },
+        { id: 'konsole', name: 'Konsole', available: true, close: 'OnExit', folderSupported: true, message: null },
+      ],
+    });
+    const { fixture, element, api } = await render({ editors, terminals });
+    const before = [api.editors.mock.calls.length, api.terminals.mock.calls.length];
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Rescan')!.click();
+    await settle(fixture);
+    expect([api.editors.mock.calls.length, api.terminals.mock.calls.length]).toEqual([before[0] + 1, before[1] + 1]);
+    expect(element.querySelector('[data-editor-message]')?.textContent).toContain('No Visual Studio Code installation was found.');
+    expect(element.querySelector('[data-terminal-folder]')?.textContent).toContain('not supported for Open in Terminal');
+    const labels = Array.from((element.querySelector('select[name="terminal"]') as HTMLSelectElement).options).map((o) => o.textContent?.trim());
+    expect(labels).toContain('System default (no Open in Terminal)');
+  });
+
+  it('saves the chosen VS Code install', async () => {
+    const second = { ...vsCode, id: 'vscode:/Users/me/Applications/Visual Studio Code.app', name: 'Visual Studio Code (~/Applications)' };
+    const { fixture, element, api } = await render({
+      editors: vi.fn().mockResolvedValue({ selected: '', items: [vsCode, second], message: null }),
+    });
+    const select = element.querySelector('select[name="vsCode"]') as HTMLSelectElement;
+    select.value = second.id;
+    select.dispatchEvent(new Event('change'));
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save settings')!.click();
+    await settle(fixture);
+    expect(api.saveSettings.mock.calls[0][0].editor.vsCode.id).toBe(second.id);
   });
 
   it('links to the Desktop Agent Instructions page', async () => {

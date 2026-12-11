@@ -20,6 +20,9 @@ public sealed partial class DevCraftApiClient
     public Task<ApiResult<TerminalsResponse>> GetTerminalsAsync(CancellationToken cancellationToken = default) =>
         GetAsync<TerminalsResponse>("/api/terminals", cancellationToken);
 
+    public Task<ApiResult<DevCraft.Core.Launching.EditorListing>> GetEditorsAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<DevCraft.Core.Launching.EditorListing>("/api/editors", cancellationToken);
+
     public Task<ApiResult<AgentScanResult>> RescanAgentSystemsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<AgentScanResult>(HttpMethod.Post, "/api/agent-systems/scan", null, cancellationToken);
 

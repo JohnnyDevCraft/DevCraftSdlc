@@ -36,6 +36,7 @@ import {
   SummarizeResult,
   SummaryType,
   TerminalsResponse,
+  EditorsResponse,
   AssistLaunchRequest,
   ServiceLogPage,
   ServiceLogQuery,
@@ -464,6 +465,11 @@ export class ApiService {
   /** The terminals the service can open on this platform, and the current choice (R12). */
   terminals(): Promise<TerminalsResponse> {
     return this.get('/api/terminals');
+  }
+
+  /** VS Code installs, discovered on every call (WI-143 R1.7). */
+  editors(): Promise<EditorsResponse> {
+    return this.get('/api/editors');
   }
 
   serviceLogDates(): Promise<string[]> {
