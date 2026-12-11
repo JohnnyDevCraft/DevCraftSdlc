@@ -30,12 +30,15 @@ import {
   ProjectImportResult,
   ProjectLinks,
   FeatureMoveTarget,
+  RepoGroup,
   RepoGroupDetails,
   RepoResetPreview,
   RepoScanReport,
   SummarizeResult,
   SummaryType,
   TerminalsResponse,
+  LaunchRequest,
+  LaunchTargets,
   EditorsResponse,
   AssistLaunchRequest,
   ServiceLogPage,
@@ -429,6 +432,25 @@ export class ApiService {
   /** Scans a Repo Group folder again: adds new working copies and marks missing ones (R7). */
   rescanRepoGroup(id: string): Promise<RepoScanReport> {
     return this.post(`/api/repo-groups/${id}/rescan`);
+  }
+
+  /** Locks a Repo Group: no new assignment until unlocked; existing holders keep their copies (WI-143 R4). */
+  lockRepoGroup(id: string, note: string | null): Promise<RepoGroup> {
+    return this.post(`/api/repo-groups/${id}/lock`, { note });
+  }
+
+  unlockRepoGroup(id: string): Promise<RepoGroup> {
+    return this.post(`/api/repo-groups/${id}/unlock`);
+  }
+
+  /** Opens VS Code or a terminal at a stored copy on the service's machine (WI-143 R2). */
+  launch(request: LaunchRequest): Promise<{ launched: boolean; message: string }> {
+    return this.post('/api/launch', request);
+  }
+
+  /** The copies a Feature can open and whether each app can (WI-143 A3). */
+  launchTargets(featureId: string): Promise<LaunchTargets> {
+    return this.get(`/api/features/${featureId}/launch-targets`);
   }
 
   /** The group's copies with live Git state and holders (WI-6 Req 21). Read-only. */

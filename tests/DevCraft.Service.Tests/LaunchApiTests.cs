@@ -100,7 +100,7 @@ public class LaunchApiTests : IClassFixture<ServiceFactory>, IDisposable
         var after = _factory.WithDb(db => db.Features.Where(f => f.Id == featureId).Select(f => new { f.RepoId, f.Branch, f.Status, f.StatusChangedAt, f.RunRequested }).Single());
         Assert.Equal(before, after);
         Assert.Equal(runsBefore, _factory.WithDb(db => db.AgentRuns.Count()));
-        Assert.Empty(_factory.Launcher.Launches.Where(l => l.WorkingDirectory == all[0].Path));
+        Assert.DoesNotContain(_factory.Launcher.Launches, l => l.WorkingDirectory == all[0].Path);
     }
 
     [Fact]

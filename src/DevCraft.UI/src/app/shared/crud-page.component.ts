@@ -16,6 +16,13 @@ export interface ColumnDef {
 
 type Row = Record<string, unknown> & { id: string };
 
+/** What a row-actions template receives: the row, and the page's Edit and Delete flows. */
+export interface RowActionsContext {
+  $implicit: Row;
+  edit: (row: Row) => void;
+  remove: (row: Row) => Promise<void>;
+}
+
 /** A list with create / edit / delete for one of the service's generic CRUD routes. */
 @Component({
   selector: 'dc-crud-page',
@@ -79,9 +86,9 @@ type Row = Record<string, unknown> & { id: string };
                 @if (!readOnly() || rowActions()) {
                   <td class="right nowrap">
                     @if (rowActions(); as actions) {
-                      <ng-container *ngTemplateOutlet="actions; context: { $implicit: row }" />
+                      <ng-container *ngTemplateOutlet="actions; context: { $implicit: row, edit: editRow, remove: removeRow }" />
                     }
-                    @if (!readOnly()) {
+                    @if (!readOnly() && !replaceRowButtons()) {
                       <button type="button" class="btn ghost small" (click)="edit(row)">Edit</button>
                       <button type="button" class="btn danger-ghost small" (click)="remove(row)">Delete</button>
                     }
@@ -112,8 +119,13 @@ export class CrudPageComponent {
   readonly defaults = input<Record<string, unknown> | (() => Record<string, unknown>)>({});
   readonly readOnly = input(false);
   readonly changed = output<void>();
-  /** extra buttons for each row, before Edit and Delete; the row is the template's implicit context */
-  readonly rowActions = input<TemplateRef<{ $implicit: Row }> | null>(null);
+  /**
+   * extra buttons for each row, before Edit and Delete; the row is the template's implicit context, and edit and remove
+   * open the page's own Edit and Delete flows
+   */
+  readonly rowActions = input<TemplateRef<RowActionsContext> | null>(null);
+  /** the rowActions template replaces the Edit and Delete buttons, for a row menu that holds them (WI-143 D3) */
+  readonly replaceRowButtons = input(false);
   /** the service's response to a create */
   readonly created = output<unknown>();
 
@@ -145,6 +157,9 @@ export class CrudPageComponent {
     const defaults = this.defaults();
     this.editing.set(structuredClone(typeof defaults === 'function' ? defaults() : defaults));
   }
+
+  protected readonly editRow = (row: Row): void => this.edit(row);
+  protected readonly removeRow = (row: Row): Promise<void> => this.remove(row);
 
   protected edit(row: Row): void {
     this.editing.set(structuredClone(row));

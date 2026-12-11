@@ -6,6 +6,7 @@ import { ApiError, ApiService } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
 import { WorkItemDetail } from '../../core/models';
+import { FeatureActionsService, availableActions, featureActionLabels } from '../board/feature-actions.service';
 
 function item(extra: Partial<WorkItemDetail> = {}): WorkItemDetail {
   return {
@@ -460,3 +461,96 @@ describe('WorkItemDetail last error and repo groups', () => {
   });
 });
 
+
+describe('WorkItemDetail Feature row menu', () => {
+  const row = {
+    id: 'f1',
+    name: 'Login API',
+    status: 'Blocked' as const,
+    branch: 'feature/login',
+    pullRequestUrl: null,
+    project: 'Api',
+    workingCopy: '/a/api',
+    repoGroup: 'A',
+    running: false,
+    isActive: false,
+    waitingForOperator: true,
+    runRequested: false,
+  };
+
+  async function renderMenu() {
+    const api = { workItem: vi.fn().mockResolvedValue(item({ features: [row] })), list: vi.fn().mockResolvedValue([]) };
+    const actions = { perform: vi.fn().mockResolvedValue(true), release: vi.fn().mockResolvedValue(true) };
+    await TestBed.configureTestingModule({
+      imports: [WorkItemDetailComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ApiService, useValue: api },
+        { provide: EventsService, useValue: { messages: new Subject() } },
+        { provide: FeatureActionsService, useValue: actions },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(WorkItemDetailComponent);
+    fixture.componentRef.setInput('id', 'w1');
+    const settle = async () => {
+      for (let i = 0; i < 3; i++) {
+        await new Promise((r) => setTimeout(r));
+        fixture.detectChanges();
+      }
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    fixture.detectChanges();
+    await settle();
+    const element = fixture.nativeElement as HTMLElement;
+    const open = async () => {
+      (element.querySelector('[data-feature-menu] button[aria-haspopup="menu"]') as HTMLButtonElement).click();
+      await settle();
+      return Array.from(element.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[];
+    };
+    return { element, api, actions, open, settle };
+  }
+
+  it('row menu replaces Release copy and lists the same actions as the details view', async () => {
+    const { element, open } = await renderMenu();
+
+    expect(element.querySelector('[data-release-copy]')).toBeNull();
+    const labels = (await open()).map((b) => b.textContent?.trim());
+    const expected = availableActions({ ...row }).map((a) => featureActionLabels[a]);
+    expect(labels).toEqual(expected);
+    expect(labels).toContain('Release working copy');
+    expect(labels).toContain('Open in VS Code');
+  });
+
+  it('Release Copy from the menu confirms, offers Make safe and release, then reloads the Work Item', async () => {
+    const { api, actions, open, settle } = await renderMenu();
+
+    (await open()).find((b) => b.textContent?.trim() === 'Release working copy')!.click();
+    await settle();
+
+    // The shared release flow confirms and offers Make safe and release on a refusal (feature-actions.service).
+    expect(actions.release).toHaveBeenCalledWith(expect.objectContaining({ id: 'f1', branch: 'feature/login', workingCopy: '/a/api' }));
+    expect(api.workItem).toHaveBeenCalledTimes(2);
+  });
+
+  it('Run from the menu uses existing eligibility and refreshes the row', async () => {
+    const { api, actions, open, settle } = await renderMenu();
+
+    (await open()).find((b) => b.textContent?.trim() === 'Run')!.click();
+    await settle();
+
+    expect(actions.perform).toHaveBeenCalledWith('run', expect.objectContaining({ id: 'f1', status: 'Blocked' }));
+    expect(api.workItem).toHaveBeenCalledTimes(2);
+  });
+
+  it('layout smoke: row keeps one-line structure and menu cell is right-aligned; feature link still navigates', async () => {
+    const { element } = await renderMenu();
+
+    const tr = element.querySelector('tbody tr') as HTMLTableRowElement;
+    expect(tr.cells.length).toBe(7);
+    const cell = tr.cells[6];
+    expect(cell.classList).toContain('cell-actions');
+    expect(cell.querySelector('button')?.getAttribute('aria-label')).toBe('Actions for Login API');
+    expect(tr.cells[0].querySelector('a')?.getAttribute('href')).toBe('/features/f1');
+  });
+});

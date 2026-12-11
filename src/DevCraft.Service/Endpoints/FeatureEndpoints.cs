@@ -190,50 +190,11 @@ public static class FeatureEndpoints
             report is null ? null : new BoardReport(report.At, report.DirtyCopies, report.Errors)));
     }
 
-    /// <summary>
-    /// A card with the Run rule and, for a blocked Feature, the blocked-state reason from the scheduler's own rules
-    /// (WI-133 TASK-031). A blocked Feature waits for the operator's Run when Run would be accepted and nothing else will
-    /// start a resolver.
-    /// </summary>
+    /// <summary>A card with the shared Run rule and blocked-state reason (<see cref="FeatureRunWait"/>).</summary>
     private static FeatureCard Card(Feature feature, TickReport? report, List<Agent> agents, DevCraftDbContext db, AutomationOptions options)
     {
-        if (feature.Status != FeatureStatus.Blocked)
-        {
-            return Card(feature, report, WaitingForOperator(feature, agents));
-        }
-
-        var facts = BlockedState.Facts(db, feature, options.MaxBlockResolutionAttempts);
-        var reason = BlockedState.Reason(facts);
-        var waiting = BlockedState.RunRefusal(facts) is null
-                      && reason is BlockedReason.WaitingForRun or BlockedReason.LimitReached or BlockedReason.AwaitingOperator;
-        return Card(feature, report, waiting) with { BlockedReason = reason };
-    }
-
-    /// <summary>
-    /// A step that waits for the operator's Run (UI-9, UI-16). A Feature with no working copy can be Run: the allocator
-    /// gives it a copy only after Run is pressed (AFC-10), so requiring a copy here meant Run never appeared (WI-4 R3.4).
-    /// </summary>
-    private static bool WaitingForOperator(Feature feature, List<Agent> agents)
-    {
-        if (feature.IsActive || feature.RunRequested || !FeatureLifecycle.IsOpen(feature.Status)
-            || feature.Status is FeatureStatus.Approval)
-        {
-            return false;
-        }
-
-        var agent = agents.FirstOrDefault(a => a.Status == feature.Status && a.ProjectId == feature.ProjectId)
-                    ?? agents.FirstOrDefault(a => a.Status == feature.Status && a.ProjectId == null);
-        if (agent is null)
-        {
-            return false;
-        }
-
-        return feature.WorkItem.AutomationLevel switch
-        {
-            AutomationLevel.None => true,
-            AutomationLevel.Gated => agent.Gated,
-            _ => false,
-        };
+        var (waiting, reason) = FeatureRunWait.For(feature, agents, db, options.MaxBlockResolutionAttempts);
+        return reason is null ? Card(feature, report, waiting) : Card(feature, report, waiting) with { BlockedReason = reason };
     }
 
     private static FeatureCard Card(Feature f, TickReport? report, bool waitingForOperator) => new(

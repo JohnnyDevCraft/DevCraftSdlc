@@ -1143,3 +1143,76 @@ pre.instructions {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* Three-dot row menus and launch buttons (WI-143 R2, R3, R4.1) */
+.action-menu {
+  position: relative;
+  display: inline-block;
+}
+.action-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 4px;
+  text-align: left;
+}
+.action-menu-list.up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.action-menu-item {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.action-menu-item:hover,
+.action-menu-item:focus-visible {
+  background: var(--surface-2, rgba(127, 127, 127, 0.12));
+  outline: none;
+}
+.action-menu-item[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.action-menu-item.danger {
+  color: var(--danger, #d14343);
+}
+.cell-actions {
+  text-align: right;
+  white-space: nowrap;
+  width: 1%;
+}
+.launch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.launch-row .launch-buttons {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px;
+}
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}

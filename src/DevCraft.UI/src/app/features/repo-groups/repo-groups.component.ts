@@ -6,10 +6,11 @@ import { Project, RepoGroup, RepoScanReport } from '../../core/models';
 import { ColumnDef, CrudPageComponent } from '../../shared/crud-page.component';
 import { FieldDef } from '../../shared/field-form.component';
 import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component';
+import { ActionMenuComponent, ActionMenuItem } from '../../shared/action-menu.component';
 
 @Component({
   selector: 'dc-repo-groups',
-  imports: [CrudPageComponent, AiAssistButtonComponent],
+  imports: [CrudPageComponent, AiAssistButtonComponent, ActionMenuComponent],
   template: `
     <header class="page-head">
       <div>
@@ -51,11 +52,8 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
           </ul>
         </section>
       }
-      <ng-template #groupActions let-row>
-        <button type="button" class="btn ghost small" (click)="details(row.id)">Details</button>
-        <button type="button" class="btn ghost small" (click)="rescan(row.id)" [disabled]="scanning() === row.id">
-          {{ scanning() === row.id ? 'Scanning…' : 'Rescan Repos' }}
-        </button>
+      <ng-template #groupActions let-row let-edit="edit" let-remove="remove">
+        <dc-action-menu [items]="groupMenu(row)" [label]="'Actions for ' + row.name" (picked)="groupAction($event, row, edit, remove)" />
       </ng-template>
       <dc-crud-page
         title="Repo Groups"
@@ -65,6 +63,7 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
         [columns]="groupColumns"
         [defaults]="{ name: '', path: '', forPrs: false, sortOrder: groups().length }"
         [rowActions]="groupActions"
+        [replaceRowButtons]="true"
         (created)="groupCreated($event)"
         (changed)="loadLookups()"
       />
@@ -103,7 +102,8 @@ export class RepoGroupsComponent {
 
   protected readonly groupColumns: ColumnDef[] = [
     { key: 'sortOrder', label: 'Order' },
-    { key: 'name', label: 'Name' },
+    // Locked is a manual hold, shown apart from copy availability (WI-143 R4.4); the note is on group details.
+    { key: 'name', label: 'Name', badge: (r) => (r['isLocked'] ? 'Locked' : null) },
     { key: 'path', label: 'Path' },
     { key: 'forPrs', label: 'For PRs', format: (r) => (r['forPrs'] ? 'Yes' : 'No') },
   ];
@@ -129,8 +129,80 @@ export class RepoGroupsComponent {
     ];
   });
 
+  /** Menus by row state, so each check returns the same array for an unchanged row. */
+  private readonly menus = new Map<string, ActionMenuItem[]>();
+
   constructor() {
     void this.loadLookups();
+  }
+
+  /** Details, Rescan Repos, Edit, Delete and Lock / Unlock (WI-143 D3, R4.1). */
+  protected groupMenu(row: Record<string, unknown>): ActionMenuItem[] {
+    const locked = !!row['isLocked'];
+    const scanning = this.scanning() === row['id'];
+    const key = `${locked}:${scanning}`;
+    let items = this.menus.get(key);
+    if (!items) {
+      items = [
+        { id: 'details', label: 'Details' },
+        { id: 'rescan', label: scanning ? 'Scanning…' : 'Rescan Repos', disabled: scanning, reason: 'A scan is running.' },
+        { id: 'edit', label: 'Edit' },
+        { id: 'delete', label: 'Delete', danger: true },
+        locked ? { id: 'unlock', label: 'Unlock Repo Group' } : { id: 'lock', label: 'Lock Repo Group' },
+      ];
+      this.menus.set(key, items);
+    }
+    return items;
+  }
+
+  protected async groupAction(
+    action: string,
+    row: Record<string, unknown> & { id: string },
+    edit: (row: Record<string, unknown> & { id: string }) => void,
+    remove: (row: Record<string, unknown> & { id: string }) => Promise<void>,
+  ): Promise<void> {
+    switch (action) {
+      case 'details':
+        return this.details(row.id);
+      case 'rescan':
+        return this.rescan(row.id);
+      case 'edit':
+        return edit(row);
+      case 'delete':
+        return remove(row);
+      case 'lock':
+        return this.lock(row.id, String(row['name'] ?? ''));
+      case 'unlock':
+        return this.unlock(row.id, String(row['name'] ?? ''));
+    }
+  }
+
+  /** Lock asks for an optional note; it stops new assignments only, existing holders keep their copies (R4.2, R4.8). */
+  private async lock(id: string, name: string): Promise<void> {
+    const note = await this.dialogs.prompt(
+      `Lock Repo Group "${name}"? DevCraft assigns no new work to it until it is unlocked. Work already in it keeps its copies. Add an optional note.`,
+      { title: 'Lock Repo Group', confirmLabel: 'Lock', placeholder: 'Why it is locked (optional)' },
+    );
+    if (note === null) return;
+    await this.lockChange(() => this.api.lockRepoGroup(id, note.trim() || null));
+  }
+
+  private async unlock(id: string, name: string): Promise<void> {
+    const ok = await this.dialogs.confirm(`Unlock Repo Group "${name}"? It becomes eligible for new work on the next automation pass.`, {
+      title: 'Unlock Repo Group',
+      confirmLabel: 'Unlock',
+    });
+    if (!ok) return;
+    await this.lockChange(() => this.api.unlockRepoGroup(id));
+  }
+
+  private async lockChange(send: () => Promise<unknown>): Promise<void> {
+    try {
+      await send();
+      await this.refresh();
+    } catch (e) {
+      this.dialogs.error(errorMessage(e));
+    }
   }
 
   async loadLookups(): Promise<void> {

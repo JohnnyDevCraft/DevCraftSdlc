@@ -1,5 +1,6 @@
 using DevCraft.Core.Api.Contracts;
 using DevCraft.Core;
+using DevCraft.Core.Automation;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Workflow;
@@ -33,7 +34,7 @@ public static class WorkItemEndpoints
             return Results.Ok(list.Select(w => Summary(w, counts.GetValueOrDefault(w.Id), runs[w.Id].ToList(), links[w.Id].ToList())));
         });
 
-        items.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator) =>
+        items.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options) =>
         {
             await using var db = await factory.CreateDbContextAsync();
             var item = await db.WorkItems.AsNoTracking().Include(w => w.Projects).ThenInclude(p => p.Project).FirstOrDefaultAsync(w => w.Id == id);
@@ -42,9 +43,10 @@ public static class WorkItemEndpoints
                 return ApiResults.NotFound("Work Item");
             }
 
-            var features = await db.Features.AsNoTracking().Include(f => f.Project).Include(f => f.Repo).ThenInclude(r => r!.RepoGroup)
+            var features = await db.Features.AsNoTracking().Include(f => f.Project).Include(f => f.WorkItem).Include(f => f.Repo).ThenInclude(r => r!.RepoGroup)
                 .Where(f => f.WorkItemId == id)
                 .ToListAsync();
+            var agents = await db.Agents.AsNoTracking().ToListAsync();
             var runs = await OpenRuns(db, id);
             var running = runs.Where(r => r.FeatureId != null).Select(r => r.FeatureId!.Value).ToHashSet();
             var waitReasons = item.InitPlan != null && coordinator.LastReport?.WaitReasons.TryGetValue(id, out var reasons) == true
@@ -89,7 +91,11 @@ public static class WorkItemEndpoints
                     f.Project.Name,
                     f.Repo?.RepoGroup?.Name,
                     f.Repo is null ? null : Core.Automation.WorkingCopyAllocator.PathOf(f.Repo),
-                    running.Contains(f.Id))).ToList()));
+                    running.Contains(f.Id),
+                    f.IsActive,
+                    FeatureRunWait.For(f, agents, db, options.MaxBlockResolutionAttempts).Waiting,
+                    f.RunRequested,
+                    LocalMergeStatus: f.LocalMergeStatus)).ToList()));
         });
 
         // Hides the error shown on work item detail, only when it is still the current one (WI-4 R2.2, R2.3).

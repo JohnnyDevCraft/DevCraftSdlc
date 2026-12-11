@@ -3,6 +3,7 @@ import { ApiError, ApiService } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { FeatureCard } from '../../core/models';
 import { FeatureActionsService, availableActions } from './feature-actions.service';
+import eligibility from '../../../../../../tests/fixtures/feature-action-eligibility.json';
 
 function card(extra: Partial<FeatureCard> = {}): FeatureCard {
   return {
@@ -45,6 +46,59 @@ function setup(confirm: boolean) {
 }
 
 describe('FeatureActionsService', () => {
+  it('availableActions matches the shared eligibility fixture', () => {
+    for (const row of eligibility.rows) {
+      const state = card({
+        status: row.card.status as FeatureCard['status'],
+        isActive: row.card.isActive,
+        waitingForOperator: row.card.waitingForOperator,
+        workingCopy: row.card.workingCopy ? '/repos/g1/api' : null,
+        canMergeLocally: row.card.canMergeLocally,
+      });
+      expect([row.name, availableActions(state)]).toEqual([row.name, row.actions]);
+    }
+  });
+
+  it('launch opens the only copy directly and asks with the own copy first when there are several', async () => {
+    const api = {
+      launchTargets: vi
+        .fn()
+        .mockResolvedValueOnce({ featureId: 'f1', copies: [{ repoId: 'r1', project: 'Api', path: '/g/api', own: true, exists: true }], vsCode: { enabled: true }, terminal: { enabled: true } })
+        .mockResolvedValue({
+          featureId: 'f1',
+          copies: [
+            { repoId: 'r1', project: 'Api', path: '/g/api', own: true, exists: true },
+            { repoId: 'r2', project: 'Web', path: '/g/web', own: false, exists: true },
+          ],
+          vsCode: { enabled: true },
+          terminal: { enabled: true },
+        }),
+      launch: vi.fn().mockResolvedValue({ launched: true, message: 'Opened' }),
+    };
+    const dialogs = { confirm: vi.fn(), info: vi.fn(), error: vi.fn(), prompt: vi.fn(), choose: vi.fn().mockResolvedValue('r2') };
+    TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: api }, { provide: DialogService, useValue: dialogs }] });
+    const service = TestBed.inject(FeatureActionsService);
+
+    expect(await service.perform('open-vscode', card({ workingCopy: '/g/api' }))).toBe(false);
+    expect(api.launch).toHaveBeenLastCalledWith({ target: 'vscode', featureId: 'f1', repoId: 'r1' });
+    await service.perform('open-terminal', card({ workingCopy: '/g/api' }));
+    expect(dialogs.choose.mock.calls[0][1].map((o: { value: string }) => o.value)).toEqual(['r1', 'r2']);
+    expect(api.launch).toHaveBeenLastCalledWith({ target: 'terminal', featureId: 'f1', repoId: 'r2' });
+  });
+
+  it('launch refusal shows the service reason', async () => {
+    const api = {
+      launchTargets: vi.fn().mockResolvedValue({ featureId: 'f1', copies: [{ repoId: 'r1', project: 'Api', path: '/g/api', own: true, exists: true }], vsCode: { enabled: true }, terminal: { enabled: true } }),
+      launch: vi.fn().mockRejectedValue(new ApiError(409, 'The folder /g/api does not exist.', null)),
+    };
+    const dialogs = { confirm: vi.fn(), info: vi.fn(), error: vi.fn(), prompt: vi.fn(), choose: vi.fn() };
+    TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: api }, { provide: DialogService, useValue: dialogs }] });
+
+    await TestBed.inject(FeatureActionsService).perform('open-vscode', card({ workingCopy: '/g/api' }));
+
+    expect(dialogs.error).toHaveBeenCalledWith('The folder /g/api does not exist.');
+  });
+
   it('offers Move to Approval and Move to Complete on Implementation', () => {
     expect(availableActions(card())).toEqual(expect.arrayContaining(['move-approval', 'move-complete']));
     for (const status of ['Planning', 'Approval', 'Blocked', 'Complete'] as const) {

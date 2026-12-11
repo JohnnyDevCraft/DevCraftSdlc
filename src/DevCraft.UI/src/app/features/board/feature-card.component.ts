@@ -1,7 +1,7 @@
 import { Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FeatureCard, blockedReasonText } from '../../core/models';
-import { FeatureAction, availableActions } from './feature-actions.service';
+import { FeatureAction, availableActions, featureActionLabels, isLaunchAction } from './feature-actions.service';
 
 @Component({
   selector: 'dc-feature-card',
@@ -72,20 +72,11 @@ export class FeatureCardComponent {
   readonly showAssignment = input(true);
   readonly action = output<FeatureAction>();
 
-  protected readonly actions = computed(() => availableActions(this.card()));
+  protected readonly actions = computed(() => availableActions(this.card()).filter((a) => !isLaunchAction(a)));
 
   protected readonly reasons = blockedReasonText;
 
-  protected readonly labels: Record<FeatureAction, string> = {
-    run: 'Run',
-    unblock: 'Unblock',
-    complete: 'Complete',
-    return: 'Return to Implementation',
-    'move-approval': 'Move to Approval',
-    'move-complete': 'Move to Complete',
-    cancel: 'Cancel',
-    release: 'Release working copy',
-  };
+  protected readonly labels = featureActionLabels;
 
   protected buttonClass(a: FeatureAction): string {
     switch (a) {

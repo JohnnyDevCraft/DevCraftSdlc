@@ -21,7 +21,10 @@ const scan = {
   existing: 0,
 };
 
-const groups = [{ id: 'g1', name: 'Main', path: '/src', forPrs: false, sortOrder: 0 }];
+let groups: Record<string, unknown>[] = [];
+beforeEach(() => {
+  groups = [{ id: 'g1', name: 'Main', path: '/src', forPrs: false, sortOrder: 0, isLocked: false, lockNote: null }];
+});
 const repos = [
   { id: 'r1', projectId: 'p1', repoGroupId: 'g1', folderName: 'api', missing: false },
   { id: 'r2', projectId: 'p1', repoGroupId: 'g1', folderName: 'old', missing: true },
@@ -34,8 +37,10 @@ async function render() {
     ),
     create: vi.fn().mockResolvedValue({ group: groups[0], scan }),
     rescanRepoGroup: vi.fn().mockResolvedValue(scan),
+    lockRepoGroup: vi.fn().mockResolvedValue({}),
+    unlockRepoGroup: vi.fn().mockResolvedValue({}),
   };
-  const dialogs = { confirm: vi.fn().mockResolvedValue(true), info: vi.fn(), error: vi.fn() };
+  const dialogs = { confirm: vi.fn().mockResolvedValue(true), info: vi.fn(), error: vi.fn(), prompt: vi.fn().mockResolvedValue('release freeze') };
   await TestBed.configureTestingModule({
     imports: [RepoGroupsComponent],
     providers: [
@@ -47,7 +52,17 @@ async function render() {
   const fixture = TestBed.createComponent(RepoGroupsComponent);
   fixture.detectChanges();
   await settle(fixture);
-  return { fixture, element: fixture.nativeElement as HTMLElement, api };
+  return { fixture, element: fixture.nativeElement as HTMLElement, api, dialogs };
+}
+
+/** Opens the first group row's menu and returns its item labelled text. */
+async function groupMenuItem(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }, element: HTMLElement, text: string): Promise<HTMLButtonElement> {
+  const page = element.querySelectorAll('dc-crud-page')[0] as HTMLElement;
+  (page.querySelector('tbody button[aria-haspopup="menu"]') as HTMLButtonElement).click();
+  await settle(fixture);
+  const found = Array.from(page.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent?.trim() === text);
+  expect(found, text).toBeTruthy();
+  return found as HTMLButtonElement;
 }
 
 async function settle(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }) {
@@ -86,7 +101,7 @@ describe('RepoGroups', () => {
 
   it('rescan action calls the API and shows the report', async () => {
     const { fixture, element, api } = await render();
-    button(element, 'Rescan Repos').click();
+    (await groupMenuItem(fixture, element, 'Rescan Repos')).click();
     await settle(fixture);
     expect(api.rescanRepoGroup).toHaveBeenCalledWith('g1');
     expect(element.querySelector('[data-scan-report]')?.textContent).toContain('1 linked');
@@ -105,11 +120,42 @@ describe('RepoGroups', () => {
     expect(row?.querySelector('[data-ai-assist]')).toBeTruthy();
   });
   it('offers Details on a group row and navigates to it', async () => {
-    const { element } = await render();
+    const { fixture, element } = await render();
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
-    button(element.querySelectorAll('dc-crud-page')[0] as HTMLElement, 'Details').click();
+    (await groupMenuItem(fixture, element, 'Details')).click();
 
     expect(navigate).toHaveBeenCalledWith(['/repo-groups', 'g1']);
+  });
+
+  it('group menu holds Details, Rescan Repos, Edit, Delete and Lock; locked group shows Unlock and a Locked badge', async () => {
+    const { fixture, element, api, dialogs } = await render();
+    const page = element.querySelectorAll('dc-crud-page')[0] as HTMLElement;
+    expect(page.querySelector('tbody tr')?.querySelectorAll(':scope > td:last-child > button:not([aria-haspopup])').length).toBe(0);
+    (await groupMenuItem(fixture, element, 'Lock Repo Group')).click();
+    await settle(fixture);
+    const labels = Array.from(page.querySelectorAll('[role="menuitem"]')).map((b) => b.textContent?.trim());
+    expect(labels).toEqual([]);
+    expect(dialogs.prompt).toHaveBeenCalled();
+    expect(api.lockRepoGroup).toHaveBeenCalledWith('g1', 'release freeze');
+
+    TestBed.resetTestingModule();
+    groups = [{ id: 'g1', name: 'Main', path: '/src', forPrs: false, sortOrder: 0, isLocked: true, lockNote: 'release freeze' }];
+    const locked = await render();
+    const lockedPage = locked.element.querySelectorAll('dc-crud-page')[0] as HTMLElement;
+    expect(lockedPage.querySelector('tbody tr .badge')?.textContent?.trim()).toBe('Locked');
+    (lockedPage.querySelector('tbody button[aria-haspopup="menu"]') as HTMLButtonElement).click();
+    await settle(locked.fixture);
+    expect(Array.from(lockedPage.querySelectorAll('[role="menuitem"]')).map((b) => b.textContent?.trim())).toEqual([
+      'Details',
+      'Rescan Repos',
+      'Edit',
+      'Delete',
+      'Unlock Repo Group',
+    ]);
+    (Array.from(lockedPage.querySelectorAll('[role="menuitem"]')).at(-1) as HTMLButtonElement).click();
+    await settle(locked.fixture);
+    expect(locked.dialogs.confirm).toHaveBeenCalled();
+    expect(locked.api.unlockRepoGroup).toHaveBeenCalledWith('g1');
   });
 });

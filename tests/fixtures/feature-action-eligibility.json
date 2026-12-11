@@ -1,0 +1,13 @@
+{
+  "description": "WI-143 R3.5, D4: Feature states and the actions both clients offer, in order. Read by feature-actions.service.spec.ts (UI) and FeatureActionEligibilityParityTests (CLI). Action ids are the UI's; the CLI maps them to FeatureAction values.",
+  "rows": [
+    { "name": "Research waiting for Run, no copy", "card": { "status": "Research", "isActive": false, "waitingForOperator": true, "workingCopy": false, "canMergeLocally": false }, "actions": ["run", "cancel"] },
+    { "name": "Research running with a copy", "card": { "status": "Research", "isActive": true, "waitingForOperator": false, "workingCopy": true, "canMergeLocally": false }, "actions": ["cancel", "open-vscode", "open-terminal"] },
+    { "name": "Implementation with a copy", "card": { "status": "Implementation", "isActive": false, "waitingForOperator": false, "workingCopy": true, "canMergeLocally": false }, "actions": ["move-approval", "move-complete", "cancel", "release", "open-vscode", "open-terminal"] },
+    { "name": "Blocked waiting for Run with a copy", "card": { "status": "Blocked", "isActive": false, "waitingForOperator": true, "workingCopy": true, "canMergeLocally": false }, "actions": ["run", "unblock", "cancel", "release", "open-vscode", "open-terminal"] },
+    { "name": "Approval remote-backed", "card": { "status": "Approval", "isActive": false, "waitingForOperator": false, "workingCopy": true, "canMergeLocally": false }, "actions": ["complete", "return", "cancel", "release", "open-vscode", "open-terminal"] },
+    { "name": "Approval local-only, mergeable", "card": { "status": "Approval", "isActive": false, "waitingForOperator": false, "workingCopy": true, "canMergeLocally": true }, "actions": ["complete", "return", "merge-locally", "cancel", "release", "open-vscode", "open-terminal"] },
+    { "name": "Complete with a copy", "card": { "status": "Complete", "isActive": false, "waitingForOperator": false, "workingCopy": true, "canMergeLocally": false }, "actions": ["release", "open-vscode", "open-terminal"] },
+    { "name": "Canceled without a copy", "card": { "status": "Canceled", "isActive": false, "waitingForOperator": false, "workingCopy": false, "canMergeLocally": false }, "actions": [] }
+  ]
+}
