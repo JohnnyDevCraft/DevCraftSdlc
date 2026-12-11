@@ -208,7 +208,7 @@ public static class FeatureEndpoints
 
     /// <summary>The local-only label and merge state (WI-143 R8.4, R9.1).</summary>
     private static FeatureCard Local(FeatureCard card, Feature feature, DevCraft.Core.Git.ILocalGit localGit) =>
-        card with { LocalOnly = DevCraft.Core.Git.LocalOnlyProbe.IsLocalOnly(feature, localGit), LocalMergeStatus = feature.LocalMergeStatus };
+        card with { LocalOnly = DevCraft.Core.Git.LocalOnlyProbe.IsLocalOnly(feature, localGit, DevCraft.Core.Git.RemoteDisplayCache.Shared), LocalMergeStatus = feature.LocalMergeStatus };
 
     /// <summary>The local-only label plus the one Merge Locally flag both clients read (WI-143 R10.10).</summary>
     private static FeatureCard Local(FeatureCard card, Feature feature, DevCraft.Core.Git.ILocalGit localGit, DevCraftDbContext db, AutomationOptions options)

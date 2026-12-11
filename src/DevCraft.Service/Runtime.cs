@@ -148,6 +148,7 @@ public sealed class TickCoordinator(
             }
 
             LastReport = report;
+            DevCraft.Core.Git.RemoteDisplayCache.Shared.Invalidate();
             if (report.WakeAfter is { } wake)
             {
                 _ = WakeAfterAsync(wake);

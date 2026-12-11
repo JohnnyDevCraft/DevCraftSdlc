@@ -14,7 +14,8 @@ internal static class LocalMergeFlags
 {
     public static (bool LocalOnly, LocalMergeEligibility? Eligibility) Read(Feature feature, ILocalGit localGit, DevCraftDbContext db, AutomationOptions options)
     {
-        var localOnly = LocalOnlyProbe.IsLocalOnly(feature, localGit);
+        // Labels read through the short display cache; Merge Locally itself re-reads everything (PR #16 review S3).
+        var localOnly = LocalOnlyProbe.IsLocalOnly(feature, localGit, RemoteDisplayCache.Shared);
         var eligibility = localOnly && feature.Status == FeatureStatus.Approval
             ? new LocalMerge(db, localGit, SystemClock.Instance, options.BaseBranch).Eligibility(feature)
             : null;
