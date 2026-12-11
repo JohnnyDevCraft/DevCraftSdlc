@@ -20,9 +20,10 @@ public sealed class EditorDiscoverer(TerminalPlatform platform, EditorProbe prob
     public IReadOnlyList<EditorInstall> Discover()
     {
         var found = new List<(string Product, string Path)>();
+        var keys = new List<string>();
         foreach (var (product, path, fromPath) in Candidates())
         {
-            string? install;
+            (string Launch, string Key)? install;
             try
             {
                 install = InstallOf(path, fromPath);
@@ -32,9 +33,10 @@ public sealed class EditorDiscoverer(TerminalPlatform platform, EditorProbe prob
                 install = null;
             }
 
-            if (install is not null && !found.Any(f => SamePath(f.Path, install)))
+            if (install is { } i && !keys.Any(k => SamePath(k, i.Key)))
             {
-                found.Add((product, install));
+                keys.Add(i.Key);
+                found.Add((product, i.Launch));
             }
         }
 
@@ -80,8 +82,12 @@ public sealed class EditorDiscoverer(TerminalPlatform platform, EditorProbe prob
 
     private string OnPath(string name) => probe.FindOnPath(name) ?? "";
 
-    /// <summary>The install a candidate points at: the macOS bundle containing it, Code.exe beside a bin\code.cmd, or the resolved file.</summary>
-    private string? InstallOf(string candidate, bool fromPath)
+    /// <summary>
+    /// The path to launch and the key that identifies the install: the macOS bundle containing the candidate, Code.exe beside
+    /// a bin\code.cmd, or on Linux the candidate as found, keyed by its resolved file. A Linux launcher is never replaced by
+    /// its link target: /snap/bin/code links to /usr/bin/snap, which must be started under its own name (PR #16 review S4).
+    /// </summary>
+    private (string Launch, string Key)? InstallOf(string candidate, bool fromPath)
     {
         if (string.IsNullOrEmpty(candidate))
         {
@@ -96,10 +102,10 @@ public sealed class EditorDiscoverer(TerminalPlatform platform, EditorProbe prob
                 var bin = candidate[..Math.Max(0, candidate.LastIndexOf('\\'))];
                 var root = bin[..Math.Max(0, bin.LastIndexOf('\\'))];
                 var exe = root + (candidate.Contains("insiders", StringComparison.OrdinalIgnoreCase) ? @"\Code - Insiders.exe" : @"\Code.exe");
-                return probe.FileExists(exe) ? exe : null;
+                return probe.FileExists(exe) ? (exe, exe) : null;
             }
 
-            return probe.FileExists(candidate) ? candidate : null;
+            return probe.FileExists(candidate) ? (candidate, candidate) : null;
         }
 
         if (!fromPath && !probe.FileExists(candidate))
@@ -109,16 +115,19 @@ public sealed class EditorDiscoverer(TerminalPlatform platform, EditorProbe prob
 
         if (candidate.EndsWith(".app", StringComparison.Ordinal))
         {
-            return candidate;
+            return (candidate, candidate);
         }
 
         var resolved = probe.ResolveLink(candidate);
         if (platform == TerminalPlatform.MacOS && resolved.IndexOf(".app/", StringComparison.Ordinal) is var bundle and > 0)
         {
-            return resolved[..(bundle + 4)];
+            var app = resolved[..(bundle + 4)];
+            return (app, app);
         }
 
-        return resolved;
+        // Every snap app links to the same /usr/bin/snap, so a snap is keyed by its own path.
+        var key = resolved.EndsWith("/snap", StringComparison.Ordinal) ? candidate : resolved;
+        return (candidate, key);
     }
 
     private bool SamePath(string a, string b) =>

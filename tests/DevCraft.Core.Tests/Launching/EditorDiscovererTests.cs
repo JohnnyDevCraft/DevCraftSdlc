@@ -122,7 +122,40 @@ public class EditorDiscovererTests
 
         var found = new EditorDiscoverer(TerminalPlatform.Linux, probe).Discover();
 
-        Assert.Equal(["/usr/share/code/bin/code", "/snap/bin/code"], found.Select(i => i.Path));
+        // Launched as found; the resolved target only removes duplicates (PR #16 review S4).
+        Assert.Equal(["/usr/bin/code", "/snap/bin/code"], found.Select(i => i.Path));
+    }
+
+    /// <summary>
+    /// PR #16 review S4: /snap/bin/code links to /usr/bin/snap, which must be started under its own name. The PATH entry and
+    /// the snap location are one install, launched as /snap/bin/code; another snap app is not taken for a duplicate.
+    /// </summary>
+    /// <summary>PR #16 review nit: a stale Insiders selection is labelled as Insiders.</summary>
+    [Fact]
+    public void StaleInsidersSelectionKeepsItsProductName()
+    {
+        var saved = new VsCodeSelection { Id = "vscode-insiders:/gone/Code - Insiders.app", Path = "/gone/Code - Insiders.app" };
+
+        var stale = Assert.Single(EditorChoice.List([], saved).Items);
+
+        Assert.Equal("Visual Studio Code - Insiders (not found)", stale.Name);
+    }
+
+    [Fact]
+    public void LinuxSnapIsLaunchedAsFoundNotAsUsrBinSnap()
+    {
+        var probe = new EditorProbe(
+            new HashSet<string> { "/snap/bin/code", "/snap/bin/code-insiders" }.Contains,
+            name => name switch { "code" => "/snap/bin/code", "code-insiders" => "/snap/bin/code-insiders", _ => null },
+            path => path.StartsWith("/snap/bin/", StringComparison.Ordinal) ? "/usr/bin/snap" : path,
+            "/home/me",
+            null,
+            null);
+
+        var found = new EditorDiscoverer(TerminalPlatform.Linux, probe).Discover();
+
+        Assert.Equal(["/snap/bin/code", "/snap/bin/code-insiders"], found.Select(i => i.Path));
+        Assert.DoesNotContain(found, i => i.Path == "/usr/bin/snap");
     }
 
     [Fact]

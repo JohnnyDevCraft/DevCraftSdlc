@@ -40,7 +40,7 @@ public sealed class LaunchResolver(
     {
         if (target is not (LaunchTarget.VsCode or LaunchTarget.Terminal))
         {
-            return LaunchPlan.Refuse("Choose target vscode or terminal.");
+            return LaunchPlan.BadRequest("Choose target vscode or terminal.");
         }
 
         LaunchCopy? copy;
@@ -55,9 +55,9 @@ public sealed class LaunchResolver(
             copy = repoId is Guid chosen ? copies.FirstOrDefault(c => c.RepoId == chosen) : copies.FirstOrDefault(c => c.Own);
             if (copy is null)
             {
-                return LaunchPlan.Refuse(repoId is null
-                    ? NoCopy
-                    : "That working copy is not held by this Feature's Work Item in its Repo Group; choose one of the copies listed for the Feature.");
+                return repoId is null
+                    ? LaunchPlan.Refuse(NoCopy)
+                    : LaunchPlan.BadRequest("That working copy is not held by this Feature's Work Item in its Repo Group; choose one of the copies listed for the Feature.");
             }
         }
         else if (repoId is Guid onlyRepo)
@@ -73,7 +73,7 @@ public sealed class LaunchResolver(
         }
         else
         {
-            return LaunchPlan.Refuse("Give a featureId or a repoId.");
+            return LaunchPlan.BadRequest("Give a featureId or a repoId.");
         }
 
         if (!Rooted(copy.Path) || !copy.Exists)
@@ -104,10 +104,14 @@ public sealed class LaunchResolver(
         return launch is null ? LaunchPlan.Refuse(entry.FolderReason!) : new LaunchPlan(launch, $"Opened {copy.Path} in a new {entry.Name} window.");
     }
 
-    /// <summary>Open in Terminal reuses the agent terminal choice (C4), or the platform default when none is chosen.</summary>
+    /// <summary>
+    /// Open in Terminal reuses the agent terminal choice (C4). With none chosen it takes the platform default when that
+    /// can open a folder, else the first installed terminal that can: on Debian and Ubuntu the default is
+    /// x-terminal-emulator, which has no folder flag (PR #16 review S5). The agent-terminal default is unchanged.
+    /// </summary>
     private (TerminalEntry? Entry, string? Error) ChosenTerminal()
     {
-        var chosen = string.IsNullOrWhiteSpace(config.Terminal.Default) ? TerminalCatalog.PlatformDefault(platform, terminals) : config.Terminal.Default.Trim();
+        var chosen = string.IsNullOrWhiteSpace(config.Terminal.Default) ? DefaultFolderTerminal() : config.Terminal.Default.Trim();
         var found = terminals.FirstOrDefault(t => string.Equals(t.Entry.Id, chosen, StringComparison.OrdinalIgnoreCase));
         if (found.Entry is null || !found.Available)
         {
@@ -117,6 +121,15 @@ public sealed class LaunchResolver(
         }
 
         return (found.Entry, null);
+    }
+
+    private string? DefaultFolderTerminal()
+    {
+        var platformDefault = TerminalCatalog.PlatformDefault(platform, terminals);
+        var entry = terminals.FirstOrDefault(t => string.Equals(t.Entry.Id, platformDefault, StringComparison.OrdinalIgnoreCase));
+        return entry.Entry?.FolderLauncher is not null
+            ? platformDefault
+            : terminals.FirstOrDefault(t => t.Available && t.Entry.FolderLauncher is not null).Entry?.Id ?? platformDefault;
     }
 
     private LaunchAvailability Availability(string target, LaunchCopy? own)
@@ -140,7 +153,9 @@ public sealed class LaunchResolver(
 
     /// <summary>
     /// The Feature's own copy, then the copies other Features of its Work Item hold in the same group, ordered by Project;
-    /// null when the Feature does not exist. Never the group root.
+    /// null when the Feature does not exist. Never the group root. A Complete or Canceled Feature no longer holds its copy,
+    /// the same rule as <see cref="Automation.RepoAvailability.Holders"/>, so a copy since given to another Work Item is
+    /// never offered (PR #16 review S6, R2.2).
     /// </summary>
     private List<LaunchCopy>? CopiesOf(Guid featureId)
     {
@@ -160,7 +175,7 @@ public sealed class LaunchResolver(
         copies.Add(Copy(own, true));
         var siblings = db.Features.AsNoTracking().Include(f => f.Repo).ThenInclude(r => r!.RepoGroup).Include(f => f.Repo).ThenInclude(r => r!.Project)
             .Where(f => f.WorkItemId == feature.WorkItemId && f.Id != feature.Id && f.Repo != null && f.Repo.RepoGroupId == own.RepoGroupId
-                        && f.Status != FeatureStatus.Canceled)
+                        && f.Status != FeatureStatus.Complete && f.Status != FeatureStatus.Canceled)
             .ToList()
             .Select(f => f.Repo!)
             .Where(r => r.Id != own.Id)

@@ -21,7 +21,9 @@ public static class EditorChoice
         if (id.Length > 0 && !found.Any(i => i.Id == id))
         {
             var path = string.IsNullOrWhiteSpace(saved.Path) ? id : saved.Path;
-            items.Add(new EditorItem(id, $"{EditorDiscoverer.StableName} (not found)", path, false, true, Stale(path)));
+            // The product comes from the saved id, so a stale Insiders install is not labelled as stable (PR #16 review nit).
+            var product = id.StartsWith("vscode-insiders:", StringComparison.Ordinal) ? EditorDiscoverer.InsidersName : EditorDiscoverer.StableName;
+            items.Add(new EditorItem(id, $"{product} (not found)", path, false, true, Stale(path)));
         }
 
         return new EditorListing(id, items, found.Count == 0 ? NoneFound : null);

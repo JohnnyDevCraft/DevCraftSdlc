@@ -4,8 +4,8 @@ namespace DevCraft.Core.Launching;
 
 /// <summary>
 /// The launch that opens a folder in VS Code or a new terminal window or tab (WI-143 R1.3, R1.8; Research Topic 5).
-/// Every folder is rooted, so it can never be read as an option. On Windows a folder is never an argument, only the
-/// working directory.
+/// Every folder is rooted, so it can never be read as an option. On Windows a terminal never gets the folder as an
+/// argument, only as the working directory; VS Code (Code.exe) does get it as an argument.
 /// </summary>
 public static class FolderLaunch
 {

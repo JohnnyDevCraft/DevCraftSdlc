@@ -36,6 +36,11 @@ public static class LaunchEndpoints
                 return Results.NotFound(new { error = plan.Message });
             }
 
+            if (plan.Invalid)
+            {
+                return Results.BadRequest(new { error = plan.Message });
+            }
+
             if (plan.Launch is null)
             {
                 return Results.Conflict(new { error = plan.Message });

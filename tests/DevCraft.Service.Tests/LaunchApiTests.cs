@@ -195,6 +195,20 @@ public class LaunchApiTests : IClassFixture<ServiceFactory>, IDisposable
         Assert.Equal("vscode:/Users/me/Applications/Visual Studio Code.app", Config.Editor.VsCode.Id);
     }
 
+    /// <summary>PR #16 review nit: input that can never succeed is a 400, not a 409.</summary>
+    [Fact]
+    public async Task BadInputIsBadRequest()
+    {
+        var (featureId, _, _) = Seed(FeatureStatus.Implementation, "api");
+
+        var target = await Launch(new { target = "emacs", featureId });
+        var noId = await Launch(new { target = "vscode" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, target.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, noId.StatusCode);
+        Assert.Empty(_factory.Launches.Launches);
+    }
+
     [Fact]
     public async Task RejectsRepoNotHeldByWorkItem()
     {
@@ -204,7 +218,7 @@ public class LaunchApiTests : IClassFixture<ServiceFactory>, IDisposable
         var foreign = await Launch(new { target = "vscode", featureId, repoId = others[0].RepoId });
         var sibling = await Launch(new { target = "vscode", featureId, repoId = all[1].RepoId });
 
-        Assert.Equal(HttpStatusCode.Conflict, foreign.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, foreign.StatusCode);
         Assert.Equal(HttpStatusCode.OK, sibling.StatusCode);
         Assert.Equal(all[1].Path, Assert.Single(_factory.Launches.Launches).Arguments[2]);
     }

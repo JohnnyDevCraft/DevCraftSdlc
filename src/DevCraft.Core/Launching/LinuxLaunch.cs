@@ -33,7 +33,11 @@ public static class LinuxLaunch
         return (launch, variables, null);
     }
 
-    /// <summary><c>systemctl --user show-environment</c>, or null when it cannot be read.</summary>
+    /// <summary>
+    /// <c>systemctl --user show-environment</c>, or null when it cannot be read within five seconds. Both streams are read
+    /// asynchronously so the timeout applies and a full stderr pipe never blocks it (PR #16 review nit). Shared with the
+    /// agent terminal launcher.
+    /// </summary>
     public static string? SystemdEnvironment()
     {
         try
@@ -47,8 +51,23 @@ public static class LinuxLaunch
                 return null;
             }
 
-            var output = process.StandardOutput.ReadToEnd();
-            return process.WaitForExit(TimeSpan.FromSeconds(5)) && process.ExitCode == 0 ? output : null;
+            var output = process.StandardOutput.ReadToEndAsync();
+            _ = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(TimeSpan.FromSeconds(5)))
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                    // It exited in between.
+                }
+
+                return null;
+            }
+
+            return process.ExitCode == 0 && output.Wait(TimeSpan.FromSeconds(1)) ? output.Result : null;
         }
         catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
