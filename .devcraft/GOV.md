@@ -33,7 +33,7 @@ Track the rules, controls, approvals, and operational boundaries that govern Dev
 ## Engineering Governance
 
 - Branching model: `master` is the main branch; CI runs on pushes to `master` and on pull requests. No further branching policy is defined.
-- Release or deployment controls: Releases are published from `v*.*.*` Git tags. The release workflow runs tests, publishes self-contained single-file binaries for `osx-arm64`, `osx-x64`, `linux-x64`, and `win-x64`, packages each with the `profile` folder and installer, and attaches them to a GitHub Release. Tags containing `-` (for example beta builds) are published as prereleases. The version is set in `DevCraft.Cli.csproj`.
+- Release or deployment controls: Releases are published from `v*.*.*` Git tags. The release workflow runs tests, publishes self-contained single-file binaries for `osx-arm64`, `osx-x64`, `linux-x64`, and `win-x64`, packages each with the `profile` folder and installer, and attaches them to a GitHub Release. Every tagged release, pre-release versions included, is published as a full release marked Latest. The version is set in `Directory.Build.props`.
 - Testing requirements: One responsibility per automated test; validation must prove the user-visible outcome. `dotnet test --configuration Release` must pass on Ubuntu and Windows in CI. Installer tests run on Windows PowerShell 5.1 and PowerShell 7. A live Windows install check runs but is informational and does not fail CI.
 - Code structure rules: Every hand-authored C# type lives in its own file. Nullable reference types are enabled. External processes and console I/O sit behind interfaces so tests use fakes.
 - Documentation requirements: DevCraft artifacts are part of the product and must stay current

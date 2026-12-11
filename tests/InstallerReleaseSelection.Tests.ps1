@@ -35,6 +35,16 @@ Assert-True (Test-VersionGreater "v1.0.0-beta.5" "v1.0.0-beta.2") "beta 5 sorts 
 Assert-True (Test-VersionGreater "v1.0.0-beta.7" "v1.0.0-beta.6") "beta 7 sorts after beta 6"
 Assert-True (Test-VersionGreater "v1.0.0-beta.8" "v1.0.0-beta.7") "beta 8 sorts after beta 7"
 Assert-True (Test-VersionGreater "v1.0.0-beta.17" "v1.0.0-beta.16") "beta 17 sorts after beta 16"
+# TEST-125 (WI-143 R13.1): a release candidate sorts above every beta and below the release.
+Assert-True (Test-VersionGreater "v2.0.0-rc.1" "v2.0.0-beta.20") "rc 1 sorts after beta 20"
+Assert-True (Test-VersionGreater "v2.0.0-rc.2" "v2.0.0-rc.1") "rc 2 sorts after rc 1"
+Assert-True (Test-VersionGreater "v2.0.0" "v2.0.0-rc.1") "the release sorts after rc 1"
+$rcReleases = @(
+    [PSCustomObject]@{ tag_name = "v2.0.0-beta.20"; draft = $false },
+    [PSCustomObject]@{ tag_name = "v2.0.0-rc.1"; draft = $false },
+    [PSCustomObject]@{ tag_name = "v2.0.0-beta.19"; draft = $false }
+)
+Assert-Equal "v2.0.0-rc.1" (Select-ReleaseTag $rcReleases) "selects rc 1 over beta 20"
 Assert-True (Test-VersionGreater "v1.0.0-alpha.12" "v1.0.0-alpha.9") "alpha 12 sorts after alpha 9"
 
 $env:DEVCRAFT_VERSION = "1.0.0-alpha.12"

@@ -1,6 +1,6 @@
 # Unreleased: Single-source product version from Directory.Build.props (WI-138)
 
-No version number has been chosen for this change yet. It replaces the WI-136 sync approach.
+First tagged in `v2.0.0-beta.20`; 2.0.0-rc.1 builds on it. It replaces the WI-136 sync approach.
 
 ## What changed
 

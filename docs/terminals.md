@@ -86,6 +86,41 @@ stop is in practice the forced one after 5 seconds.
 - If the chosen terminal is missing when a run starts, the run opens in the platform default instead. DevCraft writes a
   note on the Feature ("The preferred terminal 'x' is not available on this machine…").
 
+## Open in Terminal and Open in VS Code
+
+From 2.0.0-rc.1 you can open a Feature's working copy in a new terminal window or in VS Code: in the UI from the
+Feature details (the two buttons beside the Repo Group) and the Work Item's Feature row menu; in the CLI from the Board
+card menu, the Work Item's "Feature actions…" and each copy in the Repo Group details. The service starts the program on the
+machine it runs on (`POST /api/launch`), detached, with an argument list and no shell. A launch never blocks the UI or
+the CLI, and a failure is reported in the client.
+
+- **Terminal:** the Default terminal setting (else the platform default), opened at the folder:
+
+  | Platform | Terminal | Folder form |
+  |---|---|---|
+  | macOS | Terminal, iTerm2, Ghostty | `open -a <App> <folder>` *[unverified]* |
+  | macOS | kitty, Alacritty, WezTerm | `open -na <App> --args --directory / --working-directory / start --cwd <folder>` *[unverified]* |
+  | Linux | GNOME Terminal, Xfce Terminal, Tilix, Ghostty | `--working-directory=<folder>` |
+  | Linux | Ptyxis, Alacritty | `--working-directory <folder>` |
+  | Linux | Konsole | `--workdir <folder>` |
+  | Linux | kitty | `--directory <folder>` |
+  | Linux | WezTerm | `start --cwd <folder>` |
+  | Linux | xterm | started in the folder |
+  | Windows | Windows Terminal | `wt.exe -d .` in the folder *[unverified]* |
+  | Windows | PowerShell 7, Windows PowerShell, Command Prompt | a new console in the folder *[unverified]* |
+
+  A terminal without a confirmed folder form is shown with "Open in Terminal" disabled and the reason (Settings and the
+  CLI's terminal list say so too).
+- **VS Code:** the install chosen in Settings > Open in VS Code (CLI: Edit settings, "Open in VS Code"), else the first
+  install found. DevCraft looks for the `code` command on `PATH`, the macOS `Visual Studio Code.app` bundles and the
+  Windows `Code.exe` installs (Windows and the macOS bundle search are *[unverified]*). On macOS a bundle opens with
+  `open -a <bundle> <folder>`; elsewhere the resolved program runs with the folder as its argument (on Windows `Code.exe`,
+  never `code.cmd`). A stored choice that is no longer installed is refused with the reason; **Rescan** in Settings (CLI:
+  Rescan Terminals and VS Code) reads both lists again.
+- `DEVCRAFT_DISABLE_CLIENT_LAUNCH=1` in the service's environment turns every launch into a refusal (used by tests and
+  headless hosts).
+- The launch endpoint is "ask first" for agents: DevCraft cannot tell an agent's call from yours.
+
 ## The desktop session
 
 A terminal window can only open where a desktop is available to the DevCraft service.
@@ -210,6 +245,8 @@ An existing install gets these settings the next time you run `devcraft service 
   each macOS window close can still take several seconds. *[unverified]* on macOS.
 - On the first upgrade from an earlier beta, windows opened by the old version are not closed by DevCraft. Close them
   yourself once.
+- Open in Terminal and Open in VS Code on macOS and Windows are *[unverified]* end to end; their launch forms are
+  unit-tested.
 
 ## Smoke runbook
 

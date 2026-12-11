@@ -55,6 +55,19 @@ assert_true "beta 7 sorts after beta 6" version_greater "v1.0.0-beta.7" "v1.0.0-
 assert_true "beta 8 sorts after beta 7" version_greater "v1.0.0-beta.8" "v1.0.0-beta.7"
 assert_true "beta 17 sorts after beta 16" version_greater "v1.0.0-beta.17" "v1.0.0-beta.16"
 assert_true "alpha 12 sorts after alpha 9" version_greater "v1.0.0-alpha.12" "v1.0.0-alpha.9"
+# TEST-126 (WI-143 R13.1): a release candidate sorts above every beta and below the release.
+assert_true "rc 1 sorts after beta 20" version_greater "v2.0.0-rc.1" "v2.0.0-beta.20"
+assert_true "rc 2 sorts after rc 1" version_greater "v2.0.0-rc.2" "v2.0.0-rc.1"
+assert_true "the release sorts after rc 1" version_greater "v2.0.0" "v2.0.0-rc.1"
+rc_metadata="$TMP_DIR/releases-rc.json"
+cat > "$rc_metadata" <<'JSON'
+[
+  { "tag_name": "v2.0.0-beta.20", "draft": false },
+  { "tag_name": "v2.0.0-rc.1", "draft": false },
+  { "tag_name": "v2.0.0-beta.19", "draft": false }
+]
+JSON
+assert_equal "v2.0.0-rc.1" "$(select_release_tag_from_metadata "$rc_metadata")" "selects rc 1 over beta 20"
 
 # The release list can omit the newest release; the latest-release endpoint fills the gap.
 download() {

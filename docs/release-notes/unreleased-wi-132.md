@@ -1,6 +1,6 @@
 # Unreleased: Feature Resource Manifest and iteration-aware context (WI-132)
 
-No version number has been chosen for this change yet.
+First tagged in `v2.0.0-beta.20`; 2.0.0-rc.1 builds on it.
 
 ## Agents read whole Features again
 
