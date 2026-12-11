@@ -135,6 +135,18 @@ public class RepoGroup
     /// <summary>Order the operator gives the groups; "first" group means lowest order (OQ-34).</summary>
     public int SortOrder { get; set; }
 
+    /// <summary>
+    /// The operator's manual hold (WI-143 R4.2): no allocation path assigns a copy of a locked group. Independent of
+    /// leases and holders, and kept across restart and rescan.
+    /// </summary>
+    public bool IsLocked { get; set; }
+
+    /// <summary>When the group was locked; the first lock time is kept when it is locked again.</summary>
+    public DateTime? LockedAt { get; set; }
+
+    /// <summary>The operator's optional reason for the hold.</summary>
+    public string? LockNote { get; set; }
+
     public List<Repo> Repos { get; set; } = [];
 }
 
@@ -202,6 +214,18 @@ public class Feature
     /// return from Approval. Null before Implementation, and for legacy Features whose history does not prove it.
     /// </summary>
     public int? Iteration { get; set; }
+
+    /// <summary>The feature-branch commit every current review of a local-only Feature agrees on (WI-143 R8.5).</summary>
+    public string? ReviewedCommit { get; set; }
+
+    /// <summary>The recorded local merge outcome of a local-only Feature (WI-143 R10.5).</summary>
+    public LocalMergeStatus LocalMergeStatus { get; set; }
+
+    /// <summary>The base-branch commit that integrated the Feature: the merge commit, or the base tip after a manual merge.</summary>
+    public string? MergeTargetCommit { get; set; }
+
+    /// <summary>When the local merge was made or recognised.</summary>
+    public DateTime? MergedAt { get; set; }
 
     public List<FeatureDoc> Docs { get; set; } = [];
     public List<FeatureLog> Logs { get; set; } = [];
@@ -558,6 +582,9 @@ public class AgentRun
 
     /// <summary>When a review run's completion was first refused for unacknowledged resources (WI-132 D2).</summary>
     public DateTime? CompletionRefusedAt { get; set; }
+
+    /// <summary>The feature-branch tip a review run reviewed, recorded when it started (WI-143 D14).</summary>
+    public string? ReviewedCommit { get; set; }
 }
 
 /// <summary>
