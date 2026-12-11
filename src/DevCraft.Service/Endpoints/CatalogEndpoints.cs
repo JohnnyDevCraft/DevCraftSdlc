@@ -41,6 +41,7 @@ public static class CatalogEndpoints
 
             return Results.Ok(await ScanRepoGroupAsync(db, id, services));
         });
+        MapRepoGroupLock(app);
         // The group's copies with live Git state and holders (Req 21-22). Read-only, outside the gate; never clones.
         app.MapGet("/api/repo-groups/{id:guid}/details", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, IGitInspector git, AutomationOptions options) =>
         {
@@ -260,6 +261,60 @@ public static class CatalogEndpoints
             }, CancellationToken.None);
             return RepoChanged(id, outcome, coordinator, events);
         });
+    }
+
+    /// <summary>
+    /// Lock / Unlock Repo Group (WI-143 R4.2, R4.3, R4.9): the operator's manual hold. Both run inside the tick gate, so a
+    /// lock waits for a tick that is choosing a group and every later tick sees it. Idempotent; neither touches copies,
+    /// holders, branches or runs, and unlock never assigns by itself (the next tick does).
+    /// </summary>
+    private static void MapRepoGroupLock(WebApplication app)
+    {
+        app.MapPost("/api/repo-groups/{id:guid}/lock", async (Guid id, RepoGroupLockRequest? body, TickCoordinator coordinator, EventHub events, IServiceActivityLog log) =>
+            await SetLockAsync(id, true, body?.Note, coordinator, events, log));
+        app.MapPost("/api/repo-groups/{id:guid}/unlock", async (Guid id, TickCoordinator coordinator, EventHub events, IServiceActivityLog log) =>
+            await SetLockAsync(id, false, null, coordinator, events, log));
+    }
+
+    private static async Task<IResult> SetLockAsync(Guid id, bool locked, string? note, TickCoordinator coordinator, EventHub events, IServiceActivityLog log)
+    {
+        var author = DevCraft.Core.Workflow.LogAuthor.Operator.DisplayName;
+        var group = await coordinator.WithEngineAsync((_, db) =>
+        {
+            var group = db.RepoGroups.FirstOrDefault(g => g.Id == id);
+            if (group is null)
+            {
+                return null;
+            }
+
+            if (locked)
+            {
+                group.LockedAt = group.IsLocked ? group.LockedAt : DateTime.UtcNow;
+                group.IsLocked = true;
+                group.LockNote = string.IsNullOrWhiteSpace(note) ? group.LockNote : note.Trim();
+            }
+            else
+            {
+                group.IsLocked = false;
+                group.LockedAt = null;
+                group.LockNote = null;
+            }
+
+            db.SaveChanges();
+            return group;
+        }, CancellationToken.None);
+        if (group is null)
+        {
+            return ApiResults.NotFound(nameof(RepoGroup));
+        }
+
+        var action = locked ? "locked" : "unlocked";
+        var reason = locked && group.LockNote is { } text ? $" Note: {text}" : "";
+        log.Log(LogLevel.Information, "RepoGroups", locked ? "lock" : "unlock", $"Repo Group {group.Name} {action} by {author}.{reason}",
+            relatedIds: new Dictionary<string, string> { ["repoGroupId"] = group.Id.ToString() });
+        events.Publish("repogroup", id);
+        coordinator.Trigger();
+        return Results.Ok(group);
     }
 
     private sealed record RepoCommandOutcome(DevCraft.Core.Workflow.WorkflowResult Result, bool Changed);

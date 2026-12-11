@@ -1023,10 +1023,133 @@ public class AutomationEngineTests
         Assert.Equal([(path, "main")], h.Git.Resets);
         Assert.Equal(RepoCleanupStatus.None, h.Context.Repos.Single().CleanupStatus);
     }
+    private static WorkItem AddInitPlan(Harness h, Project project, int number = 60)
+    {
+        var item = new WorkItem { Name = "Planned " + number, Number = number, Status = WorkItemStatus.Ready, AutomationLevel = AutomationLevel.None };
+        item.Projects.Add(new WorkItemProject { ProjectId = project.Id, Writes = true });
+        item.InitPlan = new WorkInitPlan([new WorkInitProject(project.Id, true)], [new WorkInitFeature(project.Id, "New work", "d", "# spec")]).ToJson();
+        h.Context.WorkItems.Add(item);
+        h.Context.SaveChanges();
+        return item;
+    }
+
+    [Fact]
+    public async Task AssignInitPlansSkipsLockedGroup()
+    {
+        using var h = new Harness();
+        var project = new Project { Name = "Api", RemoteRepoUrl = "https://example.test/api" };
+        var second = new RepoGroup { Name = "B", Path = Path.Combine(h.Directory.Path, "groupB"), SortOrder = 2 };
+        h.AddRepo(project, h.Group, "api");
+        var free = h.AddRepo(project, second, "api");
+        h.Group.IsLocked = true;
+        h.Context.SaveChanges();
+        var item = AddInitPlan(h, project);
+
+        await h.Engine().TickAsync();
+
+        var created = Assert.Single(h.Context.Features.Where(f => f.WorkItemId == item.Id));
+        Assert.Equal(free.Id, created.RepoId);
+    }
+
+    [Fact]
+    public async Task NoEligibleGroupKeepsExistingWaitingBehaviour()
+    {
+        using var h = new Harness();
+        var project = new Project { Name = "Api", RemoteRepoUrl = "https://example.test/api" };
+        var second = new RepoGroup { Name = "B", Path = Path.Combine(h.Directory.Path, "groupB"), SortOrder = 2, IsLocked = true };
+        h.AddRepo(project, h.Group, "api");
+        h.AddRepo(project, second, "api");
+        h.Group.IsLocked = true;
+        h.Context.SaveChanges();
+        var item = AddInitPlan(h, project);
+
+        var report = await h.Engine().TickAsync();
+
+        Assert.Contains(item.Id, report.WaitingForRepoGroup);
+        Assert.Equal(["A", "B"], report.WaitReasons[item.Id].Where(b => b.Reason == CopyBlockReason.GroupLocked).Select(b => b.GroupName));
+        Assert.Empty(h.Context.Features.Where(f => f.WorkItemId == item.Id));
+        Assert.NotNull(h.Context.WorkItems.Single(w => w.Id == item.Id).InitPlan);
+    }
+
+    [Fact]
+    public async Task ReviewDirectorySkipsLockedForPrsGroup()
+    {
+        using var h = new Harness();
+        var feature = h.AddFeature(FeatureStatus.Approval, AutomationLevel.None);
+        h.Context.Features.Single().PullRequestUrl = "https://github.com/o/r/pull/1";
+        var prGroup = new RepoGroup { Name = "PR", Path = Path.Combine(h.Directory.Path, "pr"), ForPrs = true, SortOrder = 5, IsLocked = true };
+        var project = h.Context.Projects.Single(p => p.Id == feature.ProjectId);
+        h.Context.Repos.Add(new Repo { Project = project, RepoGroup = prGroup, FolderName = "pr1" });
+        h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        var own = WorkingCopyAllocator.PathOf(h.Context.Repos.Single(r => r.Id == feature.RepoId));
+        Assert.Equal(own, Assert.Single(h.Launcher.Launches).WorkingDirectory);
+    }
+
+    [Fact]
+    public async Task RecycleSkipsLockedGroupUntilUnlock()
+    {
+        using var h = new Harness();
+        var feature = h.AddFeature(FeatureStatus.Implementation, AutomationLevel.None);
+        feature.Branch = "john/feature/locked";
+        h.Context.SaveChanges();
+        var repo = h.Context.Repos.Single();
+        var path = WorkingCopyAllocator.PathOf(repo);
+        h.Git.Branches[path] = "john/feature/locked";
+        new FeatureWorkflow(h.Context, h.Clock).ManualMove(feature.Id, FeatureStatus.Complete, false, false, confirmed: true);
+        h.Group.IsLocked = true;
+        h.Context.SaveChanges();
+
+        await h.Engine().TickAsync();
+
+        Assert.Empty(h.Git.Resets);
+        Assert.Equal(RepoCleanupStatus.Pending, h.Context.Repos.Single().CleanupStatus);
+
+        h.Group.IsLocked = false;
+        h.Context.SaveChanges();
+        await h.Engine().TickAsync();
+
+        Assert.Equal([(path, "main")], h.Git.Resets);
+        Assert.Equal(RepoCleanupStatus.None, h.Context.Repos.Single().CleanupStatus);
+    }
 }
+
+
 
 public class WorkingCopyAllocatorTests
 {
+    [Fact]
+    public void PreSaveRecheckRefusesGroupLockedAfterFindGroup()
+    {
+        var (dir, db) = Create();
+        using (dir)
+        using (db)
+        {
+            var group = new RepoGroup { Name = "A", Path = "/a", SortOrder = 1 };
+            var (project, workItem, feature) = Seed.Feature(db, FeatureStatus.Discovery);
+            db.Repos.Add(new Repo { Project = project, RepoGroup = group, FolderName = "p" });
+            db.SaveChanges();
+            var git = new FakeGitInspector();
+            git.OnIsDirty = _ =>
+            {
+                using var second = dir.CreateContext();
+                second.RepoGroups.Single(g => g.Id == group.Id).IsLocked = true;
+                second.SaveChanges();
+            };
+            var report = new TickReport();
+
+            new WorkingCopyAllocator(db, git).Allocate(report);
+
+            using var fresh = dir.CreateContext();
+            Assert.Null(fresh.Features.Single(f => f.Id == feature.Id).RepoId);
+            Assert.Contains(feature.Id, report.WaitingForCopy);
+            Assert.Contains(report.WaitReasons[workItem.Id], b => b.Reason == CopyBlockReason.GroupLocked);
+        }
+    }
+
     private static (TestDirectory Dir, DevCraftDbContext Db) Create()
     {
         var dir = new TestDirectory();

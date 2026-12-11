@@ -74,6 +74,9 @@ public enum CopyBlockReason
 
     /// <summary>Recycling the copy failed; the stored error says how to fix it.</summary>
     CleanupFailed,
+
+    /// <summary>The operator locked the copy's Repo Group (WI-143 R4.5): nothing new is assigned there until unlock.</summary>
+    GroupLocked,
 }
 
 /// <summary>One reason a Repo Group could not give a Work Item a copy of one Project (AFC-5, AFC-6).</summary>

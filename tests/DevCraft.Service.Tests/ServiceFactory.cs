@@ -13,10 +13,24 @@ namespace DevCraft.Service.Tests;
 public class ServiceFactory : WebApplicationFactory<Program>
 {
     public ServiceFactory()
+        : this(Path.Combine(Path.GetTempPath(), "devcraft-service-" + Guid.NewGuid().ToString("N")), ownsRoot: true)
     {
-        Root = Path.Combine(Path.GetTempPath(), "devcraft-service-" + Guid.NewGuid().ToString("N"));
+    }
+
+    /// <summary>
+    /// A service over an existing root, kept when this factory is disposed, so a second factory on the same root is a
+    /// restart of the same installation (WI-143 TEST-015).
+    /// </summary>
+    protected ServiceFactory(string root, bool ownsRoot)
+    {
+        Root = root;
+        _ownsRoot = ownsRoot;
         Directory.CreateDirectory(Root);
-        File.WriteAllText(Path.Combine(Root, "AppConfig.json"), "{ \"DataFolder\": \"" + Path.Combine(Root, "data").Replace("\\", "\\\\") + "\" }");
+        if (!File.Exists(Path.Combine(Root, "AppConfig.json")))
+        {
+            File.WriteAllText(Path.Combine(Root, "AppConfig.json"), "{ \"DataFolder\": \"" + Path.Combine(Root, "data").Replace("\\", "\\\\") + "\" }");
+        }
+
         Environment.SetEnvironmentVariable("DEVCRAFT_APPCONFIG", Path.Combine(Root, "AppConfig.json"));
         Environment.SetEnvironmentVariable("DEVCRAFT_DISABLE_LOOP", "1");
         Directory.CreateDirectory(Path.Combine(Root, "profile", ".DevCraft", "skills"));
@@ -25,6 +39,8 @@ public class ServiceFactory : WebApplicationFactory<Program>
             "{ \"Skills\": [ { \"Slug\": \"review\", \"Name\": \"Review\", \"Path\": \"skills/Review.md\" } ] }");
         Environment.SetEnvironmentVariable("DEVCRAFT_PROFILE_HOME", Path.Combine(Root, "profile"));
     }
+
+    private readonly bool _ownsRoot;
 
     public string Root { get; }
 
@@ -86,6 +102,11 @@ public class ServiceFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
+        if (!_ownsRoot)
+        {
+            return;
+        }
+
         try
         {
             Directory.Delete(Root, recursive: true);

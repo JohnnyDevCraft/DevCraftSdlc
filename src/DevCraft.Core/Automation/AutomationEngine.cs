@@ -388,6 +388,13 @@ public sealed partial class AutomationEngine(
                 continue;
             }
 
+            if (availability.IsLockedNow(choice.Group.Id))
+            {
+                RepoAvailability.WaitForLockedGroup(report, item.Id, choice);
+                report.WaitingForRepoGroup.Add(item.Id);
+                continue;
+            }
+
             foreach (var planned in plan.Features)
             {
                 var feature = new Feature
@@ -707,14 +714,15 @@ public sealed partial class AutomationEngine(
         }
     }
 
-    /// <summary>A free copy in a review group, else the Feature's own copy (RG-8, RG-15).</summary>
+    /// <summary>A free copy in an unlocked review group, else the Feature's own copy (RG-8, RG-15, WI-143 R4.10).</summary>
     private string ReviewDirectory(Feature feature)
     {
         var busy = db.AgentRuns.Where(r => r.EndedAt == null && r.Kind == AgentRunKind.Review && r.WorkingDirectory != null)
             .Select(r => r.WorkingDirectory!)
             .ToHashSet();
         var reviewCopies = db.Repos.Include(r => r.RepoGroup)
-            .Where(r => r.ProjectId == feature.ProjectId && r.RepoGroup != null && r.RepoGroup.ForPrs && r.CleanupStatus == RepoCleanupStatus.None)
+            .Where(r => r.ProjectId == feature.ProjectId && r.RepoGroup != null && r.RepoGroup.ForPrs && !r.RepoGroup.IsLocked
+                        && r.CleanupStatus == RepoCleanupStatus.None)
             .OrderBy(r => r.RepoGroup!.SortOrder)
             .ToList();
         foreach (var repo in reviewCopies)

@@ -19,6 +19,22 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
     public string BaseBranchFor(string path) =>
         string.IsNullOrWhiteSpace(configuredBaseBranch) ? git.DefaultBranch(path) : configuredBaseBranch;
 
+    /// <summary>
+    /// True when the group is locked now, read from the database without tracking (WI-143 D9): the allocators call it
+    /// just before saving an assignment, so a lock committed while <see cref="FindGroup"/> was checking copies wins.
+    /// </summary>
+    public bool IsLockedNow(Guid groupId) =>
+        db.RepoGroups.AsNoTracking().Where(g => g.Id == groupId).Select(g => g.IsLocked).FirstOrDefault();
+
+    /// <summary>Records that the chosen group was locked before the assignment could be saved.</summary>
+    public static void WaitForLockedGroup(TickReport report, Guid workItemId, GroupChoice choice)
+    {
+        var (projectId, repo) = choice.Repos.First();
+        var reasons = report.WaitReasons.TryGetValue(workItemId, out var existing) ? existing : report.WaitReasons[workItemId] = [];
+        reasons.Add(new CopyBlock(projectId, repo.Project?.Name ?? projectId.ToString(), choice.Group.Name, null,
+            CopyBlockReason.GroupLocked, RepoGroupLock.LockedMessage(choice.Group.Name)));
+    }
+
     public GroupChoice? FindGroup(
         IReadOnlyCollection<Guid> writtenProjects,
         IReadOnlyCollection<Guid> readProjects,
@@ -42,6 +58,15 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
 
         foreach (var group in groups)
         {
+            // The manual hold (WI-143 R4.5): the only place a group is chosen, so every allocation path inherits it.
+            if (group.IsLocked)
+            {
+                var first = needed[0];
+                blocks.Add(new CopyBlock(first, names.GetValueOrDefault(first, first.ToString()), group.Name, null,
+                    CopyBlockReason.GroupLocked, RepoGroupLock.LockedMessage(group.Name)));
+                continue;
+            }
+
             var chosen = new Dictionary<Guid, Repo>();
             foreach (var projectId in needed)
             {
@@ -108,7 +133,8 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
         var marked = db.Repos.Include(r => r.RepoGroup)
             .Where(r => r.CleanupStatus != RepoCleanupStatus.None)
             .ToList();
-        foreach (var repo in marked.Where(r => !occupied.Contains(r.Id) && RepoCleanup.BackoffElapsed(r, now)))
+        // A locked group's copies wait (WI-143 D12): they stay marked and recycle on the first tick after unlock.
+        foreach (var repo in marked.Where(r => r.RepoGroup?.IsLocked != true && !occupied.Contains(r.Id) && RepoCleanup.BackoffElapsed(r, now)))
         {
             Recycle(repo, report);
         }
@@ -120,7 +146,7 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
             .AsEnumerable()
             .GroupBy(f => f.RepoId!.Value)
             .Select(g => g.OrderByDescending(f => f.StatusChangedAt).First())
-            .Where(f => !FeatureLifecycle.IsOpen(f.Status) && !occupied.Contains(f.RepoId!.Value)
+            .Where(f => !FeatureLifecycle.IsOpen(f.Status) && !occupied.Contains(f.RepoId!.Value) && f.Repo!.RepoGroup?.IsLocked != true
                         && f.Repo!.CleanupStatus == RepoCleanupStatus.None && !marked.Contains(f.Repo))
             .ToList();
 

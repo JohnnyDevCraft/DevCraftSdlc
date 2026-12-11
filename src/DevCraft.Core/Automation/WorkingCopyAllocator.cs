@@ -70,6 +70,13 @@ public sealed class WorkingCopyAllocator(DevCraftDbContext db, IGitInspector git
             return;
         }
 
+        if (availability.IsLockedNow(choice.Group.Id))
+        {
+            RepoAvailability.WaitForLockedGroup(report, workItemId, choice);
+            report.WaitingForCopy.AddRange(unassigned.Select(f => f.Id));
+            return;
+        }
+
         foreach (var feature in unassigned)
         {
             feature.RepoId = choice.Repos[feature.ProjectId].Id;

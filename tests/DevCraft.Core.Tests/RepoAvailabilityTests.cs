@@ -672,4 +672,82 @@ public class RepoAvailabilityTests
         Assert.Equal(RepoCleanupStatus.None, w.Db.Repos.Single(r => r.Id == failed.Id).CleanupStatus);
         Assert.Contains(path, report.RecoveredCopies);
     }
+    private static void Lock(DevCraftDbContext db, RepoGroup group)
+    {
+        group.IsLocked = true;
+        group.LockedAt = new DateTime(2026, 12, 11, 9, 0, 0, DateTimeKind.Utc);
+        db.SaveChanges();
+    }
+
+    [Fact]
+    public void FindGroupSkipsLockedGroup()
+    {
+        using var w = new World();
+        Lock(w.Db, w.GroupA);
+
+        var found = w.Availability().FindGroup([w.Api.Id], [], new TickReport());
+
+        Assert.Equal(w.GroupB.Id, found!.Group.Id);
+    }
+
+    [Fact]
+    public void FindGroupWithOnlyGroupIdLockedWaitsWithGroupLocked()
+    {
+        using var w = new World();
+        var workItem = new WorkItem { Name = "Placed", Number = 7, Status = WorkItemStatus.InProgress, AutomationLevel = AutomationLevel.Full };
+        workItem.Projects.Add(new WorkItemProject { Project = w.Api, Writes = true });
+        workItem.Projects.Add(new WorkItemProject { Project = w.Web, Writes = true });
+        w.AddFeature(w.Api, w.GroupA, FeatureStatus.Implementation, 7, "feature/a", workItem);
+        var copyless = w.AddFeature(w.Web, null, FeatureStatus.Discovery, 7, null, workItem);
+        Lock(w.Db, w.GroupA);
+        var report = new TickReport();
+
+        new WorkingCopyAllocator(w.Db, w.Git).Allocate(report);
+
+        Assert.Null(w.Db.Features.Single(f => f.Id == copyless.Id).RepoId);
+        var reason = Assert.Single(report.WaitReasons[workItem.Id]);
+        Assert.Equal(CopyBlockReason.GroupLocked, reason.Reason);
+        Assert.Equal(RepoGroupLock.LockedMessage("A"), reason.Message);
+    }
+
+    [Fact]
+    public void UnlockRestoresEligibilityWithoutAssigning()
+    {
+        using var w = new World();
+        Lock(w.Db, w.GroupA);
+        Lock(w.Db, w.GroupB);
+        var workItem = new WorkItem { Name = "Waiting", Number = 8, Status = WorkItemStatus.InProgress, AutomationLevel = AutomationLevel.Full };
+        workItem.Projects.Add(new WorkItemProject { Project = w.Api, Writes = true });
+        var feature = w.AddFeature(w.Api, null, FeatureStatus.Discovery, 8, null, workItem);
+        new WorkingCopyAllocator(w.Db, w.Git).Allocate(new TickReport());
+        Assert.Null(w.Db.Features.Single(f => f.Id == feature.Id).RepoId);
+
+        w.GroupB.IsLocked = false;
+        w.Db.SaveChanges();
+        Assert.Null(w.Db.Features.Single(f => f.Id == feature.Id).RepoId);
+
+        new WorkingCopyAllocator(w.Db, w.Git).Allocate(new TickReport());
+        Assert.Equal(w.RepoOf(w.GroupB, w.Api).Id, w.Db.Features.Single(f => f.Id == feature.Id).RepoId);
+    }
+
+    [Fact]
+    public void LockKeepsExistingAssignments()
+    {
+        using var w = new World();
+        var holder = w.AddFeature(w.Api, w.GroupA, FeatureStatus.Implementation, 9, "feature/wi-9");
+        var path = WorkingCopyAllocator.PathOf(w.RepoOf(w.GroupA, w.Api));
+        w.Git.Branches[path] = "feature/wi-9";
+        Lock(w.Db, w.GroupA);
+        var report = new TickReport();
+
+        w.Availability().ResetReleasedCopies(report);
+        new WorkingCopyAllocator(w.Db, w.Git).Allocate(report);
+
+        var stored = w.Db.Features.Single(f => f.Id == holder.Id);
+        Assert.Equal(w.RepoOf(w.GroupA, w.Api).Id, stored.RepoId);
+        Assert.Equal("feature/wi-9", stored.Branch);
+        Assert.Equal(FeatureStatus.Implementation, stored.Status);
+        Assert.Equal(RepoCleanupStatus.None, w.RepoOf(w.GroupA, w.Api).CleanupStatus);
+        Assert.Empty(w.Git.Resets);
+    }
 }

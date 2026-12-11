@@ -27,7 +27,11 @@ public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, st
             .ToList();
         var holders = _availability.Holders(null).ToLookup(h => h.RepoId);
         var rows = repos.Select(repo => Row(repo, holders[repo.Id].ToList(), group.ForPrs)).ToList();
-        return new RepoGroupDetailsView(group.Id, group.Name, group.Path, group.ForPrs, group.SortOrder, rows);
+        var label = group.IsLocked
+            ? RepoGroupLock.Label(rows.SelectMany(r => r.Holders).Where(h => h.Kind != CopyHolderKind.Review).Select(h => h.Number))
+            : null;
+        return new RepoGroupDetailsView(group.Id, group.Name, group.Path, group.ForPrs, group.SortOrder, rows,
+            group.IsLocked, group.LockedAt, group.LockNote, label);
     }
 
     private RepoDetailRow Row(Domain.Repo repo, List<CopyHolder> holders, bool forPrs)

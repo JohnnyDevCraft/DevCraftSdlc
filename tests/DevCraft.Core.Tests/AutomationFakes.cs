@@ -250,7 +250,14 @@ internal sealed class FakeGitInspector : IGitInspector
 
     public bool Exists(string path) => !Missing.Contains(path);
 
-    public bool IsDirty(string path) => Dirty.Contains(path);
+    /// <summary>Runs inside <see cref="IsDirty"/>, which the allocator's availability check calls, so a test can change state mid-check.</summary>
+    public Action<string>? OnIsDirty { get; set; }
+
+    public bool IsDirty(string path)
+    {
+        OnIsDirty?.Invoke(path);
+        return Dirty.Contains(path);
+    }
 
     public void Clone(string remote, string path)
     {

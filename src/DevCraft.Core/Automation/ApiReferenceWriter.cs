@@ -26,7 +26,10 @@ public static class ApiReferenceWriter
     };
 
     private static readonly string[] ApprovalPrefixes =
-        ["/api/settings", "/api/agent-systems", "/api/agents", "/api/loop", "/api/trello", "/api/library/import", "/api/assist", "/api/manager", "/api/service"];
+        ["/api/settings", "/api/agent-systems", "/api/agents", "/api/loop", "/api/trello", "/api/library/import", "/api/assist", "/api/manager", "/api/service", "/api/launch"];
+
+    /// <summary>Writes that hold, open or merge something the operator owns (WI-143): ask first wherever they are mapped.</summary>
+    private static readonly string[] ApprovalSuffixes = ["/lock", "/unlock", "/merge-locally"];
 
     public static string Render(string baseUrl, string tokenFile, IEnumerable<ApiEndpointInfo> endpoints)
     {
@@ -47,6 +50,7 @@ public static class ApiReferenceWriter
         text.AppendLine("- delete anything (any `DELETE`);");
         text.AppendLine("- start, stop or approve automation, or move Features between states;");
         text.AppendLine("- import libraries or launch other agents;");
+        text.AppendLine("- lock or unlock a Repo Group (`POST /api/repo-groups/{id}/lock`, `/unlock`), open VS Code or a terminal on the operator's machine (`POST /api/launch`), or merge a Feature locally (`POST /api/features/{id}/merge-locally`): DevCraft cannot tell your call from the operator's, so never make these calls on your own;");
         text.AppendLine("- stop the DevCraft service (`POST /api/service/stop`): it stops every agent session DevCraft owns, yours included, and releases their runs.").AppendLine();
         text.AppendLine("- connect or disconnect DevCraft Manager, change its URL, turn remote directives on, or start a sync (any write under `/api/manager`).").AppendLine();
 
@@ -78,7 +82,9 @@ public static class ApiReferenceWriter
         foreach (var endpoint in endpoints.Distinct().OrderBy(e => e.Route, StringComparer.Ordinal).ThenBy(e => e.Method, StringComparer.Ordinal))
         {
             var key = $"{endpoint.Method} {endpoint.Route}";
-            var approval = endpoint.Method == "DELETE" || ApprovalPrefixes.Any(p => endpoint.Route.StartsWith(p, StringComparison.OrdinalIgnoreCase) && endpoint.Method != "GET")
+            var approval = endpoint.Method == "DELETE"
+                           || (endpoint.Method != "GET" && ApprovalPrefixes.Any(p => endpoint.Route.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                           || (endpoint.Method != "GET" && ApprovalSuffixes.Any(p => endpoint.Route.EndsWith(p, StringComparison.OrdinalIgnoreCase)))
                 ? "ask first"
                 : "";
             text.AppendLine($"| `{key}` | {QueryParameters.GetValueOrDefault(key, "")} | {approval} |");
