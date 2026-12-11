@@ -1,5 +1,6 @@
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
+using DevCraft.Core.Git;
 using DevCraft.Core.Logging;
 using DevCraft.Core.Situation;
 using DevCraft.Core.Workflow;
@@ -354,6 +355,7 @@ public sealed partial class AutomationEngine(
         string? problem = branch switch
         {
             null or "" => LocalOnlyText.NoBranch(path),
+            _ when !BranchNames.IsSafe(branch) => LocalOnlyText.UnsafeBranch(branch),
             _ when branch == baseBranch => LocalOnlyText.BranchIsBase(branch),
             _ when _local.Tip(path, branch) is null => LocalOnlyText.MissingBranch(branch, path),
             _ when _local.CommitsAhead(path, baseBranch, branch) == 0 => LocalOnlyText.NoCommits(branch, baseBranch),
@@ -839,7 +841,7 @@ public sealed partial class AutomationEngine(
     /// </summary>
     private LocalReview? LocalReviewOf(Feature feature)
     {
-        if (feature.Repo is null || string.IsNullOrWhiteSpace(feature.Branch))
+        if (feature.Repo is null || !BranchNames.IsSafe(feature.Branch))
         {
             return null;
         }

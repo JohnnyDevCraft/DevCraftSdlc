@@ -112,6 +112,12 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail("prTitle and prDescription are required.");
         }
 
+        if (!string.IsNullOrWhiteSpace(branch) && !Git.BranchNames.IsSafe(branch.Trim()))
+        {
+            // The name reaches other agents' prompts; refuse it before anything is stored (PR #16 security review 1).
+            return WorkflowResult.Fail($"branch \"{branch.Trim()}\" is not accepted. {Git.BranchNames.Rule}");
+        }
+
         if (Validate(run) is { } refusal)
         {
             return refusal;

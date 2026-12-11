@@ -52,8 +52,10 @@ public sealed class AgentPromptBuilderTests
 
         Assert.Contains("Review the change", prompt);
         Assert.Contains("`/copy`", prompt);
-        Assert.Contains("git diff main...feature/x", prompt);
-        Assert.Contains("git log main..feature/x", prompt);
+        // Commits, never branch names, in the commands the reviewer runs (PR #16 security review 1).
+        Assert.Contains("git diff abc123..def456", prompt);
+        Assert.Contains("git log abc123..def456", prompt);
+        Assert.DoesNotContain("git diff main...feature/x", prompt);
         Assert.Contains("abc123", prompt);
         Assert.Contains("def456", prompt);
         Assert.Contains("Do not commit, merge, check out, push or change the working tree", prompt);

@@ -167,9 +167,12 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         text.AppendLine($"- Base: `{local.BaseBranch}`");
         text.AppendLine($"- Feature branch: `{local.FeatureBranch}` at `{local.Tip}`");
         text.AppendLine($"- Merge base: `{local.MergeBase ?? "none found"}`").AppendLine();
+
+        // Commits, never branch names, in the commands the reviewer runs (PR #16 security review 1).
+        var range = local.MergeBase is null ? local.Tip : $"{local.MergeBase}..{local.Tip}";
         text.AppendLine($"""
             Review the change in `{workingDirectory}` without switching branches: read it with
-            `git diff {local.BaseBranch}...{local.FeatureBranch}` and `git log {local.BaseBranch}..{local.FeatureBranch}`,
+            `git diff {range}` and `git log {range}`,
             and read files at the feature tip with `git show {local.Tip}:<path>`.
             Do not commit, merge, check out, push or change the working tree; this repository has no remote and the
             operator merges it locally. Your review applies to commit `{local.Tip}` only.

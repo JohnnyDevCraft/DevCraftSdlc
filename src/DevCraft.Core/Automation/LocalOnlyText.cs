@@ -16,6 +16,9 @@ public static class LocalOnlyText
     public static string NoCommits(string branch, string baseBranch) =>
         $"The local-only Feature's branch {branch} has no commit beyond {baseBranch}. Commit the work on {branch} and Run again.";
 
+    public static string UnsafeBranch(string branch) =>
+        $"The branch \"{branch}\" is not accepted, so the Feature did not move to Approval. {Git.BranchNames.Rule} Rename it (git branch -m), report the new name, then Unblock.";
+
     public static string MissingBranch(string branch, string path) =>
         $"The local-only Feature's branch {branch} does not exist in {path}. Check the branch name and Run again.";
 }

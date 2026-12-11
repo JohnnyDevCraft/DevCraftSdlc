@@ -136,6 +136,27 @@ public sealed class AutomationEngineTests : IDisposable
         Assert.Contains(h.Context.FeatureLogs, l => l.FeatureId == feature.Id && l.Type == LogType.Block && l.Content!.Contains("Git.BaseBranch"));
     }
 
+    /// <summary>PR #16 security review 1: a branch name a shell would read as code blocks before Approval, nothing is reviewed.</summary>
+    [Fact]
+    public async Task UnsafeBranchNameBlocksBeforeApproval()
+    {
+        var (h, feature, copy) = LocalOnly();
+        using var _ = h;
+        await h.Engine().TickAsync();
+        var run = h.Context.AgentRuns.Single();
+        _sandbox.Must(copy, "checkout", "-b", "feat$(touch${IFS}x)");
+        _sandbox.Commit(copy, "work.txt", "work\n", "Feature work");
+        h.Context.Features.Single(f => f.Id == feature.Id).Branch = "feat$(touch${IFS}x)";
+        h.Context.SaveChanges();
+        new AgentRunReporter(h.Context, h.Clock).CompleteImplementation(run.Id, "[WI-1] - Core", "Body", null);
+        h.Launcher.ExitAll();
+
+        await h.Engine().TickAsync();
+
+        Assert.Equal(FeatureStatus.Blocked, h.Context.Features.Single(f => f.Id == feature.Id).Status);
+        Assert.Contains(h.Context.FeatureLogs, l => l.Type == LogType.Block && l.Content!.Contains("letters, digits"));
+    }
+
     /// <summary>TEST-086 (R6.4, R7.1): from launch to Approval a local-only Feature makes no push, no `gh` call and no network Git call.</summary>
     [Fact]
     public async Task LocalOnlyMakesNoNetworkCalls()
@@ -187,7 +208,7 @@ public sealed class AutomationEngineTests : IDisposable
         var run = Assert.Single(h.Context.AgentRuns.Where(r => r.FeatureId == feature.Id));
         Assert.Equal(AgentRunKind.Review, run.Kind);
         var prompt = File.ReadAllText(h.Launcher.Launches.Single().PromptFile);
-        Assert.Contains("git diff main...feature/r", prompt);
+        Assert.Matches(@"git diff [0-9a-f]{40}\.\.[0-9a-f]{40}", prompt);
         Assert.DoesNotContain("gh pr", prompt);
     }
 
