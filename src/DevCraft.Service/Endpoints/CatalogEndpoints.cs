@@ -279,6 +279,7 @@ public static class CatalogEndpoints
     private static async Task<IResult> SetLockAsync(Guid id, bool locked, string? note, TickCoordinator coordinator, EventHub events, IServiceActivityLog log)
     {
         var author = DevCraft.Core.Workflow.LogAuthor.Operator.DisplayName;
+        var changed = false;
         var group = await coordinator.WithEngineAsync((_, db) =>
         {
             var group = db.RepoGroups.FirstOrDefault(g => g.Id == id);
@@ -287,6 +288,7 @@ public static class CatalogEndpoints
                 return null;
             }
 
+            var before = (group.IsLocked, group.LockNote);
             if (locked)
             {
                 group.LockedAt = group.IsLocked ? group.LockedAt : DateTime.UtcNow;
@@ -300,12 +302,19 @@ public static class CatalogEndpoints
                 group.LockNote = null;
             }
 
+            changed = before != (group.IsLocked, group.LockNote);
             db.SaveChanges();
             return group;
         }, CancellationToken.None);
         if (group is null)
         {
             return ApiResults.NotFound(nameof(RepoGroup));
+        }
+
+        // A repeated lock or unlock changes nothing: no log entry, event or tick (PR #16 review nit).
+        if (!changed)
+        {
+            return Results.Ok(group);
         }
 
         var action = locked ? "locked" : "unlocked";

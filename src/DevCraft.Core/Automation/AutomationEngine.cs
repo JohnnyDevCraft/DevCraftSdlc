@@ -370,8 +370,12 @@ public sealed partial class AutomationEngine(
         feature.Branch = branch;
         run.PullRequestDone = true;
         db.SaveChanges();
-        _log.Log(LogLevel.Information, "Automation", "local-only", $"{LocalOnlyText.PrNotRequired}: {feature.Name} ({branch} against {baseBranch}).", relatedIds: new Dictionary<string, string> { ["featureId"] = feature.Id.ToString() });
-        _features.MoveToApprovalLocal(feature.Id, branch!, baseBranch, LogAuthor.Operator);
+        var related = new Dictionary<string, string> { ["featureId"] = feature.Id.ToString() };
+        var moved = _features.MoveToApprovalLocal(feature.Id, branch!, baseBranch, LogAuthor.Operator);
+        // A Feature moved by hand meanwhile is not moved again; say so instead of claiming the move (PR #16 review nit).
+        _log.Log(moved.Ok ? LogLevel.Information : LogLevel.Warning, "Automation", "local-only", moved.Ok
+            ? $"{LocalOnlyText.PrNotRequired}: {feature.Name} ({branch} against {baseBranch})."
+            : $"{feature.Name} did not move to Approval: {moved.Error}", relatedIds: related);
     }
 
     private async Task CreatePendingPullRequestsAsync(TickReport report, CancellationToken cancellationToken)

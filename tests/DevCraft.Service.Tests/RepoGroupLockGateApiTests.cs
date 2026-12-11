@@ -16,6 +16,9 @@ public class RepoGroupLockGateApiTests : IClassFixture<GatedGitServiceFactory>, 
     {
         _factory = factory;
         _factory.CreateClient().Dispose();
+        // The fixture is shared by the class: every test starts with a fresh gate (PR #16 review).
+        _factory.Git.Entered.Reset();
+        _factory.Git.Release.Reset();
     }
 
     public void Dispose()

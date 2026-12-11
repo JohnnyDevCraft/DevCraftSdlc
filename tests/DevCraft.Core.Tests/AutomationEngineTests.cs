@@ -1033,6 +1033,38 @@ public class AutomationEngineTests
         return item;
     }
 
+    /// <summary>PR #16 review: the Work Init pre-save re-check refuses a group locked after FindGroup chose it.</summary>
+    [Fact]
+    public async Task AssignInitPlansRecheckRefusesGroupLockedAfterFindGroup()
+    {
+        using var h = new Harness();
+        var project = new Project { Name = "Api", RemoteRepoUrl = "https://example.test/api" };
+        h.AddRepo(project, h.Group, "api");
+        h.Context.SaveChanges();
+        var item = AddInitPlan(h, project, 61);
+        var locked = false;
+        h.Git.OnIsDirty = _ =>
+        {
+            if (locked)
+            {
+                return;
+            }
+
+            locked = true;
+            using var second = h.Directory.CreateContext();
+            second.RepoGroups.Single(g => g.Id == h.Group.Id).IsLocked = true;
+            second.SaveChanges();
+        };
+
+        var report = await h.Engine().TickAsync();
+
+        Assert.True(locked);
+        Assert.Empty(h.Context.Features.Where(f => f.WorkItemId == item.Id));
+        Assert.NotNull(h.Context.WorkItems.Single(w => w.Id == item.Id).InitPlan);
+        Assert.Contains(item.Id, report.WaitingForRepoGroup);
+        Assert.Contains(report.WaitReasons[item.Id], b => b.Reason == CopyBlockReason.GroupLocked);
+    }
+
     [Fact]
     public async Task AssignInitPlansSkipsLockedGroup()
     {

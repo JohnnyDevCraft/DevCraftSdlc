@@ -63,6 +63,49 @@ public class RepoGroupLockApiTests : IClassFixture<ServiceFactory>, IDisposable
         Assert.True(released!["total"]!.GetValue<int>() >= 1);
     }
 
+    /// <summary>PR #16 review nit: a lock or unlock that changes nothing is not logged again.</summary>
+    [Fact]
+    public async Task RepeatedLockAndUnlockAreLoggedOnce()
+    {
+        var id = SeedGroup(_factory, _sandbox.Root);
+        var client = _factory.Authorized();
+        await client.PostAsJsonAsync($"/api/repo-groups/{id}/lock", new { note = "freeze" });
+        await client.PostAsJsonAsync($"/api/repo-groups/{id}/lock", new { note = "freeze" });
+        await client.PostAsync($"/api/repo-groups/{id}/unlock", null);
+        await client.PostAsync($"/api/repo-groups/{id}/unlock", null);
+
+        var name = Stored(id).Name;
+        var locked = await client.GetFromJsonAsync<JsonObject>("/api/service-log?contains=" + Uri.EscapeDataString($"Repo Group {name} locked by the operator"));
+        var released = await client.GetFromJsonAsync<JsonObject>("/api/service-log?contains=" + Uri.EscapeDataString($"Repo Group {name} unlocked by the operator"));
+        Assert.Equal(1, locked!["total"]!.GetValue<int>());
+        Assert.Equal(1, released!["total"]!.GetValue<int>());
+    }
+
+    /// <summary>PR #16 review (R12.3): locking a group with an open run leaves the run open and stops nothing.</summary>
+    [Fact]
+    public async Task LockLeavesOpenRunsAlone()
+    {
+        var id = SeedGroup(_factory, _sandbox.Root, "busy");
+        var runId = _factory.WithDb(db =>
+        {
+            var repo = db.Repos.Single(r => r.RepoGroupId == id);
+            var item = new WorkItem { Name = "Busy", Number = 7301, Status = WorkItemStatus.InProgress, AutomationLevel = AutomationLevel.None };
+            var feature = new Feature { Name = "Busy", Status = FeatureStatus.Implementation, ProjectId = repo.ProjectId, WorkItem = item, RepoId = repo.Id, IsActive = true };
+            var run = new AgentRun { Kind = AgentRunKind.StepAgent, Feature = feature, Status = FeatureStatus.Implementation, StartedAt = DateTime.UtcNow };
+            db.AgentRuns.Add(run);
+            db.SaveChanges();
+            return run.Id;
+        });
+        var callsBefore = _factory.Launcher.Calls.Count(c => c.RunId == runId);
+
+        var response = await _factory.Authorized().PostAsJsonAsync($"/api/repo-groups/{id}/lock", new { note = "hold" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(_factory.WithDb(db => db.AgentRuns.Single(r => r.Id == runId).EndedAt));
+        Assert.Equal(callsBefore, _factory.Launcher.Calls.Count(c => c.RunId == runId && c.Call is "RequestStop" or "ForceStop"));
+        Assert.Equal(id, _factory.WithDb(db => db.Repos.Single(r => r.Id == db.Features.Single(f => f.Name == "Busy" && f.WorkItem.Number == 7301).RepoId).RepoGroupId));
+    }
+
     [Fact]
     public async Task LockOfUnknownGroupIsNotFound()
     {
