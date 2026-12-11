@@ -162,7 +162,8 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             .OrderByDescending(l => l.LogDate)
             .FirstOrDefault();
 
-    public WorkflowResult CompleteFromApproval(Guid featureId, bool pullRequestMerged, bool confirmed, LogAuthor? author = null)
+    /// <param name="localOnly">The Feature takes the local-only path: "merged" means its branch is on the base (WI-143 TASK-059).</param>
+    public WorkflowResult CompleteFromApproval(Guid featureId, bool pullRequestMerged, bool confirmed, LogAuthor? author = null, bool localOnly = false)
     {
         var feature = Load(featureId);
         if (feature is null || feature.Status != FeatureStatus.Approval)
@@ -172,10 +173,13 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
         if (!pullRequestMerged && !confirmed)
         {
-            return WorkflowResult.NeedsConfirmation($"{PullRequestNotMerged} Complete anyway?", ConfirmationReasons.PullRequestNotMerged);
+            return localOnly
+                ? WorkflowResult.NeedsConfirmation($"{Git.LocalMergeText.BranchNotMerged} Complete anyway?", ConfirmationReasons.LocalBranchNotMerged)
+                : WorkflowResult.NeedsConfirmation($"{PullRequestNotMerged} Complete anyway?", ConfirmationReasons.PullRequestNotMerged);
         }
 
-        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : "Completed with an unmerged pull request.", author ?? LogAuthor.Operator);
+        var unmerged = localOnly ? "Completed with the branch not merged locally." : "Completed with an unmerged pull request.";
+        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : unmerged, author ?? LogAuthor.Operator);
         SetStatus(feature, FeatureStatus.Complete);
         feature.CompleteDate = clock.UtcNow;
         MarkCopyForCleanup(feature);

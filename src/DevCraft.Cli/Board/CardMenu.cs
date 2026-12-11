@@ -1,5 +1,6 @@
 using DevCraft.Cli.Assist;
 using DevCraft.Cli.Menus;
+using DevCraft.Core.Domain;
 using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Automation;
 
@@ -17,6 +18,9 @@ public sealed class CardMenu(CliSession session, FeatureTools tools)
     public const string StartConversation = "Start a conversation about the feature";
     public const string Back = "Back";
 
+    /// <summary>The UI's "Recheck merge" on a local-only Feature in Approval (WI-143 R10.7).</summary>
+    public const string RecheckMerge = "Recheck merge";
+
     public static IReadOnlyList<string> Choices(FeatureCard card, bool includeDetails)
     {
         List<string> choices = [];
@@ -29,6 +33,11 @@ public sealed class CardMenu(CliSession session, FeatureTools tools)
         if (FeatureGitActions.Offered(card))
         {
             choices.AddRange(FeatureGitActions.All);
+        }
+
+        if (card.LocalOnly && card.Status == FeatureStatus.Approval)
+        {
+            choices.Add(RecheckMerge);
         }
 
         choices.Add(StartConversation);
@@ -64,6 +73,12 @@ public sealed class CardMenu(CliSession session, FeatureTools tools)
         if (FeatureGitActions.All.Contains(choice))
         {
             new FeatureGitActions(session, tools).Run(choice, card);
+            return;
+        }
+
+        if (choice == RecheckMerge)
+        {
+            new FeatureActionRunner(session).RecheckMerge(card.Id);
             return;
         }
 

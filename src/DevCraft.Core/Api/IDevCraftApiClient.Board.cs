@@ -37,6 +37,15 @@ public partial interface IDevCraftApiClient
     Task<ApiResult> ReturnFeatureAsync(Guid id, string comment, CancellationToken cancellationToken = default);
 
     /// <summary>Approval to Complete: always sent unconfirmed first, so the merge check runs.</summary>
+    /// <summary>
+    /// Merge Locally (WI-143 R10): the response body is parsed for every answer, so a 409 preview or refusal carries its
+    /// <see cref="MergeLocallyResponse"/> too.
+    /// </summary>
+    Task<ApiResult<MergeLocallyResponse>> MergeLocallyAsync(Guid id, MergeLocallyRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Re-reads the repository and records a merge made by hand (WI-143 R10.7).</summary>
+    Task<ApiResult<MergeLocallyResponse>> RecheckLocalMergeAsync(Guid id, CancellationToken cancellationToken = default);
+
     Task<ApiResult> CompleteFeatureAsync(Guid id, Func<string, bool> askOperator, CancellationToken cancellationToken = default);
 
     /// <summary>Implementation to Approval or Complete; the service always asks first.</summary>

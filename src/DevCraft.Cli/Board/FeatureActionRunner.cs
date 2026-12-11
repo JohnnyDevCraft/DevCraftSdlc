@@ -31,11 +31,47 @@ public sealed class FeatureActionRunner(CliSession session)
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
 
-    /// <summary>Merge Locally: wired to the service with its preview and rules in WI-143 Phase 9.</summary>
+    /// <summary>
+    /// Merge Locally (WI-143 R10.2), as the UI does it: the unconfirmed call returns the service's preview, the operator
+    /// confirms it, and the confirmed call names the previewed commit so a branch that moved in between is refused.
+    /// </summary>
     private bool MergeLocally(ActionableFeature card)
     {
-        session.Console.WriteStatus($"Merge Locally is not available for {card.Name} yet.");
-        return false;
+        var first = session.Call(ct => session.Client.MergeLocallyAsync(card.Id, new MergeLocallyRequest(false), ct));
+        if (first.Value is not { Outcome: "Preview", Preview: { } preview })
+        {
+            return ReportMerge(first);
+        }
+
+        if (!session.Confirm(MergePreviewText(card.Name, preview)))
+        {
+            session.Console.WriteStatus("Nothing was merged.");
+            return false;
+        }
+
+        return ReportMerge(session.Call(ct => session.Client.MergeLocallyAsync(card.Id, new MergeLocallyRequest(true, preview.Tip), ct)));
+    }
+
+    /// <summary>Re-reads the repository; a merge made by hand is recorded (WI-143 R10.7).</summary>
+    public bool RecheckMerge(Guid featureId) =>
+        ReportMerge(session.Call(ct => session.Client.RecheckLocalMergeAsync(featureId, ct)));
+
+    public static string MergePreviewText(string name, MergeLocallyPreview preview) =>
+        $"Merge \"{name}\" locally?\n\nRepository: {preview.Repository}\nBranch: {preview.FeatureBranch}\nInto: {preview.BaseBranch}\n" +
+        $"Reviewed commit: {preview.ReviewedCommit ?? preview.Tip}\nMethod: {preview.Method} {preview.FeatureBranch}\n\n" +
+        "The branch is kept. A successful merge completes the Feature.";
+
+    /// <summary>The service's own sentence for every outcome, with the conflicting paths when there are any.</summary>
+    private bool ReportMerge(ApiResult<MergeLocallyResponse> result)
+    {
+        if (result.Value is not { } answer)
+        {
+            session.Report(result);
+            return result.IsSuccess;
+        }
+
+        session.Console.WriteStatus(answer.Message);
+        return answer.Ok;
     }
 
     public static string ReleaseText(ReleasableFeature card) =>

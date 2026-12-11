@@ -29,7 +29,7 @@ public static class ApiReferenceWriter
         ["/api/settings", "/api/agent-systems", "/api/agents", "/api/loop", "/api/trello", "/api/library/import", "/api/assist", "/api/manager", "/api/service", "/api/launch"];
 
     /// <summary>Writes that hold, open or merge something the operator owns (WI-143): ask first wherever they are mapped.</summary>
-    private static readonly string[] ApprovalSuffixes = ["/lock", "/unlock", "/merge-locally"];
+    private static readonly string[] ApprovalSuffixes = ["/lock", "/unlock", "/merge-locally", "/merge-locally/recheck"];
 
     public static string Render(string baseUrl, string tokenFile, IEnumerable<ApiEndpointInfo> endpoints)
     {

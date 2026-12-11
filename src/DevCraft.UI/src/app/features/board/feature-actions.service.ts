@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiError, ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
-import { FeatureMoveTarget, FeatureStatus, LaunchTarget } from '../../core/models';
+import { FeatureMoveTarget, FeatureStatus, LaunchTarget, MergeLocallyPreview } from '../../core/models';
 
 export type FeatureAction =
   | 'run'
@@ -125,8 +125,7 @@ export class FeatureActionsService {
           await this.launch(card, 'terminal');
           return false;
         case 'merge-locally':
-          // Wired to POST /api/features/{id}/merge-locally with the Merge Locally rules (WI-143 Phase 9).
-          return false;
+          return await this.mergeLocally(card);
         case 'cancel': {
           const ok = await this.dialogs.confirm(`Cancel "${card.name}"? Any running agent is stopped.`, {
             title: 'Cancel Feature',
@@ -207,6 +206,41 @@ export class FeatureActionsService {
     } catch (e) {
       this.dialogs.error(errorMessage(e));
     }
+  }
+
+  /**
+   * Merge Locally (WI-143 R10.2): the unconfirmed call answers with the preview: repository, branch, base, reviewed
+   * commit, method and that success completes the Feature. Confirming sends the previewed commit, so a branch that moved
+   * in between is refused. A branch already merged by hand is recorded without a merge.
+   */
+  private async mergeLocally(card: ActionableFeature): Promise<boolean> {
+    let preview: MergeLocallyPreview;
+    try {
+      const recorded = await this.api.mergeLocally(card.id, { confirmed: false });
+      this.dialogs.info(recorded.message);
+      return true;
+    } catch (e) {
+      const candidate = e instanceof ApiError && e.status === 409 && e.warning ? (e.body['preview'] as MergeLocallyPreview | undefined) : undefined;
+      if (!candidate) throw e;
+      preview = candidate;
+    }
+
+    const message = [
+      `Merge "${card.name}" locally?`,
+      '',
+      `Repository: ${preview.repository}`,
+      `Branch: ${preview.featureBranch}`,
+      `Into: ${preview.baseBranch}`,
+      `Reviewed commit: ${preview.reviewedCommit ?? preview.tip}`,
+      `Method: ${preview.method} ${preview.featureBranch}`,
+      '',
+      'The branch is kept. A successful merge completes the Feature.',
+    ].join('\n');
+    const ok = await this.dialogs.confirm(message, { title: 'Merge Locally', confirmLabel: 'Merge', danger: true });
+    if (!ok) return false;
+    const merged = await this.api.mergeLocally(card.id, { confirmed: true, expectedCommit: preview.tip });
+    this.dialogs.info(merged.message);
+    return true;
   }
 
   private complete(card: ActionableFeature): Promise<boolean> {

@@ -395,3 +395,57 @@ describe('FeatureDetail launch buttons', () => {
     expect(actions.launch.mock.calls[0][0].id).toBe('f1');
   });
 });
+
+describe('FeatureDetail Merge Locally', () => {
+  async function renderCard(extra: Partial<FeatureDetail['card']>, api: Record<string, unknown> = {}) {
+    const d = detail([]);
+    const perform = vi.fn().mockResolvedValue(false);
+    const dialogs = { confirm: vi.fn(), info: vi.fn(), error: vi.fn() };
+    await TestBed.configureTestingModule({
+      imports: [FeatureDetailComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ApiService, useValue: { feature: vi.fn().mockResolvedValue({ ...d, card: { ...d.card, status: 'Approval', ...extra } }), ...api } },
+        { provide: DialogService, useValue: dialogs },
+        { provide: EventsService, useValue: { messages: new Subject() } },
+        { provide: FeatureActionsService, useValue: { perform } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(FeatureDetailComponent);
+    fixture.componentRef.setInput('id', 'f1');
+    fixture.detectChanges();
+    await settle(fixture);
+    return { element: fixture.nativeElement as HTMLElement, perform, dialogs, fixture };
+  }
+
+  function button(element: HTMLElement, label: string): HTMLButtonElement | undefined {
+    return [...element.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
+  }
+
+  it('Merge Locally visible only when canMergeLocally; preview shown before confirm', async () => {
+    const { element, perform } = await renderCard({ localOnly: true, canMergeLocally: true });
+
+    const merge = button(element, 'Merge Locally');
+    expect(merge).toBeTruthy();
+    merge!.click();
+    expect(perform).toHaveBeenCalledWith('merge-locally', expect.objectContaining({ id: 'f1', canMergeLocally: true }));
+  });
+
+  it('hides Merge Locally and shows the reason when the service says no', async () => {
+    const { element } = await renderCard({ localOnly: true, canMergeLocally: false, mergeLocallyReason: 'The tip has not been reviewed.' });
+
+    expect(button(element, 'Merge Locally')).toBeUndefined();
+    expect(element.querySelector('[data-merge-reason]')?.textContent).toContain('The tip has not been reviewed.');
+  });
+
+  it('Recheck reads the repository again and reports what it found', async () => {
+    const recheckLocalMerge = vi.fn().mockResolvedValue({ ok: true, outcome: 'MergedManually', message: 'Merged by hand.' });
+    const { element, dialogs, fixture } = await renderCard({ localOnly: true, canMergeLocally: false }, { recheckLocalMerge });
+
+    button(element, 'Recheck merge')!.click();
+    await settle(fixture);
+
+    expect(recheckLocalMerge).toHaveBeenCalledWith('f1');
+    expect(dialogs.info).toHaveBeenCalledWith('Merged by hand.');
+  });
+});

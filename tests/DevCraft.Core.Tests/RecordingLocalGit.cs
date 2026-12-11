@@ -34,4 +34,6 @@ public sealed class RecordingLocalGit : Core.Git.ILocalGit
     public string? SecondParent(string path, string commit) { Calls.Add("SecondParent"); return null; }
 
     public bool HasIdentity(string path) => true;
+
+    public bool IsClean(string path) { Calls.Add("IsClean"); return true; }
 }

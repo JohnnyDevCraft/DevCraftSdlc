@@ -150,6 +150,12 @@ public sealed partial class LocalGit : ILocalGit
     public bool HasIdentity(string path) =>
         Read(path, "config", "user.name").ExitCode == 0 && Read(path, "config", "user.email").ExitCode == 0;
 
+    public bool IsClean(string path)
+    {
+        var (exit, output) = Read(path, "status", "--porcelain");
+        return exit == 0 && output.Trim().Length == 0;
+    }
+
     private bool BranchExists(string path, string branch) => Read(path, "show-ref", "--verify", "--quiet", "refs/heads/" + branch).ExitCode == 0;
 
     private static IEnumerable<string> Lines(string output) =>

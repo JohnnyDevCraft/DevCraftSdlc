@@ -140,6 +140,35 @@ export interface LaunchAvailability {
 }
 
 /** GET /api/features/{id}/launch-targets: the single source of launch copies and enabled flags (A3). */
+/** Merge Locally's request (WI-143 R10.2). */
+export interface MergeLocallyRequest {
+  confirmed: boolean;
+  expectedCommit?: string;
+}
+
+/** What a confirmed Merge Locally would do. */
+export interface MergeLocallyPreview {
+  repository: string;
+  featureBranch: string;
+  baseBranch: string;
+  reviewedCommit: string | null;
+  tip: string;
+  method: string;
+  completesFeature: boolean;
+}
+
+export type MergeLocallyOutcome = 'Preview' | 'Refused' | 'Merged' | 'MergedManually' | 'Failed';
+
+export interface MergeLocallyResponse {
+  ok: boolean;
+  outcome: MergeLocallyOutcome;
+  message: string;
+  warning?: string | null;
+  error?: string | null;
+  preview?: MergeLocallyPreview | null;
+  conflicts?: string[];
+}
+
 export interface LaunchTargets {
   featureId: string;
   copies: LaunchCopy[];

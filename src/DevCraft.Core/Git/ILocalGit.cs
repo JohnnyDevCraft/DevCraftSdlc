@@ -50,4 +50,7 @@ public interface ILocalGit
 
     /// <summary><c>user.name</c> and <c>user.email</c> both resolve in the copy.</summary>
     bool HasIdentity(string path);
+
+    /// <summary>True when the working tree and index have no changes and no untracked files.</summary>
+    bool IsClean(string path);
 }

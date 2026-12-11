@@ -59,6 +59,30 @@ public sealed partial class DevCraftApiClient
     public Task<ApiResult> ReturnFeatureAsync(Guid id, string comment, CancellationToken cancellationToken = default) =>
         SendRawAsync(HttpMethod.Post, $"/api/features/{id}/return", new CommentRequest(comment), cancellationToken);
 
+    public async Task<ApiResult<MergeLocallyResponse>> MergeLocallyAsync(Guid id, MergeLocallyRequest request, CancellationToken cancellationToken = default)
+    {
+        Waiting?.Invoke("Waiting for the DevCraft service...");
+        return WithMergeBody(await SendRawAsync(HttpMethod.Post, $"/api/features/{id}/merge-locally", request, cancellationToken));
+    }
+
+    public async Task<ApiResult<MergeLocallyResponse>> RecheckLocalMergeAsync(Guid id, CancellationToken cancellationToken = default) =>
+        WithMergeBody(await SendRawAsync(HttpMethod.Post, $"/api/features/{id}/merge-locally/recheck", new JsonObject(), cancellationToken));
+
+    private static ApiResult<MergeLocallyResponse> WithMergeBody(ApiResult result)
+    {
+        MergeLocallyResponse? body = null;
+        try
+        {
+            body = string.IsNullOrWhiteSpace(result.Body) ? null : System.Text.Json.JsonSerializer.Deserialize<MergeLocallyResponse>(result.Body, Json);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Not a Merge Locally answer (an older service or a proxy error page): the result's message still says what happened.
+        }
+
+        return result.As(body);
+    }
+
     public Task<ApiResult> CompleteFeatureAsync(Guid id, Func<string, bool> askOperator, CancellationToken cancellationToken = default)
     {
         Waiting?.Invoke("Waiting for the DevCraft service...");

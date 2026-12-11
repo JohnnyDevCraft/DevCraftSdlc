@@ -39,6 +39,8 @@ import {
   TerminalsResponse,
   LaunchRequest,
   LaunchTargets,
+  MergeLocallyRequest,
+  MergeLocallyResponse,
   EditorsResponse,
   AssistLaunchRequest,
   ServiceLogPage,
@@ -60,6 +62,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly error: string | null,
     readonly warning: string | null,
+    /** The parsed response body, for answers that carry more than a sentence (Merge Locally's preview). */
+    readonly body: Record<string, unknown> = {},
   ) {
     super(warning ?? error ?? `Request failed (${status}).`);
     this.name = 'ApiError';
@@ -276,6 +280,16 @@ export class ApiService {
 
   returnFeature(id: string, comment: string): Promise<unknown> {
     return this.post(`/api/features/${id}/return`, { comment });
+  }
+
+  /** Merge Locally (WI-143 R10): unconfirmed answers 409 with the preview; confirmed merges the previewed commit. */
+  mergeLocally(id: string, body: MergeLocallyRequest): Promise<MergeLocallyResponse> {
+    return this.post<MergeLocallyResponse>(`/api/features/${id}/merge-locally`, body);
+  }
+
+  /** Re-reads the repository and records a merge made by hand (WI-143 R10.7). */
+  recheckLocalMerge(id: string): Promise<MergeLocallyResponse> {
+    return this.post<MergeLocallyResponse>(`/api/features/${id}/merge-locally/recheck`, {});
   }
 
   completeFeature(id: string, confirmed: boolean): Promise<unknown> {
@@ -547,7 +561,7 @@ function toApiError(e: unknown): unknown {
     if (e.status === 401) {
       return new ApiError(401, error ?? 'The API token was rejected. Check the token in Settings.', null);
     }
-    return new ApiError(e.status, error ?? (warning ? null : e.message), warning);
+    return new ApiError(e.status, error ?? (warning ? null : e.message), warning, record);
   }
   return e;
 }

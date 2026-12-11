@@ -124,6 +124,13 @@ public static class FeatureEndpoints
         features.MapPost("/{id:guid}/complete", async (Guid id, FeatureCompleteRequest body, FeatureOperations operations) =>
             ApiResults.From(await operations.CompleteAsync(id, body.Confirmed, OperationContext.Operator)));
 
+        // Merge Locally (WI-143 R10): the operator's local merge of a local-only Feature; unconfirmed calls preview (409).
+        features.MapPost("/{id:guid}/merge-locally", async (Guid id, MergeLocallyRequest body, FeatureOperations operations) =>
+            MergeLocallyResults.From(await operations.MergeLocallyAsync(id, body.Confirmed, body.ExpectedCommit, OperationContext.Operator)));
+
+        features.MapPost("/{id:guid}/merge-locally/recheck", async (Guid id, FeatureOperations operations) =>
+            MergeLocallyResults.From(await operations.RecheckLocalMergeAsync(id, OperationContext.Operator)));
+
         // Implementation -> Approval or Complete by hand (Req 23-25). Unconfirmed calls only answer with what applies.
         features.MapPost("/{id:guid}/move", async (Guid id, FeatureMoveRequest body, FeatureOperations operations) =>
             ApiResults.From(await operations.MoveAsync(id, body.Target, body.Confirmed, OperationContext.Operator)));
@@ -195,13 +202,26 @@ public static class FeatureEndpoints
         DevCraft.Core.Git.ILocalGit localGit)
     {
         var (waiting, reason) = FeatureRunWait.For(feature, agents, db, options.MaxBlockResolutionAttempts);
-        var card = Local(Card(feature, report, waiting), feature, localGit);
+        var card = Local(Card(feature, report, waiting), feature, localGit, db, options);
         return reason is null ? card : card with { BlockedReason = reason };
     }
 
     /// <summary>The local-only label and merge state (WI-143 R8.4, R9.1).</summary>
     private static FeatureCard Local(FeatureCard card, Feature feature, DevCraft.Core.Git.ILocalGit localGit) =>
         card with { LocalOnly = DevCraft.Core.Git.LocalOnlyProbe.IsLocalOnly(feature, localGit), LocalMergeStatus = feature.LocalMergeStatus };
+
+    /// <summary>The local-only label plus the one Merge Locally flag both clients read (WI-143 R10.10).</summary>
+    private static FeatureCard Local(FeatureCard card, Feature feature, DevCraft.Core.Git.ILocalGit localGit, DevCraftDbContext db, AutomationOptions options)
+    {
+        var (localOnly, eligibility) = LocalMergeFlags.Read(feature, localGit, db, options);
+        return card with
+        {
+            LocalOnly = localOnly,
+            LocalMergeStatus = feature.LocalMergeStatus,
+            CanMergeLocally = eligibility?.CanMerge ?? false,
+            MergeLocallyReason = eligibility?.Reason,
+        };
+    }
 
     private static FeatureCard Card(Feature f, TickReport? report, bool waitingForOperator) => new(
         f.Id,

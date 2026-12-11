@@ -38,4 +38,6 @@ public sealed class FakeLocalGit : ILocalGit
     public string? SecondParent(string path, string commit) => null;
 
     public bool HasIdentity(string path) => true;
+
+    public bool IsClean(string path) => true;
 }

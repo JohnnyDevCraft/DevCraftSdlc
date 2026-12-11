@@ -82,7 +82,10 @@ public static class WorkItemEndpoints
                 waitReasons,
                 item.Projects.OrderBy(p => p.Project.Name)
                     .Select(p => new WorkItemProjectLink(p.ProjectId, p.Project.Name, p.Writes, p.AddedBy.ToString(), p.ChangedByAgent)).ToList(),
-                features.Select(f => new WorkItemFeature(
+                features.Select(f =>
+                {
+                    var flags = LocalMergeFlags.Read(f, localGit, db, options);
+                    return new WorkItemFeature(
                     f.Id,
                     f.Name,
                     f.Status,
@@ -95,8 +98,11 @@ public static class WorkItemEndpoints
                     f.IsActive,
                     FeatureRunWait.For(f, agents, db, options.MaxBlockResolutionAttempts).Waiting,
                     f.RunRequested,
-                    LocalOnly: DevCraft.Core.Git.LocalOnlyProbe.IsLocalOnly(f, localGit),
-                    LocalMergeStatus: f.LocalMergeStatus)).ToList()));
+                    LocalOnly: flags.LocalOnly,
+                    CanMergeLocally: flags.Eligibility?.CanMerge ?? false,
+                    MergeLocallyReason: flags.Eligibility?.Reason,
+                    LocalMergeStatus: f.LocalMergeStatus);
+                }).ToList()));
         });
 
         // Hides the error shown on work item detail, only when it is still the current one (WI-4 R2.2, R2.3).

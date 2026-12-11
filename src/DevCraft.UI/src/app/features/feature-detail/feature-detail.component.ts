@@ -51,6 +51,15 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
       <div class="detail-grid">
         <aside class="detail-side">
           <dc-feature-card [card]="d.card" [showAssignment]="false" (action)="act($event)" />
+          @if (d.card.localOnly && d.card.status === 'Approval') {
+            <section class="panel pad" data-local-merge>
+              <h2 class="label">Local merge</h2>
+              @if (!d.card.canMergeLocally && d.card.mergeLocallyReason) {
+                <p class="small muted" data-merge-reason>{{ d.card.mergeLocallyReason }}</p>
+              }
+              <button type="button" class="btn ghost small" (click)="recheckMerge()" [disabled]="busy()">Recheck merge</button>
+            </section>
+          }
           <section class="panel pad">
             <h2 class="label">Status</h2>
             <p class="accent">{{ d.card.status }}</p>
@@ -386,6 +395,20 @@ export class FeatureDetailComponent {
     this.busy.set(true);
     try {
       await call();
+      await this.load();
+    } catch (e) {
+      this.dialogs.error(errorMessage(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Re-reads the repository: a branch merged by hand is recorded (WI-143 R10.7); otherwise says what still stands in the way. */
+  protected async recheckMerge(): Promise<void> {
+    this.busy.set(true);
+    try {
+      const result = await this.api.recheckLocalMerge(this.id());
+      this.dialogs.info(result.message);
       await this.load();
     } catch (e) {
       this.dialogs.error(errorMessage(e));

@@ -135,4 +135,42 @@ describe('FeatureActionsService', () => {
     expect(done).toBe(false);
     expect(api.moveFeature.mock.calls).toEqual([['f1', 'Complete', false]]);
   });
+
+  it('Merge Locally shows the preview, then confirms with the previewed commit', async () => {
+    const preview = {
+      repository: '/g/solo', featureBranch: 'feature/x', baseBranch: 'main', reviewedCommit: 'abc123', tip: 'abc123',
+      method: 'git merge --no-ff --no-edit', completesFeature: true,
+    };
+    const api = {
+      mergeLocally: vi.fn()
+        .mockRejectedValueOnce(new ApiError(409, null, 'Merge feature/x at abc123 into main. A successful merge completes the Feature.', { outcome: 'Preview', preview }))
+        .mockResolvedValueOnce({ ok: true, outcome: 'Merged', message: 'Merged feature/x into main locally. The Feature is Complete.' }),
+    };
+    const dialogs = { confirm: vi.fn().mockResolvedValue(true), info: vi.fn(), error: vi.fn(), prompt: vi.fn() };
+    TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: api }, { provide: DialogService, useValue: dialogs }] });
+
+    const done = await TestBed.inject(FeatureActionsService).perform('merge-locally', card({ status: 'Approval', canMergeLocally: true }));
+
+    expect(done).toBe(true);
+    expect(api.mergeLocally.mock.calls).toEqual([['f1', { confirmed: false }], ['f1', { confirmed: true, expectedCommit: 'abc123' }]]);
+    const message = dialogs.confirm.mock.calls[0][0] as string;
+    expect(message).toContain('/g/solo');
+    expect(message).toContain('feature/x');
+    expect(message).toContain('main');
+    expect(message).toContain('abc123');
+    expect(message).toContain('git merge --no-ff --no-edit');
+    expect(message).toContain('completes the Feature');
+    expect(dialogs.info).toHaveBeenCalledWith('Merged feature/x into main locally. The Feature is Complete.');
+  });
+
+  it('Merge Locally sends nothing more when the preview is declined', async () => {
+    const api = { mergeLocally: vi.fn().mockRejectedValueOnce(new ApiError(409, null, 'Merge?', { outcome: 'Preview', preview: { tip: 't' } })) };
+    const dialogs = { confirm: vi.fn().mockResolvedValue(false), info: vi.fn(), error: vi.fn(), prompt: vi.fn() };
+    TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: api }, { provide: DialogService, useValue: dialogs }] });
+
+    const done = await TestBed.inject(FeatureActionsService).perform('merge-locally', card({ status: 'Approval', canMergeLocally: true }));
+
+    expect(done).toBe(false);
+    expect(api.mergeLocally).toHaveBeenCalledTimes(1);
+  });
 });
