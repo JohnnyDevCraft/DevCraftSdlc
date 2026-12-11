@@ -206,7 +206,9 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
             return false;
         }
 
-        if (current != target && git.UnpushedCount(path) is var unpushed and > 0)
+        // A repository with no remote keeps its commits on the named branch, in the same repository; switching to the base
+        // leaves that branch in place, so there is nothing to push first (WI-143 R7.4, R10.8).
+        if (current != target && git.HasRemote(path) && git.UnpushedCount(path) is var unpushed and > 0)
         {
             Fail(repo, path, $"Branch {current} in {path} has {unpushed} commit(s) on no remote; push it or use Make safe and release, then Retry.", report);
             return false;

@@ -40,6 +40,7 @@ public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, st
         GitStatusSummary? status = null;
         string? target = null;
         var unpushed = 0;
+        var localOnly = false;
         var missing = repo.Missing;
         string? error = null;
         CopyBlock? block = null;
@@ -54,7 +55,9 @@ public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, st
                 missing = false;
                 target = _availability.BaseBranchFor(path);
                 status = git.Status(path);
-                unpushed = git.UnpushedCount(path);
+                // A repository with no remote has nothing to push; its branches stay in the copy (WI-143 R7.4).
+                localOnly = !git.HasRemote(path);
+                unpushed = localOnly ? 0 : git.UnpushedCount(path);
             }
 
             block = _availability.Evaluate(repo, repo.Project.Name, repo.RepoGroup?.Name ?? "");
@@ -79,6 +82,6 @@ public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, st
 
         return new RepoDetailRow(repo.Id, repo.ProjectId, repo.Project.Name, repo.FolderName, path, status?.Branch, status?.Detached ?? false,
             target, (status?.DirtyCount ?? 0) > 0, status?.DirtyCount ?? 0, missing, status?.Upstream, status?.Ahead ?? 0, status?.Behind ?? 0,
-            unpushed, repo.CleanupStatus, repo.CleanupError, repo.CleanupAt, availability, reason, holders, error);
+            unpushed, repo.CleanupStatus, repo.CleanupError, repo.CleanupAt, availability, reason, holders, error, localOnly);
     }
 }

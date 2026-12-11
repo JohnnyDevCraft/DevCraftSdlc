@@ -30,4 +30,5 @@ public sealed record RepoDetailRow(
     string Availability,
     string? BlockedReason,
     IReadOnlyList<CopyHolder> Holders,
-    string? Error);
+    string? Error,
+    bool LocalOnly = false);

@@ -37,9 +37,13 @@ public sealed partial class AutomationEngine(
     IGitInspector git,
     PullRequestService pullRequests,
     AgentPromptBuilder prompts,
-    IServiceActivityLog? log = null)
+    IServiceActivityLog? log = null,
+    Git.ILocalGit? localGit = null)
 {
     private readonly IServiceActivityLog _log = log ?? NullServiceActivityLog.Instance;
+
+    /// <summary>Remote detection and base resolution for local-only repositories (WI-143 R6).</summary>
+    private readonly Git.ILocalGit _local = localGit ?? new Git.LocalGit();
 
     private readonly FeatureWorkflow _features = new(db, clock);
 
@@ -312,6 +316,62 @@ public sealed partial class AutomationEngine(
         }
     }
 
+    /// <summary>
+    /// Whether the copy has a remote (WI-143 R6.1). Null when the Feature was blocked: Git could not read the remotes, or
+    /// a local-only repository has no single base branch. Otherwise the local target, null for a remote-backed copy.
+    /// </summary>
+    private (LocalTarget? Local, string? Path)? LocalTargetOf(Feature feature, string workingDirectory)
+    {
+        var remotes = _local.Remotes(workingDirectory);
+        if (!remotes.Ok)
+        {
+            _features.Block(feature.Id, LogAuthor.Operator, LocalOnlyText.RemotesUnreadable + remotes.Error);
+            return null;
+        }
+
+        if (!remotes.LocalOnly)
+        {
+            return (null, workingDirectory);
+        }
+
+        var resolved = _local.ResolveLocalBase(workingDirectory, options.BaseBranch);
+        if (resolved.Branch is null)
+        {
+            _features.Block(feature.Id, LogAuthor.Operator, resolved.Error!);
+            return null;
+        }
+
+        return (new LocalTarget(resolved.Branch), workingDirectory);
+    }
+
+    /// <summary>
+    /// A local-only Feature skips the pull request (WI-143 R7.2, D8): its branch must exist, differ from the base and hold
+    /// at least one commit beyond it; then it moves to Approval with no URL. Nothing is pushed and `gh` never runs.
+    /// </summary>
+    private void CompleteLocalOnly(Feature feature, AgentRun run, string path, string baseBranch)
+    {
+        var branch = !string.IsNullOrWhiteSpace(feature.Branch) ? feature.Branch!.Trim() : git.CurrentBranch(path);
+        string? problem = branch switch
+        {
+            null or "" => LocalOnlyText.NoBranch(path),
+            _ when branch == baseBranch => LocalOnlyText.BranchIsBase(branch),
+            _ when _local.Tip(path, branch) is null => LocalOnlyText.MissingBranch(branch, path),
+            _ when _local.CommitsAhead(path, baseBranch, branch) == 0 => LocalOnlyText.NoCommits(branch, baseBranch),
+            _ => null,
+        };
+        if (problem is not null)
+        {
+            _features.Block(feature.Id, LogAuthor.Operator, problem);
+            return;
+        }
+
+        feature.Branch = branch;
+        run.PullRequestDone = true;
+        db.SaveChanges();
+        _log.Log(LogLevel.Information, "Automation", "local-only", $"{LocalOnlyText.PrNotRequired}: {feature.Name} ({branch} against {baseBranch}).", relatedIds: new Dictionary<string, string> { ["featureId"] = feature.Id.ToString() });
+        _features.MoveToApprovalLocal(feature.Id, branch!, baseBranch, LogAuthor.Operator);
+    }
+
     private async Task CreatePendingPullRequestsAsync(TickReport report, CancellationToken cancellationToken)
     {
         var features = db.Features.Include(f => f.Repo).ThenInclude(r => r!.RepoGroup)
@@ -324,6 +384,21 @@ public sealed partial class AutomationEngine(
             if (run is null || run.Outcome != AgentRunOutcome.Completed || run.PullRequestDone)
             {
                 continue;
+            }
+
+            if (feature.Repo is not null)
+            {
+                var path = WorkingCopyAllocator.PathOf(feature.Repo);
+                if (LocalTargetOf(feature, path) is not { } target)
+                {
+                    continue;
+                }
+
+                if (target.Local is { } local)
+                {
+                    CompleteLocalOnly(feature, run, path, local.BaseBranch);
+                    continue;
+                }
             }
 
             var dossier = PrDossier.Parse(db.FeatureDocs.FirstOrDefault(d => d.FeatureId == feature.Id && d.Type == FileType.PRDossier)?.Contents);
@@ -646,10 +721,22 @@ public sealed partial class AutomationEngine(
         }
         else
         {
-            var skill = feature.Status == FeatureStatus.Implementation
+            LocalTarget? local = null;
+            if (feature.Status == FeatureStatus.Implementation)
+            {
+                // Read on every launch, never cached on the Feature (R6.2); a Git error blocks before anything starts (R6.3).
+                if (LocalTargetOf(feature, workingDirectory) is not { } target)
+                {
+                    return false;
+                }
+
+                local = target.Local;
+            }
+
+            var skill = feature.Status == FeatureStatus.Implementation && local is null
                 ? db.Skills.FirstOrDefault(s => s.Name == AgentPromptBuilder.PrCreationSkillName)?.Content
                 : null;
-            prompt = prompts.BuildStep(feature, agent, run, workingDirectory, skill, ResumeOf(feature));
+            prompt = prompts.BuildStep(feature, agent, run, workingDirectory, skill, ResumeOf(feature), local);
         }
 
         feature.RunRequested = false;

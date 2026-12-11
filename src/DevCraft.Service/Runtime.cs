@@ -110,7 +110,8 @@ public sealed class TickCoordinator(
     EventHub events,
     ILogger<TickCoordinator> logger,
     IServiceActivityLog log,
-    IShellRunner shell)
+    IShellRunner shell,
+    Core.Git.ILocalGit localGit)
 {
     /// <summary>The fewest minutes between automatic agent rescans when the built-in agent does not resolve (TASK-018).</summary>
     public static readonly TimeSpan RescanInterval = TimeSpan.FromMinutes(10);
@@ -135,7 +136,7 @@ public sealed class TickCoordinator(
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
             // The loop's changes are Automation, even when an API call asked for the pass (WI-140 R5.2).
             db.ChangeScope = new Core.Announce.ChangeScope(Core.Announce.AnnounceOrigin.Automation);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log, localGit);
             var report = await engine.TickAsync(startup, cancellationToken);
             log.Log(report.LogLevel, "Automation", "tick", report.Summary());
             if (report.RescanAgents && DateTime.UtcNow - _lastRescan >= RescanInterval)
@@ -215,7 +216,7 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(CancellationToken.None);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log, localGit);
             engine.StopForShutdown(ServiceShutdown.GraceLeft(deadline - DateTime.UtcNow, options.StopGrace));
             log.Log(LogLevel.Information, "Automation", "shutdown", "Service stopping: agent sessions stopped and their runs released.");
             return true;
@@ -240,7 +241,7 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log, localGit);
             return action(engine, db);
         }
         finally
@@ -259,7 +260,7 @@ public sealed class TickCoordinator(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log);
+            var engine = new AutomationEngine(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log, localGit);
             return await action(engine, db);
         }
         finally

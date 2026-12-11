@@ -1,0 +1,163 @@
+using System.Text.RegularExpressions;
+using DevCraft.Core.Automation;
+
+namespace DevCraft.Core.Git;
+
+/// <summary>
+/// <see cref="ILocalGit"/> on real Git: argument lists, closed standard input, optional locks off for reads, prompts off.
+/// </summary>
+public sealed partial class LocalGit : ILocalGit
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+
+    private static readonly Dictionary<string, string> ReadEnvironment = new()
+    {
+        ["GIT_OPTIONAL_LOCKS"] = "0",
+        ["GIT_TERMINAL_PROMPT"] = "0",
+    };
+
+    private static readonly Dictionary<string, string> WriteEnvironment = new() { ["GIT_TERMINAL_PROMPT"] = "0" };
+
+    public RemotesResult Remotes(string path)
+    {
+        var (exit, output) = Read(path, "remote");
+        if (exit != 0)
+        {
+            return RemotesResult.Failed($"git remote failed in {path}: {output.Trim()}");
+        }
+
+        return new RemotesResult(true, [.. Lines(output)], null);
+    }
+
+    public BaseResult ResolveLocalBase(string path, string? configuredBase)
+    {
+        var configured = configuredBase?.Trim() ?? "";
+        if (configured.Length > 0)
+        {
+            return BranchExists(path, configured)
+                ? BaseResult.Of(configured)
+                : BaseResult.Fail($"The base branch {configured} (Git.BaseBranch) does not exist in {path}. Create it, or change Git.BaseBranch; the setting applies to every repository.");
+        }
+
+        var main = BranchExists(path, "main");
+        var master = BranchExists(path, "master");
+        return (main, master) switch
+        {
+            (true, false) => BaseResult.Of("main"),
+            (false, true) => BaseResult.Of("master"),
+            (true, true) => BaseResult.Fail($"{path} has both main and master, so DevCraft cannot choose the base branch. Set Git.BaseBranch; the setting applies to every repository."),
+            _ => BaseResult.Fail($"{path} has neither main nor master, so DevCraft cannot choose the base branch. Set Git.BaseBranch; the setting applies to every repository."),
+        };
+    }
+
+    public string? Tip(string path, string reference)
+    {
+        var (exit, output) = Read(path, "rev-parse", "--verify", "--quiet", reference + "^{commit}");
+        return exit == 0 ? output.Trim() : null;
+    }
+
+    public bool IsAncestor(string path, string ancestor, string descendant) =>
+        Read(path, "merge-base", "--is-ancestor", ancestor, descendant).ExitCode == 0;
+
+    public int CommitsAhead(string path, string baseRef, string feature)
+    {
+        var (exit, output) = Read(path, "rev-list", "--count", $"{baseRef}..{feature}");
+        return exit == 0 && int.TryParse(output.Trim(), out var count) ? count : 0;
+    }
+
+    public IReadOnlyList<WorktreeEntry> Worktrees(string path)
+    {
+        var (exit, output) = Read(path, "worktree", "list", "--porcelain");
+        if (exit != 0)
+        {
+            return [];
+        }
+
+        List<WorktreeEntry> entries = [];
+        string? folder = null;
+        string? branch = null;
+        foreach (var line in output.Split('\n').Select(l => l.TrimEnd('\r')).Append(""))
+        {
+            if (line.StartsWith("worktree ", StringComparison.Ordinal))
+            {
+                folder = line["worktree ".Length..];
+            }
+            else if (line.StartsWith("branch ", StringComparison.Ordinal))
+            {
+                branch = line["branch ".Length..].Replace("refs/heads/", "", StringComparison.Ordinal);
+            }
+            else if (line.Length == 0 && folder is not null)
+            {
+                entries.Add(new WorktreeEntry(folder, branch));
+                folder = null;
+                branch = null;
+            }
+        }
+
+        return entries;
+    }
+
+    public MergePreviewResult MergePreview(string path, string baseRef, string feature)
+    {
+        var (exit, output) = Read(path, "merge-tree", "--write-tree", "--name-only", "--no-messages", baseRef, feature);
+        if (exit == 0)
+        {
+            return new MergePreviewResult(true, [], null);
+        }
+
+        if (exit == 1)
+        {
+            // First line is the tree id; the conflicted paths follow.
+            return new MergePreviewResult(false, [.. Lines(output).Skip(1).Distinct()], null);
+        }
+
+        return new MergePreviewResult(false, [], $"git merge-tree failed in {path}: {output.Trim()}");
+    }
+
+    public Version? GitVersion()
+    {
+        var (exit, output) = GitInspector.Run(Path.GetTempPath(), Timeout, ReadEnvironment, "--version");
+        var match = VersionPattern().Match(output);
+        return exit == 0 && match.Success ? Version.Parse(match.Value) : null;
+    }
+
+    public GitResult Checkout(string path, string branch) => Write(path, "checkout", branch, "--");
+
+    public GitResult MergeNoFf(string path, string feature) => Write(path, "merge", "--no-ff", "--no-edit", feature);
+
+    public bool OperationInProgress(string path)
+    {
+        var (exit, output) = Read(path, "rev-parse", "--git-dir");
+        if (exit != 0)
+        {
+            return false;
+        }
+
+        var gitDir = output.Trim();
+        gitDir = System.IO.Path.IsPathRooted(gitDir) ? gitDir : System.IO.Path.Combine(path, gitDir);
+        return new[] { "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply" }
+            .Any(marker => File.Exists(System.IO.Path.Combine(gitDir, marker)) || Directory.Exists(System.IO.Path.Combine(gitDir, marker)));
+    }
+
+    public string? SecondParent(string path, string commit) => Tip(path, commit + "^2");
+
+    public bool HasIdentity(string path) =>
+        Read(path, "config", "user.name").ExitCode == 0 && Read(path, "config", "user.email").ExitCode == 0;
+
+    private bool BranchExists(string path, string branch) => Read(path, "show-ref", "--verify", "--quiet", "refs/heads/" + branch).ExitCode == 0;
+
+    private static IEnumerable<string> Lines(string output) =>
+        output.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0);
+
+    private static (int ExitCode, string Output) Read(string path, params string[] arguments) =>
+        GitInspector.Run(path, Timeout, ReadEnvironment, arguments);
+
+    private static GitResult Write(string path, params string[] arguments)
+    {
+        var (exit, output) = GitInspector.Run(path, Timeout, WriteEnvironment, arguments);
+        return new GitResult(exit == 0, output);
+    }
+
+    [GeneratedRegex(@"\d+\.\d+(\.\d+)?")]
+    private static partial Regex VersionPattern();
+}

@@ -67,10 +67,16 @@ public sealed class WorkingCopyRelease(DevCraftDbContext db, IGitInspector git, 
             }
         }
 
-        var pushed = git.PushWithUpstream(path!, feature.Branch!);
-        if (!pushed.Ok)
+        // A repository with no remote keeps the commit on the Feature's branch in the same repository; nothing is pushed
+        // (WI-143 R7.4, R7.5).
+        var localOnly = !git.HasRemote(path!);
+        if (!localOnly)
         {
-            return Failed("push", pushed);
+            var pushed = git.PushWithUpstream(path!, feature.Branch!);
+            if (!pushed.Ok)
+            {
+                return Failed("push", pushed);
+            }
         }
 
         var reset = git.ResetToBase(path!, target);
@@ -86,7 +92,9 @@ public sealed class WorkingCopyRelease(DevCraftDbContext db, IGitInspector git, 
         }
 
         RepoCleanup.Clear(feature.Repo!);
-        Release(feature, $"Working copy made safe (committed, pushed {feature.Branch}, switched to {target}) and released by the operator.");
+        Release(feature, localOnly
+            ? $"Working copy made safe (committed on {feature.Branch}, which stays in the local-only repository; switched to {target}) and released by the operator."
+            : $"Working copy made safe (committed, pushed {feature.Branch}, switched to {target}) and released by the operator.");
         return WorkflowResult.Success;
 
         static WorkflowResult Failed(string step, GitResult result) =>

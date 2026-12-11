@@ -70,7 +70,8 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
         }
 
         var dirty = git.IsDirty(path);
-        var unpushed = git.CurrentBranch(path) == preview.BaseBranch ? 0 : git.UnpushedCount(path);
+        // A local-only copy's commits stay on its branch in the same repository; nothing is "on no remote" (WI-143 R7.4).
+        var unpushed = git.CurrentBranch(path) == preview.BaseBranch || !git.HasRemote(path) ? 0 : git.UnpushedCount(path);
         if (dirty || unpushed > 0)
         {
             var left = dirty ? "uncommitted changes" : $"{unpushed} commit(s) on no remote";
@@ -248,7 +249,7 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
             {
                 target = _availability.BaseBranchFor(path);
                 status = git.Status(path);
-                unpushed = git.UnpushedCount(path);
+                unpushed = git.HasRemote(path) ? git.UnpushedCount(path) : 0;
             }
             catch (Exception exception) when (exception is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
             {

@@ -57,6 +57,26 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         return WorkflowResult.Success;
     }
 
+    /// <summary>
+    /// A local-only Feature reaches Approval with no pull request (WI-143 R7.2): the log says why, and names the branch
+    /// and base the review and Merge Locally use.
+    /// </summary>
+    public WorkflowResult MoveToApprovalLocal(Guid featureId, string branch, string baseBranch, LogAuthor author)
+    {
+        var feature = Load(featureId);
+        if (feature is null || feature.Status != FeatureStatus.Implementation)
+        {
+            return WorkflowResult.Fail("Only an Implementation Feature can move to Approval.");
+        }
+
+        AddLog(feature, LogType.Complete, FeatureStatus.Implementation,
+            $"{Automation.LocalOnlyText.PrNotRequired}. Branch {branch} is reviewed against {baseBranch} and merged locally by the operator.", author);
+        SetStatus(feature, FeatureStatus.Approval);
+        ResolutionBudget.Reset(feature);
+        Save(feature);
+        return WorkflowResult.Success;
+    }
+
     public WorkflowResult Block(Guid featureId, LogAuthor author, string comment)
     {
         var feature = Load(featureId);
