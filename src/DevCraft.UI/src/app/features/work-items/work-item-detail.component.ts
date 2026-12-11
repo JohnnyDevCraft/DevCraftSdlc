@@ -373,7 +373,10 @@ export class WorkItemDetailComponent {
     }
   }
 
-  /** The row's Feature as the shared action list reads it; older services send only running (WI-143 D13). */
+  /**
+   * The row's Feature as the shared action list reads it (WI-143 D13). Running by either flag counts as active, the same
+   * rule as the CLI's ActionableFeature; older services send only running (PR #16 review nit).
+   */
   private actionable(f: WorkItemDetail['features'][number]): ActionableFeature {
     return {
       id: f.id,
@@ -381,13 +384,12 @@ export class WorkItemDetailComponent {
       status: f.status,
       branch: f.branch,
       workingCopy: f.workingCopy,
-      isActive: f.isActive ?? !!f.running,
+      isActive: !!f.isActive || !!f.running,
       waitingForOperator: f.waitingForOperator ?? false,
       canMergeLocally: f.canMergeLocally ?? false,
     };
   }
 
-  /** Each row's menu: the same actions as the card and the details view, from the one list (R3.2). Empty rows get none. */
   protected readonly localOnlyLabel = 'Local-only — no PR';
 
   /**
@@ -404,6 +406,7 @@ export class WorkItemDetailComponent {
     return `${merged} of ${features.length} merged`;
   });
 
+  /** Each row's menu: the same actions as the card and the details view, from the one list (R3.2). Empty rows get none. */
   protected readonly rowMenus = computed(() => {
     const menus = new Map<string, ActionMenuItem[]>();
     for (const f of this.item()?.features ?? []) {
@@ -413,10 +416,9 @@ export class WorkItemDetailComponent {
     return menus;
   });
 
-  /** Runs a row action; any state change reloads the Work Item (R3.3). Release keeps its confirm and Make safe flow. */
+  /** Runs a row action; any state change reloads the Work Item (R3.3). Release keeps its confirm and Make safe flow in perform. */
   protected async act(action: FeatureAction, f: WorkItemDetail['features'][number]): Promise<void> {
-    const feature = this.actionable(f);
-    const changed = action === 'release' ? await this.featureActions.release(feature) : await this.featureActions.perform(action, feature);
+    const changed = await this.featureActions.perform(action, this.actionable(f));
     if (changed) await this.load();
   }
 

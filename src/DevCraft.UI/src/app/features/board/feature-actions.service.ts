@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiError, ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
-import { FeatureMoveTarget, FeatureStatus, LaunchTarget, MergeLocallyPreview } from '../../core/models';
+import { FeatureMoveTarget, FeatureStatus, LaunchCopy, LaunchTarget, MergeLocallyPreview } from '../../core/models';
 
 export type FeatureAction =
   | 'run'
@@ -182,14 +182,15 @@ export class FeatureActionsService {
 
   /**
    * Opens VS Code or a terminal at one of the copies the Feature's Work Item holds (R2.1-R2.3): one copy opens at once;
-   * several ask, own copy first and preselected. The service's refusal is shown as is.
+   * several ask, own copy first and preselected. The service's refusal is shown as is. A caller that already holds the
+   * Feature's copies passes them, so they are not fetched again.
    */
-  async launch(card: Pick<ActionableFeature, 'id' | 'name'>, target: LaunchTarget, repoId?: string): Promise<void> {
+  async launch(card: Pick<ActionableFeature, 'id' | 'name'>, target: LaunchTarget, repoId?: string, known?: LaunchCopy[]): Promise<void> {
     try {
       let chosen = repoId;
       if (!chosen) {
-        const targets = await this.api.launchTargets(card.id);
-        const copies = [...targets.copies].sort((a, b) => Number(b.own) - Number(a.own));
+        const listed = known ?? (await this.api.launchTargets(card.id)).copies;
+        const copies = [...listed].sort((a, b) => Number(b.own) - Number(a.own));
         if (copies.length > 1) {
           const picked = await this.dialogs.choose(
             `Which working copy of "${card.name}" should open?`,

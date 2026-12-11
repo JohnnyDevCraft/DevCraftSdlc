@@ -59,17 +59,33 @@ describe('ActionMenuComponent', () => {
     expect(document.activeElement).toBe(items()[0]);
   });
 
-  it('Escape and outside click close and return focus to trigger', async () => {
-    const { fixture, element, trigger, key, items } = await render();
+  it('Escape closes and returns focus to trigger', async () => {
+    const { trigger, key, items } = await render();
     key(trigger, 'Enter');
     key(items()[0], 'Escape');
     expect(items().length).toBe(0);
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('outside click closes and leaves focus where the click put it (PR #16 review S7a)', async () => {
+    const { fixture, element, trigger, key, items } = await render();
     key(trigger, 'Enter');
-    (element.querySelector('#outside') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const outside = element.querySelector('#outside') as HTMLButtonElement;
+    outside.focus();
+    outside.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     fixture.detectChanges();
     expect(items().length).toBe(0);
-    expect(document.activeElement).toBe(trigger);
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('list is fixed to the trigger so a scrolling table cannot clip it (PR #16 review S7b)', async () => {
+    const { trigger, key } = await render();
+    key(trigger, 'Enter');
+    const list = document.querySelector('[role="menu"]') as HTMLElement;
+    expect(getComputedStyle(list).position).toBe('fixed');
+    const rect = trigger.getBoundingClientRect();
+    expect(list.style.right).toBe(`${Math.max(0, window.innerWidth - rect.right)}px`);
+    expect(list.style.top !== '' || list.style.bottom !== '').toBe(true);
   });
 
   it('disabled item is focusable and exposes its reason', async () => {

@@ -1,4 +1,4 @@
-import { AfterViewChecked, Component, ElementRef, HostListener, inject, input, output, signal, viewChild, viewChildren } from '@angular/core';
+import { AfterViewChecked, Component, OnDestroy, ElementRef, HostListener, inject, input, output, signal, viewChild, viewChildren } from '@angular/core';
 
 /** One entry of a three-dot menu. A disabled entry stays focusable and says why (WI-143 TASK-027). */
 export interface ActionMenuItem {
@@ -11,7 +11,9 @@ export interface ActionMenuItem {
 
 /**
  * Accessible three-dot row menu (WAI-ARIA menu button): Enter, Space and ArrowDown open it on the first item; arrows
- * wrap, Home and End jump; Escape and an outside click close it and return focus to the trigger.
+ * wrap, Home and End jump; Escape closes it and returns focus to the trigger; an outside click closes it and leaves focus
+ * where the click put it. The list is fixed to the trigger's place on screen, so a scrolling table never clips it, and it
+ * opens upwards when there is no room below; scrolling or resizing closes it (PR #16 review S7).
  */
 @Component({
   selector: 'dc-action-menu',
@@ -33,7 +35,16 @@ export interface ActionMenuItem {
         </svg>
       </button>
       @if (open()) {
-        <div class="action-menu-list panel" role="menu" [attr.aria-label]="label()" [class.up]="up()">
+        <div
+          class="action-menu-list panel"
+          role="menu"
+          [attr.aria-label]="label()"
+          [class.up]="placement().up"
+          [style.position]="'fixed'"
+          [style.right.px]="placement().right"
+          [style.top.px]="placement().top"
+          [style.bottom.px]="placement().bottom"
+        >
           @for (item of items(); track item.id; let i = $index) {
             <button
               #entry
@@ -59,15 +70,22 @@ export interface ActionMenuItem {
     </span>
   `,
 })
-export class ActionMenuComponent implements AfterViewChecked {
+export class ActionMenuComponent implements AfterViewChecked, OnDestroy {
   readonly items = input.required<ActionMenuItem[]>();
   /** Accessible name naming the row, for example "Actions for Login API". */
   readonly label = input.required<string>();
-  /** Open upwards, so the last table row is not clipped. */
+  /** Always open upwards; otherwise it opens upwards only when there is no room below. */
   readonly up = input(false);
   readonly picked = output<string>();
 
   protected readonly open = signal(false);
+  /** Where the list sits on screen, from the trigger's position when it opened. */
+  protected readonly placement = signal<{ up: boolean; right: number; top: number | null; bottom: number | null }>({
+    up: false,
+    right: 0,
+    top: null,
+    bottom: null,
+  });
   private readonly host = viewChild.required<ElementRef<HTMLButtonElement>>('trigger');
   private readonly entries = viewChildren<ElementRef<HTMLButtonElement>>('entry');
   private readonly root = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -117,21 +135,48 @@ export class ActionMenuComponent implements AfterViewChecked {
 
   @HostListener('document:click', ['$event'])
   protected onDocumentClick(event: MouseEvent): void {
-    if (this.open() && !this.root.nativeElement.contains(event.target as Node)) this.close();
+    if (this.open() && !this.root.nativeElement.contains(event.target as Node)) this.close(false);
   }
 
+  /** A fixed list would drift from its row; close it instead (focus stays where it is). */
+  @HostListener('window:resize')
+  protected onViewportChange(): void {
+    if (this.open()) this.close(false);
+  }
+
+  /** Any scroll, including a table or panel scrolling inside the page: scroll events do not bubble, so capture them. */
+  private readonly onScroll = (event: Event): void => {
+    const list = this.root.nativeElement.querySelector('[role="menu"]');
+    if (this.open() && !(list && list.contains(event.target as Node))) this.close(false);
+  };
+
+  ngOnDestroy(): void {
+    document.removeEventListener('scroll', this.onScroll, true);
+  }
   private show(index: number): void {
     if (!this.items().length) return;
+    this.placement.set(this.place());
     this.open.set(true);
+    document.addEventListener('scroll', this.onScroll, true);
     this.pendingFocus = index;
+  }
+
+  private place(): { up: boolean; right: number; top: number | null; bottom: number | null } {
+    const rect = this.host().nativeElement.getBoundingClientRect();
+    const height = this.items().length * 32 + 12;
+    const below = window.innerHeight - rect.bottom;
+    const up = this.up() || (below < height && rect.top > below);
+    const right = Math.max(0, window.innerWidth - rect.right);
+    return up ? { up, right, top: null, bottom: window.innerHeight - rect.top + 4 } : { up, right, top: rect.bottom + 4, bottom: null };
   }
 
   private focus(index: number): void {
     this.entries()[index]?.nativeElement.focus();
   }
 
-  private close(): void {
+  private close(restoreFocus = true): void {
     this.open.set(false);
-    this.host().nativeElement.focus();
+    document.removeEventListener('scroll', this.onScroll, true);
+    if (restoreFocus) this.host().nativeElement.focus();
   }
 }

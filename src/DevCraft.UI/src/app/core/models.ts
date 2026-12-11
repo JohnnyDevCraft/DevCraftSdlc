@@ -139,7 +139,6 @@ export interface LaunchAvailability {
   reason?: string | null;
 }
 
-/** GET /api/features/{id}/launch-targets: the single source of launch copies and enabled flags (A3). */
 /** Merge Locally's request (WI-143 R10.2). */
 export interface MergeLocallyRequest {
   confirmed: boolean;
@@ -169,6 +168,7 @@ export interface MergeLocallyResponse {
   conflicts?: string[];
 }
 
+/** GET /api/features/{id}/launch-targets: the single source of launch copies and enabled flags (A3). */
 export interface LaunchTargets {
   featureId: string;
   copies: LaunchCopy[];
@@ -359,7 +359,8 @@ export interface WaitReason {
     | 'PathNotRooted'
     | 'Missing'
     | 'CleanupPending'
-    | 'CleanupFailed';
+    | 'CleanupFailed'
+    | 'GroupLocked';
   message: string;
 }
 

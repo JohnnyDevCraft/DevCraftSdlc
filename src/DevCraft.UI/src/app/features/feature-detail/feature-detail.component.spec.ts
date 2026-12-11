@@ -365,22 +365,44 @@ describe('FeatureDetail launch buttons', () => {
       expect(button(target).classList).toContain('icon-btn');
       expect(button(target).getAttribute('aria-label')).toBe(label);
       expect(button(target).title).toBe(label);
-      expect(button(target).disabled).toBe(false);
+      expect(button(target).getAttribute('aria-disabled')).toBeNull();
     }
   });
 
-  it('launch button disabled with reason when no copy or no app', async () => {
-    const { button } = await renderLaunch({
+  it('launch button unavailable stays focusable and says why (PR #16 review S8)', async () => {
+    const { fixture, button, actions } = await renderLaunch({
       featureId: 'f1',
       copies: [],
       vsCode: { enabled: false, reason: 'No Visual Studio Code installation was found.' },
       terminal: { enabled: false, reason: 'This Feature has no working copy yet.' },
     });
 
-    expect(button('vscode').disabled).toBe(true);
+    expect(button('vscode').disabled).toBe(false);
+    expect(button('vscode').getAttribute('aria-disabled')).toBe('true');
     expect(button('vscode').title).toBe('No Visual Studio Code installation was found.');
-    expect(button('terminal').disabled).toBe(true);
+    expect(button('vscode').querySelector('.sr-only')?.textContent).toContain('No Visual Studio Code installation was found.');
+    expect(button('terminal').getAttribute('aria-disabled')).toBe('true');
     expect(button('terminal').getAttribute('aria-label')).toContain('This Feature has no working copy yet.');
+    button('vscode').focus();
+    expect(document.activeElement).toBe(button('vscode'));
+    button('vscode').click();
+    await settle(fixture);
+    expect(actions.launch).not.toHaveBeenCalled();
+  });
+
+  it('a double click launches once and reuses the page\'s launch targets (PR #16 review nit)', async () => {
+    const targets = { featureId: 'f1', copies: [copy], vsCode: { enabled: true }, terminal: { enabled: true } };
+    let finish!: () => void;
+    const { fixture, button, actions } = await renderLaunch(targets);
+    actions.launch.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+
+    button('vscode').click();
+    button('vscode').click();
+    finish();
+    await settle(fixture);
+
+    expect(actions.launch).toHaveBeenCalledTimes(1);
+    expect(actions.launch.mock.calls[0][3]).toEqual([copy]);
   });
 
   it('multi-repo opens chooser with own copy preselected; single copy launches directly', async () => {

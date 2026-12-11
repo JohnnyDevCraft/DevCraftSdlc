@@ -1124,6 +1124,12 @@ details.collapsible[open] > summary {
   background: var(--surface-2, rgba(127, 127, 127, 0.12));
 }
 
+/* Unavailable but still focusable (aria-disabled), so its reason can be reached (PR #16 review S8). */
+.icon-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Desktop Agent Instructions page (R2.1) */
 .sticky-head {
   position: sticky;
@@ -1149,20 +1155,15 @@ pre.instructions {
   position: relative;
   display: inline-block;
 }
+/* Fixed to the trigger by the component (top/bottom/right inline), so .table-wrap's overflow cannot clip it. */
 .action-menu-list {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 20;
+  position: fixed;
+  z-index: 50;
   display: flex;
   flex-direction: column;
   min-width: 200px;
   padding: 4px;
   text-align: left;
-}
-.action-menu-list.up {
-  top: auto;
-  bottom: calc(100% + 4px);
 }
 .action-menu-item {
   padding: 6px 10px;

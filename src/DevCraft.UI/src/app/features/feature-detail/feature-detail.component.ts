@@ -75,9 +75,13 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
                       [attr.data-launch]="l.target"
                       [title]="l.enabled ? l.label : l.reason"
                       [attr.aria-label]="l.enabled ? l.label : l.label + ': ' + l.reason"
-                      [disabled]="!l.enabled"
-                      (click)="launch(l.target)"
+                      [attr.aria-disabled]="l.enabled ? null : 'true'"
+                      [class.is-disabled]="!l.enabled"
+                      (click)="launch(l.target, l.enabled)"
                     >
+                      @if (!l.enabled && l.reason) {
+                        <span class="sr-only">({{ l.reason }})</span>
+                      }
                       @if (l.target === 'vscode') {
                         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M11 2 5 8l6 6M11 2l3 1.5v9L11 14M5 8 2.5 6M5 8l-2.5 2" /></svg>
                       } @else {
@@ -322,9 +326,22 @@ export class FeatureDetailComponent {
     }
   }
 
-  protected async launch(target: LaunchTarget): Promise<void> {
+  /** Launches in flight, by target; a second click on the same button is ignored (PR #16 review nit). */
+  private readonly launching = new Set<LaunchTarget>();
+
+  /**
+   * Unavailable buttons stay focusable with aria-disabled, so keyboard and screen-reader users reach the reason, and a
+   * click does nothing (PR #16 review S8). The page's launch targets are reused, not fetched again.
+   */
+  protected async launch(target: LaunchTarget, enabled = true): Promise<void> {
     const card = this.detail()?.card;
-    if (card) await this.actions.launch(card, target);
+    if (!card || !enabled || this.launching.has(target)) return;
+    this.launching.add(target);
+    try {
+      await this.actions.launch(card, target, undefined, this.launchTargets()?.copies);
+    } finally {
+      this.launching.delete(target);
+    }
   }
 
   /** Remote text arrives wrapped for agents; people read it plain (security review 2, finding 3). */

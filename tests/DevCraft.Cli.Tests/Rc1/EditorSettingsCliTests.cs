@@ -75,13 +75,34 @@ public sealed class EditorSettingsCliTests : IDisposable
         Assert.DoesNotContain(SettingsGroups.VsCode, outcome.RestartPaths);
     }
 
+    /// <summary>PR #16 review nit (R5.2): the field is a choice of the installs found now; anything else is refused before a save.</summary>
+    [Fact]
+    public void EditorFieldOnlyAcceptsAnInstallFoundNow()
+    {
+        var settings = SettingsTestData.Settings();
+        settings["editor"]!["vsCode"]!["id"] = "";
+        var api = SettingsTestData.Api(settings).On("GET", "/api/editors", Editors(Stable));
+        var console = new FakeConsoleInteraction([]);
+        console.EnqueueFieldEdit(new Dictionary<string, string> { [SettingsGroups.VsCode] = "vscode:/nowhere" });
+        console.EnqueueFieldEdit(new Dictionary<string, string>(), saved: false); // the form comes back; the operator cancels
+
+        var outcome = new SettingsEditor(CliSessions.Create(api, console), () => null).EditGroup(SettingsGroups.Containing(SettingsGroups.VsCode));
+
+        Assert.False(outcome.Saved);
+        Assert.Contains(console.StatusMessages, m => m.Contains($"must be one of: (empty), {StableId}"));
+        Assert.Empty(api.Sent("PUT", "/api/settings"));
+    }
+
     [Fact]
     public void RefusedEditorChoiceShowsTheServiceReason()
     {
-        const string reason = "Visual Studio Code install 'vscode:/nowhere' is not detected on this computer, so it was not saved.";
-        var api = SettingsTestData.Api().On("GET", "/api/editors", Editors(Stable)).On("PUT", "/api/settings", new { error = reason }, HttpStatusCode.BadRequest);
+        // The install vanished between the listing and the save: the service's refusal is shown.
+        const string reason = "Visual Studio Code install 'vscode:/Applications/Visual Studio Code.app' is not detected on this computer, so it was not saved.";
+        var settings = SettingsTestData.Settings();
+        settings["editor"]!["vsCode"]!["id"] = "";
+        var api = SettingsTestData.Api(settings).On("GET", "/api/editors", Editors(Stable)).On("PUT", "/api/settings", new { error = reason }, HttpStatusCode.BadRequest);
         var console = new FakeConsoleInteraction([]);
-        console.EnqueueFieldEdit(new Dictionary<string, string> { [SettingsGroups.VsCode] = "vscode:/nowhere" });
+        console.EnqueueFieldEdit(new Dictionary<string, string> { [SettingsGroups.VsCode] = StableId });
 
         new SettingsEditor(CliSessions.Create(api, console), () => null).EditGroup(SettingsGroups.Containing(SettingsGroups.VsCode));
 

@@ -505,8 +505,8 @@ describe('WorkItemDetail Feature row menu', () => {
     runRequested: false,
   };
 
-  async function renderMenu() {
-    const api = { workItem: vi.fn().mockResolvedValue(item({ features: [row] })), list: vi.fn().mockResolvedValue([]) };
+  async function renderMenu(overrides: Partial<typeof row> = {}) {
+    const api = { workItem: vi.fn().mockResolvedValue(item({ features: [{ ...row, ...overrides }] })), list: vi.fn().mockResolvedValue([]) };
     const actions = { perform: vi.fn().mockResolvedValue(true), release: vi.fn().mockResolvedValue(true) };
     await TestBed.configureTestingModule({
       imports: [WorkItemDetailComponent],
@@ -535,8 +535,10 @@ describe('WorkItemDetail Feature row menu', () => {
       await settle();
       return Array.from(element.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[];
     };
-    return { element, api, actions, open, settle };
+    return { element, api, actions, open, settle, component: fixture.componentInstance };
   }
+
+  const renderMenuWith = (overrides: Partial<typeof row>) => renderMenu(overrides);
 
   it('row menu replaces Release copy and lists the same actions as the details view', async () => {
     const { element, open } = await renderMenu();
@@ -555,9 +557,18 @@ describe('WorkItemDetail Feature row menu', () => {
     (await open()).find((b) => b.textContent?.trim() === 'Release working copy')!.click();
     await settle();
 
-    // The shared release flow confirms and offers Make safe and release on a refusal (feature-actions.service).
-    expect(actions.release).toHaveBeenCalledWith(expect.objectContaining({ id: 'f1', branch: 'feature/login', workingCopy: '/a/api' }));
+    // The shared action flow runs release: it confirms and offers Make safe and release on a refusal (feature-actions.service).
+    expect(actions.perform).toHaveBeenCalledWith('release', expect.objectContaining({ id: 'f1', branch: 'feature/login', workingCopy: '/a/api' }));
     expect(api.workItem).toHaveBeenCalledTimes(2);
+  });
+
+  it('a row that is running by either flag offers no Run or Release, as the CLI reads it (PR #16 review nit)', async () => {
+    const { component } = await renderMenuWith({ isActive: false, running: true });
+
+    const ids = (component as unknown as { rowMenus: () => Map<string, { id: string }[]> }).rowMenus().get('f1')!.map((i) => i.id);
+
+    expect(ids).not.toContain('release');
+    expect(ids).not.toContain('run');
   });
 
   it('Run from the menu uses existing eligibility and refreshes the row', async () => {
