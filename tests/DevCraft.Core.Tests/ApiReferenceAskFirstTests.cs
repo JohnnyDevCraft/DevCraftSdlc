@@ -14,6 +14,7 @@ public class ApiReferenceAskFirstTests
         new("POST", "/api/repo-groups/{id:guid}/unlock"),
         new("POST", "/api/launch"),
         new("POST", "/api/features/{id:guid}/merge-locally"),
+        new("POST", "/api/features/{id:guid}/merge-locally/recheck"),
         new("GET", "/api/editors"),
         new("GET", "/api/features/{id:guid}/launch-targets"),
     ];

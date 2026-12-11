@@ -1,0 +1,38 @@
+{
+  "id": "<id1>",
+  "name": "Snapshot Details Group",
+  "path": "/devcraft-snapshot/no-such-group",
+  "forPrs": false,
+  "sortOrder": 77,
+  "repos": [
+    {
+      "repoId": "<id2>",
+      "projectId": "<id3>",
+      "projectName": "Snapshot Details Project",
+      "folderName": "details",
+      "path": "/devcraft-snapshot/no-such-group/details",
+      "branch": null,
+      "detached": false,
+      "baseBranch": null,
+      "dirty": false,
+      "dirtyCount": 0,
+      "missing": true,
+      "upstream": null,
+      "ahead": 0,
+      "behind": 0,
+      "unpushed": 0,
+      "cleanupStatus": "None",
+      "cleanupError": null,
+      "cleanupAt": null,
+      "availability": "Blocked",
+      "blockedReason": "Snapshot Details Project in Snapshot Details Group (/devcraft-snapshot/no-such-group/details) is missing; DevCraft clones it when work needs it.",
+      "holders": [],
+      "error": null,
+      "localOnly": false
+    }
+  ],
+  "locked": true,
+  "lockedAt": "<time>",
+  "lockNote": "Release prep",
+  "lockLabel": "Locked"
+}
