@@ -15,6 +15,8 @@ public sealed class RepoGroupDetailScreen(CliSession session)
     public const string Reset = "Reset Repository";
     public const string RetryCleanup = "Retry Cleanup";
     public const string Update = "Update from Remote";
+    public const string OpenInVsCode = "Open in VS Code";
+    public const string OpenInTerminal = "Open in Terminal";
     public const string Back = "Back";
 
     public void Run(Guid groupId)
@@ -30,7 +32,7 @@ public sealed class RepoGroupDetailScreen(CliSession session)
 
             RepoGroupDetailsView view = details.Value;
             NavigationResult choice = session.Console.NavigateList(new NavigationListOptions(
-                $"{view.Name}  {view.Path}{(view.ForPrs ? "  [For PRs]" : "")}",
+                $"{view.Name}  {view.Path}{(view.ForPrs ? "  [For PRs]" : "")}{LockLine(view)}",
                 view.Repos.Select(r => new NavigationItem(r.RepoId.ToString(), CopyDetailLines.Label(r))).ToList(),
                 ["Open a copy for its holders, cleanup state, Reset, Retry cleanup and Update from remote."]));
             switch (choice.Intent)
@@ -51,8 +53,14 @@ public sealed class RepoGroupDetailScreen(CliSession session)
             session.Console.WriteStatus(line);
         }
 
-        switch (session.Console.Select(row.FolderName, [Reset, RetryCleanup, Update, Back]))
+        switch (session.Console.Select(row.FolderName, [OpenInVsCode, OpenInTerminal, Reset, RetryCleanup, Update, Back]))
         {
+            case OpenInVsCode:
+                new Board.FeatureLauncher(session).LaunchRepo(row.RepoId, Core.Launching.LaunchTarget.VsCode);
+                break;
+            case OpenInTerminal:
+                new Board.FeatureLauncher(session).LaunchRepo(row.RepoId, Core.Launching.LaunchTarget.Terminal);
+                break;
             case Reset:
                 ResetCopy(row.RepoId);
                 break;
@@ -64,6 +72,10 @@ public sealed class RepoGroupDetailScreen(CliSession session)
                 break;
         }
     }
+
+    /// <summary>The lock state, apart from each copy's availability (WI-143 R4.4).</summary>
+    private static string LockLine(RepoGroupDetailsView view) =>
+        !view.Locked ? "" : $"  [{view.LockLabel ?? "Locked"}{(string.IsNullOrWhiteSpace(view.LockNote) ? "" : ": " + view.LockNote)}]";
 
     /// <summary>
     /// Preview, confirm, then reset with the Writes holders the operator saw. When the holders changed meanwhile the

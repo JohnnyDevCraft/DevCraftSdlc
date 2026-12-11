@@ -52,7 +52,11 @@
           "waitingForCopy": true,
           "noAgent": false,
           "waitingForSlot": false,
-          "blockedReason": null
+          "blockedReason": null,
+          "localOnly": false,
+          "canMergeLocally": false,
+          "mergeLocallyReason": null,
+          "localMergeStatus": "None"
         }
       ]
     },

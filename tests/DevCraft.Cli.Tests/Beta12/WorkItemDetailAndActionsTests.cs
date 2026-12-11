@@ -55,7 +55,7 @@ public sealed class WorkItemDetailAndActionsTests
     public static TheoryData<string, WorkItemDetail, string, bool> VisibilityCases()
     {
         var feature = new WorkItemFeature(Guid.NewGuid(), "F", FeatureStatus.Implementation, "b", null, "Api", "G", "/copy", false);
-        var running = feature with { Running = true };
+        var closed = feature with { Status = FeatureStatus.Complete, WorkingCopy = null };
         var failure = new WorkItemInitFailure(Guid.NewGuid(), false, false);
         return new()
         {
@@ -73,8 +73,8 @@ public sealed class WorkItemDetailAndActionsTests
             { "No interactive init without failure", WorkItemData.Detail(Id), WorkItemDetailScreen.InitInteractive, false },
             { "Dismiss shown error", WorkItemData.Detail(Id, lastError: "x", lastErrorAt: WorkItemData.Created), WorkItemDetailScreen.DismissError, true },
             { "No dismiss once dismissed", WorkItemData.Detail(Id, lastError: "x", lastErrorAt: WorkItemData.Created, lastErrorDismissed: true), WorkItemDetailScreen.DismissError, false },
-            { "Release an idle copy", WorkItemData.Detail(Id, features: [feature]), WorkItemDetailScreen.ReleaseCopy, true },
-            { "No release while running", WorkItemData.Detail(Id, features: [running]), WorkItemDetailScreen.ReleaseCopy, false },
+            { "Feature actions for an open Feature", WorkItemData.Detail(Id, features: [feature]), WorkItemDetailScreen.FeatureActions, true },
+            { "No Feature actions when none is offered", WorkItemData.Detail(Id, features: [closed]), WorkItemDetailScreen.FeatureActions, false },
             { "Cancel while open", WorkItemData.Detail(Id, status: WorkItemStatus.InProgress), WorkItemDetailScreen.Cancel, true },
             { "No cancel when complete", WorkItemData.Detail(Id, status: WorkItemStatus.Complete), WorkItemDetailScreen.Cancel, false },
             { "No cancel when canceled", WorkItemData.Detail(Id, status: WorkItemStatus.Canceled), WorkItemDetailScreen.Cancel, false },
@@ -152,7 +152,7 @@ public sealed class WorkItemDetailAndActionsTests
         var featureId = Guid.NewGuid();
         var feature = new WorkItemFeature(featureId, "Login API", FeatureStatus.Implementation, "feature/x", null, "Api", "G", "/copies/api", false);
         var (api, console) = Open(WorkItemData.Detail(Id, status: WorkItemStatus.InProgress, features: [feature]),
-            WorkItemDetailScreen.ReleaseCopy, "Yes", WorkItemDetailScreen.Cancel, "Yes");
+            WorkItemDetailScreen.FeatureActions, "Release working copy", "Yes", WorkItemDetailScreen.Cancel, "Yes");
         console.EnqueueNavigation(NavigationIntent.Open, featureId.ToString());
         api.On("POST", $"/api/features/{featureId}/release-copy", new { ok = true })
             .On("POST", $"/api/workitems/{Id}/cancel", new { ok = true });
@@ -171,7 +171,7 @@ public sealed class WorkItemDetailAndActionsTests
         var featureId = Guid.NewGuid();
         var feature = new WorkItemFeature(featureId, "Login API", FeatureStatus.Implementation, "", null, "Api", "G", "/copies/api", false);
         var (api, console) = Open(WorkItemData.Detail(Id, status: WorkItemStatus.InProgress, features: [feature]),
-            WorkItemDetailScreen.ReleaseCopy, "Yes");
+            WorkItemDetailScreen.FeatureActions, "Release working copy", "Yes");
         console.EnqueueNavigation(NavigationIntent.Open, featureId.ToString());
         api.On("POST", $"/api/features/{featureId}/release-copy", new { ok = false, error = "The copy has uncommitted changes." }, HttpStatusCode.Conflict);
 
