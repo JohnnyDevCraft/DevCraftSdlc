@@ -57,6 +57,13 @@ public class ServiceFactory : WebApplicationFactory<Program>
     /// <summary>DevCraft Announce speaks through this recorder; no test starts a real speech process (WI-140 R7.6).</summary>
     public Announce.TestSpeechBackend Speech { get; } = new();
 
+    /// <summary>Open in VS Code and Open in Terminal are recorded, never started (WI-143).</summary>
+    public RecordingDetachedLauncher Launches { get; } = new();
+
+    public ScriptedEditorDiscoverer Editors { get; } = new();
+
+    public ScriptedTerminalDiscovery Terminals { get; } = new();
+
     /// <summary>Never the real keychain or Trello in tests.</summary>
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
@@ -69,6 +76,9 @@ public class ServiceFactory : WebApplicationFactory<Program>
             services.AddSingleton<DevCraft.Core.Automation.ISessionControl>(Launcher);
             services.AddSingleton<DevCraft.Core.Speech.ISpeechBackend>(Speech);
             services.AddSingleton<DevCraft.Core.Speech.ISpeechProcess>(new Announce.NoSpeechProcess());
+            services.AddSingleton<DevCraft.Core.Launching.IDetachedLauncher>(Launches);
+            services.AddSingleton<DevCraft.Core.Launching.IEditorDiscoverer>(Editors);
+            services.AddSingleton<DevCraft.Core.Launching.ITerminalDiscovery>(Terminals);
             // WI-132 TEST-084: lets a test see the SQL the service runs (inert unless a test sets the list).
             services.ConfigureDbContext<DevCraftDbContext>(options => options.AddInterceptors(new Retrieval.CommandCapture()));
             ConfigureTestServices(services);

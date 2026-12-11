@@ -62,6 +62,10 @@ builder.Services.AddSingleton(sp => new ShellAgentLauncher(
 builder.Services.AddSingleton(mcpLaunch);
 builder.Services.AddSingleton<IAgentLauncher>(sp => sp.GetRequiredService<ShellAgentLauncher>());
 builder.Services.AddSingleton<IAssistLauncher>(sp => new ShellAssistLauncher(sp.GetRequiredService<ShellAgentLauncher>()));
+// Open in VS Code / Open in Terminal (WI-143): discovery on every call, detached argument-list launches.
+builder.Services.AddSingleton<DevCraft.Core.Launching.IDetachedLauncher, DevCraft.Core.Launching.ProcessDetachedLauncher>();
+builder.Services.AddSingleton<DevCraft.Core.Launching.IEditorDiscoverer, DevCraft.Core.Launching.EditorDiscoverer>();
+builder.Services.AddSingleton<DevCraft.Core.Launching.ITerminalDiscovery, DevCraft.Core.Launching.SystemTerminalDiscovery>();
 builder.Services.AddSingleton<IGitInspector, GitInspector>();
 builder.Services.AddSingleton<DevCraft.Core.Library.ILibraryRepoFetcher>(sp => new DevCraft.Core.Library.GitHubLibraryFetcher(sp.GetRequiredService<IShellRunner>()));
 builder.Services.AddSingleton<PullRequestService>();
@@ -161,9 +165,11 @@ app.MapGet("/api/settings", (ServiceEnvironment env) => Results.Ok(env.Config));
 ServiceLogEndpoints.Map(app);
 AnnounceEndpoints.Map(app);
 var endpointSources = ((IEndpointRouteBuilder)app).DataSources;
-app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceActivityLog log, DevCraft.Core.Speech.SpeechQueue speech, EventHub events) =>
+app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceActivityLog log, DevCraft.Core.Speech.SpeechQueue speech, EventHub events,
+    DevCraft.Core.Launching.IEditorDiscoverer editors) =>
 {
-    // A new terminal choice must be one this computer has; nothing is saved otherwise (TASK-033).
+    // A new terminal choice must be one this computer has; nothing is saved otherwise (TASK-033). Folder support is
+    // not a save condition: the choice also drives agent terminals (WI-143 R1.4).
     var terminalError = TerminalChoice.Validate(env.Config.Terminal.Default, config.Terminal.Default,
         TerminalCatalog.Discover(TerminalCommand.Current, TerminalProbe.System()));
     if (terminalError is not null)
@@ -171,8 +177,28 @@ app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceA
         return Results.BadRequest(new { error = terminalError });
     }
 
-    // Only the Announce toggle applies live; every other change still needs a restart (WI-140 R9.1).
+    // A new VS Code choice must be an install found now; its path is kept to report it if it disappears (WI-143 R1.6).
     AppConfigStore.Normalize(config);
+    var previousEditor = env.Config.Editor.VsCode;
+    var chosenEditor = config.Editor.VsCode.Id?.Trim() ?? "";
+    if (chosenEditor != previousEditor.Id)
+    {
+        var installs = editors.Discover();
+        var editorError = DevCraft.Core.Launching.EditorChoice.Validate(previousEditor.Id, chosenEditor, installs);
+        if (editorError is not null)
+        {
+            return Results.BadRequest(new { error = editorError });
+        }
+
+        config.Editor.VsCode.Id = chosenEditor;
+        config.Editor.VsCode.Path = installs.FirstOrDefault(i => i.Id == chosenEditor)?.Path ?? "";
+    }
+    else
+    {
+        config.Editor.VsCode.Path = previousEditor.Path;
+    }
+
+    // The Announce toggle, the editor and the terminal apply live; every other change still needs a restart (WI-140 R9.1, WI-143 D11).
     var before = env.Config;
     var restartRequired = AppConfigChanges.RestartRequired(before, config);
     var announceChanged = before.Announce.Enabled != config.Announce.Enabled;
@@ -188,22 +214,20 @@ app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceA
 });
 app.MapGet("/api/terminals", (ServiceEnvironment env) =>
 {
-    // The terminals this platform supports, which are installed, and the operator's choice (R12, TASK-043).
+    // The terminals this platform supports, which are installed, and the operator's choice (R12, TASK-043), and which
+    // can open a folder for Open in Terminal (WI-143 R1.3, appended).
     var platform = TerminalCommand.Current;
     var discovered = TerminalCatalog.Discover(platform, TerminalProbe.System());
-    var platformDefault = platform switch
-    {
-        TerminalPlatform.MacOS => "terminal",
-        TerminalPlatform.Windows => discovered.FirstOrDefault(t => t.Available && t.Entry.Id is "pwsh" or "powershell").Entry?.Id,
-        _ => discovered.FirstOrDefault(t => t.Available && t.Entry.Id is "gnome-terminal" or "x-terminal-emulator" or "konsole" or "xterm").Entry?.Id
-             ?? discovered.FirstOrDefault(t => t.Available).Entry?.Id,
-    };
     return Results.Ok(new
     {
         platform = platform.ToString(),
-        @default = platformDefault,
+        @default = TerminalCatalog.PlatformDefault(platform, discovered),
         selected = env.Config.Terminal.Default ?? "",
-        terminals = discovered.Select(t => new { id = t.Entry.Id, name = t.Entry.Name, available = t.Available, close = t.Entry.Close.ToString() }),
+        terminals = discovered.Select(t => new
+        {
+            id = t.Entry.Id, name = t.Entry.Name, available = t.Available, close = t.Entry.Close.ToString(),
+            folderSupported = t.Entry.FolderSupported, message = t.Entry.FolderReason,
+        }),
     });
 });
 app.MapPost("/api/service/stop", (HttpContext context, IHostApplicationLifetime lifetime) =>
@@ -225,6 +249,7 @@ WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
 TrelloEndpoints.Map(app);
 AssistEndpoints.Map(app);
+LaunchEndpoints.Map(app);
 ManagerEndpoints.Map(app);
 
 // The API reference agents read (R2.7): once every endpoint is mapped, and again on each settings save.

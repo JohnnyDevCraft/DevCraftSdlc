@@ -236,4 +236,14 @@ public class LinuxDisplayTests
 
         Assert.NotNull(result.Error);
     }
+    [Fact]
+    public void UnsupportedFolderTerminalHasReason()
+    {
+        var entry = TerminalCatalog.Find(TerminalPlatform.Linux, "x-terminal-emulator")!;
+
+        Assert.False(entry.FolderSupported);
+        Assert.Equal("System default (x-terminal-emulator) is not supported for Open in Terminal; choose another terminal in Settings.", entry.FolderReason);
+        Assert.True(TerminalCatalog.Find(TerminalPlatform.MacOS, "terminal")!.FolderSupported);
+        Assert.Null(TerminalCatalog.Find(TerminalPlatform.MacOS, "terminal")!.FolderReason);
+    }
 }
