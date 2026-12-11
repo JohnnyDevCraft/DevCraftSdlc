@@ -26,4 +26,10 @@ public enum ConfirmationReasons
 
     /// <summary>A reason not listed above; the warning sentence describes it.</summary>
     Other = 32,
+
+    /// <summary>Merge Locally's preview: the repository, branch, base, commit and method to confirm (WI-143 R10.2).</summary>
+    MergeLocallyPreview = 64,
+
+    /// <summary>A local-only Feature's branch is not merged into the base (WI-143 TASK-059).</summary>
+    LocalBranchNotMerged = 128,
 }

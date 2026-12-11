@@ -30,12 +30,18 @@ import {
   ProjectImportResult,
   ProjectLinks,
   FeatureMoveTarget,
+  RepoGroup,
   RepoGroupDetails,
   RepoResetPreview,
   RepoScanReport,
   SummarizeResult,
   SummaryType,
   TerminalsResponse,
+  LaunchRequest,
+  LaunchTargets,
+  MergeLocallyRequest,
+  MergeLocallyResponse,
+  EditorsResponse,
   AssistLaunchRequest,
   ServiceLogPage,
   ServiceLogQuery,
@@ -56,6 +62,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly error: string | null,
     readonly warning: string | null,
+    /** The parsed response body, for answers that carry more than a sentence (Merge Locally's preview). */
+    readonly body: Record<string, unknown> = {},
   ) {
     super(warning ?? error ?? `Request failed (${status}).`);
     this.name = 'ApiError';
@@ -274,6 +282,16 @@ export class ApiService {
     return this.post(`/api/features/${id}/return`, { comment });
   }
 
+  /** Merge Locally (WI-143 R10): unconfirmed answers 409 with the preview; confirmed merges the previewed commit. */
+  mergeLocally(id: string, body: MergeLocallyRequest): Promise<MergeLocallyResponse> {
+    return this.post<MergeLocallyResponse>(`/api/features/${id}/merge-locally`, body);
+  }
+
+  /** Re-reads the repository and records a merge made by hand (WI-143 R10.7). */
+  recheckLocalMerge(id: string): Promise<MergeLocallyResponse> {
+    return this.post<MergeLocallyResponse>(`/api/features/${id}/merge-locally/recheck`, {});
+  }
+
   completeFeature(id: string, confirmed: boolean): Promise<unknown> {
     return this.post(`/api/features/${id}/complete`, { confirmed });
   }
@@ -430,6 +448,25 @@ export class ApiService {
     return this.post(`/api/repo-groups/${id}/rescan`);
   }
 
+  /** Locks a Repo Group: no new assignment until unlocked; existing holders keep their copies (WI-143 R4). */
+  lockRepoGroup(id: string, note: string | null): Promise<RepoGroup> {
+    return this.post(`/api/repo-groups/${id}/lock`, { note });
+  }
+
+  unlockRepoGroup(id: string): Promise<RepoGroup> {
+    return this.post(`/api/repo-groups/${id}/unlock`);
+  }
+
+  /** Opens VS Code or a terminal at a stored copy on the service's machine (WI-143 R2). */
+  launch(request: LaunchRequest): Promise<{ launched: boolean; message: string }> {
+    return this.post('/api/launch', request);
+  }
+
+  /** The copies a Feature can open and whether each app can (WI-143 A3). */
+  launchTargets(featureId: string): Promise<LaunchTargets> {
+    return this.get(`/api/features/${featureId}/launch-targets`);
+  }
+
   /** The group's copies with live Git state and holders (WI-6 Req 21). Read-only. */
   repoGroupDetails(id: string): Promise<RepoGroupDetails> {
     return this.get(`/api/repo-groups/${id}/details`);
@@ -464,6 +501,11 @@ export class ApiService {
   /** The terminals the service can open on this platform, and the current choice (R12). */
   terminals(): Promise<TerminalsResponse> {
     return this.get('/api/terminals');
+  }
+
+  /** VS Code installs, discovered on every call (WI-143 R1.7). */
+  editors(): Promise<EditorsResponse> {
+    return this.get('/api/editors');
   }
 
   serviceLogDates(): Promise<string[]> {
@@ -519,7 +561,7 @@ function toApiError(e: unknown): unknown {
     if (e.status === 401) {
       return new ApiError(401, error ?? 'The API token was rejected. Check the token in Settings.', null);
     }
-    return new ApiError(e.status, error ?? (warning ? null : e.message), warning);
+    return new ApiError(e.status, error ?? (warning ? null : e.message), warning, record);
   }
   return e;
 }

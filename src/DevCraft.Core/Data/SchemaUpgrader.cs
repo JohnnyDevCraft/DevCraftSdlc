@@ -174,6 +174,8 @@ public static class SchemaUpgrader
         11 => SchemaV12.FeatureColumns.Select(c => (SchemaV12.Table, c.Name, c.Add(provider, SchemaV12.Table, c.Name))),
         // Version 13 (WI-132): log sequence, length, iteration and resolution; run iteration and manifest fields.
         12 => SchemaV13.Columns.Select(c => (c.Table, c.Name, c.Add(provider, c.Table, c.Name))),
+        // Version 14 (WI-143): Repo Group lock, local merge record and reviewed commits. No data step: defaults suffice.
+        13 => SchemaV14.Columns.Select(c => (c.Table, c.Name, c.Add(provider, c.Table, c.Name))),
         _ => [],
     };
 
@@ -302,7 +304,7 @@ public static class SchemaUpgrader
         return $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NOT NULL DEFAULT ''";
     }
 
-    private static string AddShortTextColumnNotNull(string provider, string table, string column, string defaultValue)
+    internal static string AddShortTextColumnNotNull(string provider, string table, string column, string defaultValue)
     {
         if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
         {

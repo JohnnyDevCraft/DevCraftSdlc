@@ -1,7 +1,7 @@
 import { Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FeatureCard, blockedReasonText } from '../../core/models';
-import { FeatureAction, availableActions } from './feature-actions.service';
+import { FeatureAction, availableActions, featureActionLabels, isLaunchAction } from './feature-actions.service';
 
 @Component({
   selector: 'dc-feature-card',
@@ -34,6 +34,9 @@ import { FeatureAction, availableActions } from './feature-actions.service';
         <dd>{{ c.workItem.automationLevel }}</dd>
       </dl>
       <div class="badges">
+        @if (c.localOnly) {
+          <span class="badge" data-local-only title="This repository has no remote: DevCraft reviews the branch locally and the operator merges it locally.">Local-only — no PR</span>
+        }
         @if (c.blockedReason; as reason) {
           <span class="badge warn" data-blocked-reason [attr.title]="reasons[reason].action">{{ reasons[reason].label }}</span>
         }
@@ -72,20 +75,11 @@ export class FeatureCardComponent {
   readonly showAssignment = input(true);
   readonly action = output<FeatureAction>();
 
-  protected readonly actions = computed(() => availableActions(this.card()));
+  protected readonly actions = computed(() => availableActions(this.card()).filter((a) => !isLaunchAction(a)));
 
   protected readonly reasons = blockedReasonText;
 
-  protected readonly labels: Record<FeatureAction, string> = {
-    run: 'Run',
-    unblock: 'Unblock',
-    complete: 'Complete',
-    return: 'Return to Implementation',
-    'move-approval': 'Move to Approval',
-    'move-complete': 'Move to Complete',
-    cancel: 'Cancel',
-    release: 'Release working copy',
-  };
+  protected readonly labels = featureActionLabels;
 
   protected buttonClass(a: FeatureAction): string {
     switch (a) {

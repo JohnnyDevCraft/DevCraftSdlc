@@ -41,6 +41,7 @@ public sealed class SettingsEditor(CliSession session, Func<IServiceManager?> se
         }
 
         JsonObject opened = loaded.Value;
+        group = WithLiveChoices(group, opened);
         Dictionary<string, string> shown = group.Fields.ToDictionary(f => f.Path, f => SettingsJson.Display(f, SettingsJson.Get(opened, f.Path)));
         ShowHints(group, opened);
 
@@ -137,6 +138,40 @@ public sealed class SettingsEditor(CliSession session, Func<IServiceManager?> se
         return new SettingsSaveOutcome(true, [.. edits.Select(e => e.Field.Path)], [.. restart.Select(f => f.Path)]);
     }
 
+    /// <summary>
+    /// The VS Code field becomes a choice of the installs the service finds now, plus empty (first install found) and the
+    /// saved id, so an unchanged value stays valid (WI-143 R5.2, PR #16 review nit). Without a listing it stays free text
+    /// and the service still refuses an install it cannot find.
+    /// </summary>
+    private SettingsGroup WithLiveChoices(SettingsGroup group, JsonObject settings)
+    {
+        if (!group.Fields.Any(f => f.Path == SettingsGroups.VsCode))
+        {
+            return group;
+        }
+
+        ApiResult<DevCraft.Core.Launching.EditorListing> editors = session.Call(ct => session.Client.GetEditorsAsync(ct));
+        _editors = editors.Value;
+        if (_editors is null)
+        {
+            return group;
+        }
+
+        string saved = SettingsJson.Get(settings, SettingsGroups.VsCode)?.GetValue<string>() ?? "";
+        List<string> choices = ["", .. _editors.Items.Where(i => i.Available).Select(i => i.Id)];
+        if (saved.Length > 0 && !choices.Contains(saved))
+        {
+            choices.Add(saved);
+        }
+
+        return group with
+        {
+            Fields = [.. group.Fields.Select(f => f.Path == SettingsGroups.VsCode ? f with { Kind = SettingsFieldKind.Choice, Choices = choices } : f)],
+        };
+    }
+
+    private DevCraft.Core.Launching.EditorListing? _editors;
+
     /// <summary>Lists the active agent systems or the installed terminals above the forms that name them.</summary>
     private void ShowHints(SettingsGroup group, JsonObject settings)
     {
@@ -157,6 +192,11 @@ public sealed class SettingsEditor(CliSession session, Func<IServiceManager?> se
             {
                 session.Console.WriteStatus($"Installed terminals: {string.Join(", ", found.Terminals.Where(t => t.Available).Select(TerminalLabel.For))}. Platform default: {found.Default ?? "(none)"}.");
             }
+        }
+
+        if (group.Fields.Any(f => f.Path == SettingsGroups.VsCode) && _editors is { } listing)
+        {
+            session.Console.WriteStatus(TerminalLabel.Editors(listing));
         }
     }
 }

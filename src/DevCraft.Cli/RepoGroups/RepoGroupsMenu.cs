@@ -8,8 +8,8 @@ using DevCraft.Core.Domain;
 namespace DevCraft.Cli.RepoGroups;
 
 /// <summary>
-/// Repo Groups: list, create, edit, delete, details and rescan (Beta 12 TASK-041, R4.1, R4.4). Creating a group shows
-/// the scan the service runs at once; Rescan shows the full report.
+/// Repo Groups: list, create, edit, delete, details, rescan, and lock or unlock (Beta 12 TASK-041, R4.1, R4.4; WI-143 R4).
+/// Creating a group shows the scan the service runs at once; Rescan shows the full report. Locked groups are marked.
 /// </summary>
 public sealed class RepoGroupsMenu(CliSession session)
 {
@@ -18,6 +18,9 @@ public sealed class RepoGroupsMenu(CliSession session)
     public const string Rescan = "Rescan Repos";
     public const string Edit = "Edit";
     public const string Delete = "Delete";
+    public const string Lock = "Lock Repo Group";
+    public const string Unlock = "Unlock Repo Group";
+    public const string NoteKey = "note";
     public const string Back = "Back";
 
     public void Run()
@@ -51,7 +54,7 @@ public sealed class RepoGroupsMenu(CliSession session)
     }
 
     private static string Label(RepoGroup group) =>
-        $"{group.SortOrder}. {group.Name}  {group.Path}{(group.ForPrs ? "  [For PRs]" : "")}";
+        $"{group.SortOrder}. {group.Name}  {group.Path}{(group.ForPrs ? "  [For PRs]" : "")}{(group.IsLocked ? "  [Locked]" : "")}";
 
     private void Create(int nextOrder)
     {
@@ -71,8 +74,18 @@ public sealed class RepoGroupsMenu(CliSession session)
 
     private void Actions(RepoGroup group)
     {
-        switch (session.Console.Select(group.Name, [Details, Rescan, Edit, Delete, Back]))
+        switch (session.Console.Select(group.Name, [Details, Rescan, Edit, Delete, group.IsLocked ? Unlock : Lock, Back]))
         {
+            case Lock:
+                LockGroup(group);
+                break;
+            case Unlock:
+                if (session.Confirm($"Unlock Repo Group {group.Name}? It becomes eligible for new work on the next automation pass."))
+                {
+                    session.Report(session.Call(ct => session.Client.UnlockRepoGroupAsync(group.Id, ct)), $"Repo Group {group.Name} unlocked.");
+                }
+
+                break;
             case Details:
                 new RepoGroupDetailScreen(session).Run(group.Id);
                 break;
@@ -100,6 +113,22 @@ public sealed class RepoGroupsMenu(CliSession session)
 
                 break;
         }
+    }
+
+    /// <summary>Lock asks for an optional note in a pre-filled form; saving the form is the confirmation (WI-143 R4.2).</summary>
+    private void LockGroup(RepoGroup group)
+    {
+        FieldEditResult result = session.Console.EditFields(new FieldEditOptions(
+            $"Lock Repo Group {group.Name}{Environment.NewLine}No new work is assigned to it until it is unlocked; work already in it keeps its copies.",
+            [new FieldEditField(NoteKey, "Note (optional)", group.LockNote ?? "")]));
+        if (!result.Saved)
+        {
+            session.Console.WriteStatus("Not locked.");
+            return;
+        }
+
+        string note = result.Values.GetValueOrDefault(NoteKey, "").Trim();
+        session.Report(session.Call(ct => session.Client.LockRepoGroupAsync(group.Id, note.Length == 0 ? null : note, ct)), $"Repo Group {group.Name} locked.");
     }
 
     /// <summary>The four fields the UI edits, pre-filled; null when cancelled or invalid.</summary>

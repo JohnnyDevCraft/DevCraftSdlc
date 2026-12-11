@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 export interface DialogRequest {
-  kind: 'confirm' | 'prompt' | 'alert';
+  kind: 'confirm' | 'prompt' | 'alert' | 'choose';
   title: string;
   message: string;
   confirmLabel: string;
@@ -10,7 +10,15 @@ export interface DialogRequest {
   required: boolean;
   placeholder: string;
   initial: string;
+  /** choose only: the options, the first preselected unless initial names one */
+  options?: DialogOption[];
   resolve: (value: string | boolean | null) => void;
+}
+
+export interface DialogOption {
+  value: string;
+  label: string;
+  detail?: string;
 }
 
 export interface Notice {
@@ -59,6 +67,24 @@ export class DialogService {
         required: options.required ?? false,
         placeholder: options.placeholder ?? '',
         initial: options.initial ?? '',
+        resolve: (v) => resolve(typeof v === 'string' ? v : null),
+      }),
+    );
+  }
+
+  /** Pick one of several options (radio list); resolves the chosen value, or null when canceled. */
+  choose(message: string, options: DialogOption[], settings: { title?: string; confirmLabel?: string; initial?: string } = {}): Promise<string | null> {
+    return new Promise((resolve) =>
+      this.current.set({
+        kind: 'choose',
+        title: settings.title ?? 'Choose',
+        message,
+        confirmLabel: settings.confirmLabel ?? 'OK',
+        danger: false,
+        required: true,
+        placeholder: '',
+        initial: settings.initial ?? options[0]?.value ?? '',
+        options,
         resolve: (v) => resolve(typeof v === 'string' ? v : null),
       }),
     );

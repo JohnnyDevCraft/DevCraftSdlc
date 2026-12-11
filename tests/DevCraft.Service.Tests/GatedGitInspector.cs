@@ -17,13 +17,26 @@ public sealed class GatedGitInspector : IGitInspector
     public ManualResetEventSlim Release { get; } = new();
 
     public bool Exists(string path) => _inner.Exists(path);
-    public bool IsDirty(string path) => _inner.IsDirty(path);
+    /// <summary>With <see cref="Armed"/>, <see cref="IsDirty"/> (which the allocator's availability check calls) waits too.</summary>
+    public bool GateIsDirty { get; set; }
+
+    public bool IsDirty(string path)
+    {
+        if (Armed && GateIsDirty)
+        {
+            Entered.Set();
+            Release.Wait(TimeSpan.FromSeconds(30));
+        }
+
+        return _inner.IsDirty(path);
+    }
     public void Clone(string remote, string path) => _inner.Clone(remote, path);
     public string? CurrentBranch(string path) => _inner.CurrentBranch(path);
     public string DefaultBranch(string path) => _inner.DefaultBranch(path);
     public GitStatusSummary Status(string path) => _inner.Status(path);
     public int UnpushedCount(string path) => _inner.UnpushedCount(path);
     public bool HasRemote(string path) => _inner.HasRemote(path);
+    public Core.Git.RemotesResult Remotes(string path) => _inner.Remotes(path);
     public GitResult AddAll(string path) => _inner.AddAll(path);
     public bool HasStagedChanges(string path) => _inner.HasStagedChanges(path);
     public GitResult Commit(string path, string message) => _inner.Commit(path, message);

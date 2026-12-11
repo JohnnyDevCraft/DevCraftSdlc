@@ -8,7 +8,18 @@ import { ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
 import { unwrapRemoteInstruction } from '../../core/remote-instruction';
-import { FILE_TYPES, FILE_TYPE_LABELS, FeatureDetail, FeatureDoc, FeatureLogEntry, FileType, READ_ONLY_FILE_TYPES } from '../../core/models';
+import {
+  FILE_TYPES,
+  FILE_TYPE_LABELS,
+  FeatureDetail,
+  FeatureDoc,
+  FeatureLogEntry,
+  FileType,
+  LaunchAvailability,
+  LaunchTarget,
+  LaunchTargets,
+  READ_ONLY_FILE_TYPES,
+} from '../../core/models';
 import { MarkdownComponent } from '../../shared/markdown';
 import { FeatureCardComponent } from '../board/feature-card.component';
 import { FeatureAction, FeatureActionsService } from '../board/feature-actions.service';
@@ -40,12 +51,46 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
       <div class="detail-grid">
         <aside class="detail-side">
           <dc-feature-card [card]="d.card" [showAssignment]="false" (action)="act($event)" />
+          @if (d.card.localOnly && d.card.status === 'Approval') {
+            <section class="panel pad" data-local-merge>
+              <h2 class="label">Local merge</h2>
+              @if (!d.card.canMergeLocally && d.card.mergeLocallyReason) {
+                <p class="small muted" data-merge-reason>{{ d.card.mergeLocallyReason }}</p>
+              }
+              <button type="button" class="btn ghost small" (click)="recheckMerge()" [disabled]="busy()">Recheck merge</button>
+            </section>
+          }
           <section class="panel pad">
             <h2 class="label">Status</h2>
             <p class="accent">{{ d.card.status }}</p>
             <h2 class="label">Repo group</h2>
             @if (d.card.repoGroup) {
-              <p data-feature-assignment="repo-group">{{ d.card.repoGroup }}</p>
+              <div class="launch-row">
+                <span data-feature-assignment="repo-group">{{ d.card.repoGroup }}</span>
+                <span class="launch-buttons">
+                  @for (l of launchButtons(); track l.target) {
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      [attr.data-launch]="l.target"
+                      [title]="l.enabled ? l.label : l.reason"
+                      [attr.aria-label]="l.enabled ? l.label : l.label + ': ' + l.reason"
+                      [attr.aria-disabled]="l.enabled ? null : 'true'"
+                      [class.is-disabled]="!l.enabled"
+                      (click)="launch(l.target, l.enabled)"
+                    >
+                      @if (!l.enabled && l.reason) {
+                        <span class="sr-only">({{ l.reason }})</span>
+                      }
+                      @if (l.target === 'vscode') {
+                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M11 2 5 8l6 6M11 2l3 1.5v9L11 14M5 8 2.5 6M5 8l-2.5 2" /></svg>
+                      } @else {
+                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="m4 6 2 2-2 2M8 10h4" /></svg>
+                      }
+                    </button>
+                  }
+                </span>
+              </div>
             } @else if (d.waitingForRepoGroup) {
               <p data-feature-assignment="repo-group"><span class="badge warn">Waiting for repo group</span></p>
             } @else {
@@ -210,6 +255,19 @@ export class FeatureDetailComponent {
   protected readonly docDraft = signal('');
   protected readonly busy = signal(false);
 
+  /** Copies and enabled flags from GET /api/features/{id}/launch-targets, the single source (WI-143 A3). */
+  protected readonly launchTargets = signal<LaunchTargets | null>(null);
+  protected readonly launchButtons = computed(() => {
+    const t = this.launchTargets();
+    const entry = (target: LaunchTarget, label: string, availability: LaunchAvailability | undefined) => ({
+      target,
+      label,
+      enabled: !!availability?.enabled,
+      reason: availability?.reason ?? 'Not available.',
+    });
+    return [entry('vscode', 'Open in VS Code', t?.vsCode), entry('terminal', 'Open in Terminal', t?.terminal)];
+  });
+
   protected readonly attachments = computed(() => this.detail()?.docs.filter((d) => d.type === 'Attachment') ?? []);
 
   protected readonly readOnly = computed(() => this.attachmentId() !== null || READ_ONLY_FILE_TYPES.includes(this.docType()));
@@ -242,6 +300,7 @@ export class FeatureDetailComponent {
       const detail = await this.api.feature(this.id());
       this.detail.set(detail);
       this.error.set(null);
+      void this.loadLaunchTargets();
       const attachment = this.attachmentId();
       if (attachment && !detail.docs.some((d) => d.id === attachment)) {
         this.attachmentId.set(null);
@@ -256,6 +315,32 @@ export class FeatureDetailComponent {
       }
     } catch (e) {
       this.error.set(errorMessage(e));
+    }
+  }
+
+  private async loadLaunchTargets(): Promise<void> {
+    try {
+      this.launchTargets.set(await this.api.launchTargets(this.id()));
+    } catch {
+      this.launchTargets.set(null);
+    }
+  }
+
+  /** Launches in flight, by target; a second click on the same button is ignored (PR #16 review nit). */
+  private readonly launching = new Set<LaunchTarget>();
+
+  /**
+   * Unavailable buttons stay focusable with aria-disabled, so keyboard and screen-reader users reach the reason, and a
+   * click does nothing (PR #16 review S8). The page's launch targets are reused, not fetched again.
+   */
+  protected async launch(target: LaunchTarget, enabled = true): Promise<void> {
+    const card = this.detail()?.card;
+    if (!card || !enabled || this.launching.has(target)) return;
+    this.launching.add(target);
+    try {
+      await this.actions.launch(card, target, undefined, this.launchTargets()?.copies);
+    } finally {
+      this.launching.delete(target);
     }
   }
 
@@ -327,6 +412,20 @@ export class FeatureDetailComponent {
     this.busy.set(true);
     try {
       await call();
+      await this.load();
+    } catch (e) {
+      this.dialogs.error(errorMessage(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Re-reads the repository: a branch merged by hand is recorded (WI-143 R10.7); otherwise says what still stands in the way. */
+  protected async recheckMerge(): Promise<void> {
+    this.busy.set(true);
+    try {
+      const result = await this.api.recheckLocalMerge(this.id());
+      this.dialogs.info(result.message);
       await this.load();
     } catch (e) {
       this.dialogs.error(errorMessage(e));

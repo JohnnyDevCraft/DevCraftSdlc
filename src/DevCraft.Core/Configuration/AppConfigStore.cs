@@ -39,6 +39,8 @@ public static class AppConfigStore
         config.Assist ??= new AssistSettings();
         config.Assist.LastAgent ??= new BuiltInAgentSettings();
         config.Announce ??= new AnnounceSettings();
+        config.Editor ??= new EditorSettings();
+        config.Editor.VsCode ??= new VsCodeSelection();
         return config;
     }
 

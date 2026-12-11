@@ -250,7 +250,14 @@ internal sealed class FakeGitInspector : IGitInspector
 
     public bool Exists(string path) => !Missing.Contains(path);
 
-    public bool IsDirty(string path) => Dirty.Contains(path);
+    /// <summary>Runs inside <see cref="IsDirty"/>, which the allocator's availability check calls, so a test can change state mid-check.</summary>
+    public Action<string>? OnIsDirty { get; set; }
+
+    public bool IsDirty(string path)
+    {
+        OnIsDirty?.Invoke(path);
+        return Dirty.Contains(path);
+    }
 
     public void Clone(string remote, string path)
     {
@@ -351,7 +358,14 @@ internal sealed class FakeGitInspector : IGitInspector
 
     public int UnpushedCount(string path) => Unpushed.GetValueOrDefault(path);
 
-    public bool HasRemote(string path) => !LocalOnly.Contains(path);
+    public bool HasRemote(string path) => !LocalOnly.Contains(path) && !UnreadableRemotes.Contains(path);
+
+    /// <summary>Copies whose <c>git remote</c> fails (PR #16 review S2).</summary>
+    public HashSet<string> UnreadableRemotes { get; } = new(StringComparer.Ordinal);
+
+    public Core.Git.RemotesResult Remotes(string path) => UnreadableRemotes.Contains(path)
+        ? Core.Git.RemotesResult.Failed($"git remote failed in {path}: fatal: unable to read config")
+        : new Core.Git.RemotesResult(true, LocalOnly.Contains(path) ? [] : ["origin"], null);
 
     /// <summary>Changing git commands, in order (add, commit, push, checkout).</summary>
     public List<(string Path, string Command)> Commands { get; } = [];

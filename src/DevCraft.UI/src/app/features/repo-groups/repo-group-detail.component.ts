@@ -27,6 +27,16 @@ import { RepoDetailDialogComponent } from './repo-detail-dialog.component';
         </h1>
         @if (details(); as d) {
           <p class="mono small break">{{ d.path }}</p>
+          @if (d.locked) {
+            <!-- A manual hold, separate from each copy's availability below (WI-143 R4.4). -->
+            <p class="small" data-lock>
+              <span class="badge warn">{{ d.lockLabel ?? 'Locked' }}</span>
+              No new work is assigned to this group until it is unlocked.
+              @if (d.lockNote) {
+                <span class="muted">Note: {{ d.lockNote }}</span>
+              }
+            </p>
+          }
         }
       </div>
       <span class="spacer"></span>

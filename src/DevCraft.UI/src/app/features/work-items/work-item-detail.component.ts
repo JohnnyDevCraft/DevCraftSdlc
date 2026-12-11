@@ -7,14 +7,15 @@ import { ApiError, ApiService, errorMessage } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
 import { Project, WorkItemDetail } from '../../core/models';
-import { FeatureActionsService, ReleasableFeature } from '../board/feature-actions.service';
+import { ActionableFeature, FeatureAction, FeatureActionsService, availableActions, featureActionLabels } from '../board/feature-actions.service';
+import { ActionMenuComponent, ActionMenuItem } from '../../shared/action-menu.component';
 import { MarkdownComponent } from '../../shared/markdown';
 import { ProjectLinksEditorComponent, ProjectOption } from '../../shared/project-links-editor.component';
 import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component';
 
 @Component({
   selector: 'dc-work-item-detail',
-  imports: [RouterLink, DatePipe, MarkdownComponent, ProjectLinksEditorComponent, AiAssistButtonComponent],
+  imports: [RouterLink, DatePipe, MarkdownComponent, ProjectLinksEditorComponent, AiAssistButtonComponent, ActionMenuComponent],
   template: `
     @if (item(); as w) {
       <header class="page-head">
@@ -171,6 +172,9 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
         <div class="detail-main">
           <section class="panel pad">
             <h2 class="label">Features</h2>
+            @if (mergeRollUp(); as rollUp) {
+              <p class="small muted" data-merge-rollup>{{ rollUp }}</p>
+            }
             <div class="table-wrap">
               <table class="table">
                 <thead>
@@ -199,12 +203,18 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
                       <td class="small break" data-feature-branch [class.mono]="!!f.branch" [class.muted]="!f.branch">{{ f.branch ?? notAssigned }}</td>
                       <td>
                         @if (f.pullRequestUrl) {
+                          <span class="badge" data-feature-path>PR</span>
                           <a [href]="f.pullRequestUrl" target="_blank" rel="noopener">Open</a>
+                        } @else if (f.localOnly) {
+                          <span class="badge" data-feature-path>{{ localOnlyLabel }}</span>
+                        }
+                        @if (f.localMergeStatus === 'Merged' || f.localMergeStatus === 'MergedManually') {
+                          <span class="badge green" data-feature-merged>{{ f.localMergeStatus === 'Merged' ? 'Merged' : 'Merged manually' }}</span>
                         }
                       </td>
-                      <td>
-                        @if (f.workingCopy && !f.running) {
-                          <button type="button" class="btn ghost small" data-release-copy (click)="release(f)">Release copy</button>
+                      <td class="cell-actions" data-feature-menu>
+                        @if (rowMenus().get(f.id); as items) {
+                          <dc-action-menu [items]="items" [label]="'Actions for ' + f.name" [up]="$last && !$first" (picked)="act($any($event), f)" />
                         }
                       </td>
                     </tr>
@@ -363,8 +373,53 @@ export class WorkItemDetailComponent {
     }
   }
 
-  protected async release(feature: ReleasableFeature): Promise<void> {
-    if (await this.featureActions.release(feature)) await this.load();
+  /**
+   * The row's Feature as the shared action list reads it (WI-143 D13). Running by either flag counts as active, the same
+   * rule as the CLI's ActionableFeature; older services send only running (PR #16 review nit).
+   */
+  private actionable(f: WorkItemDetail['features'][number]): ActionableFeature {
+    return {
+      id: f.id,
+      name: f.name,
+      status: f.status,
+      branch: f.branch,
+      workingCopy: f.workingCopy,
+      isActive: !!f.isActive || !!f.running,
+      waitingForOperator: f.waitingForOperator ?? false,
+      canMergeLocally: f.canMergeLocally ?? false,
+    };
+  }
+
+  protected readonly localOnlyLabel = 'Local-only — no PR';
+
+  /**
+   * Per-Feature merge progress for a Work Item with local-only Features (WI-143 R9.2): informational only; each Feature
+   * merges and completes on its own, so nothing here suggests the Work Item merges as one.
+   */
+  protected readonly mergeRollUp = computed(() => {
+    const features = (this.item()?.features ?? []).filter((f) => f.status !== 'Canceled');
+    if (!features.some((f) => f.localOnly)) {
+      return null;
+    }
+
+    const merged = features.filter((f) => f.localMergeStatus === 'Merged' || f.localMergeStatus === 'MergedManually' || f.status === 'Complete').length;
+    return `${merged} of ${features.length} merged`;
+  });
+
+  /** Each row's menu: the same actions as the card and the details view, from the one list (R3.2). Empty rows get none. */
+  protected readonly rowMenus = computed(() => {
+    const menus = new Map<string, ActionMenuItem[]>();
+    for (const f of this.item()?.features ?? []) {
+      const items = availableActions(this.actionable(f)).map((a) => ({ id: a, label: featureActionLabels[a], danger: a === 'cancel' }));
+      if (items.length) menus.set(f.id, items);
+    }
+    return menus;
+  });
+
+  /** Runs a row action; any state change reloads the Work Item (R3.3). Release keeps its confirm and Make safe flow in perform. */
+  protected async act(action: FeatureAction, f: WorkItemDetail['features'][number]): Promise<void> {
+    const changed = await this.featureActions.perform(action, this.actionable(f));
+    if (changed) await this.load();
   }
 
   protected addLink(projectId: string, writes: boolean): Promise<void> {

@@ -21,6 +21,9 @@ public partial interface IDevCraftApiClient
     /// <summary>The terminals on this platform; the service discovers them on every call, so this is also the rescan.</summary>
     Task<ApiResult<TerminalsResponse>> GetTerminalsAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>The VS Code installs (<c>GET /api/editors</c>); discovered on every call, so this is also the rescan.</summary>
+    Task<ApiResult<DevCraft.Core.Launching.EditorListing>> GetEditorsAsync(CancellationToken cancellationToken = default);
+
     /// <summary>Finds installed agent CLIs again (<c>POST /api/agent-systems/scan</c>).</summary>
     Task<ApiResult<AgentScanResult>> RescanAgentSystemsAsync(CancellationToken cancellationToken = default);
 

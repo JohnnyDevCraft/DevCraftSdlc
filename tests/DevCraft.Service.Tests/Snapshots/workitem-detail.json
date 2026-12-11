@@ -43,7 +43,14 @@
       "project": "Snapshot Project",
       "repoGroup": null,
       "workingCopy": null,
-      "running": false
+      "running": false,
+      "isActive": false,
+      "waitingForOperator": false,
+      "runRequested": false,
+      "localOnly": false,
+      "canMergeLocally": false,
+      "mergeLocallyReason": null,
+      "localMergeStatus": "None"
     }
   ]
 }

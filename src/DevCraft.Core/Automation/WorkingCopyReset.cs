@@ -70,11 +70,17 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
         }
 
         var dirty = git.IsDirty(path);
-        var unpushed = git.CurrentBranch(path) == preview.BaseBranch ? 0 : git.UnpushedCount(path);
-        if (dirty || unpushed > 0)
+        // A local-only copy's commits stay on its branch in the same repository; nothing is "on no remote" (WI-143 R7.4).
+        // A Git error reading the remotes is never "no remote" (PR #16 review S2).
+        var offBase = git.CurrentBranch(path) != preview.BaseBranch;
+        var remotes = offBase ? git.Remotes(path) : null;
+        var unpushed = remotes is { Ok: true, LocalOnly: false } ? git.UnpushedCount(path) : 0;
+        if (dirty || unpushed > 0 || remotes is { Ok: false })
         {
-            var left = dirty ? "uncommitted changes" : $"{unpushed} commit(s) on no remote";
-            var message = $"The stopped agent left {left} in {path}; use Make safe and release or commit and push, then Reset again.";
+            var left = dirty ? "uncommitted changes" : unpushed > 0 ? $"{unpushed} commit(s) on no remote" : null;
+            var message = left is null
+                ? $"DevCraft could not read the repository's remotes in {path}, so it was not reset. {remotes!.Error} Fix the repository, then Reset again."
+                : $"The stopped agent left {left} in {path}; use Make safe and release or commit and push, then Reset again.";
             foreach (var writer in writers)
             {
                 Hold(writer.FeatureId!.Value, message, release: false);
@@ -248,7 +254,14 @@ public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, st
             {
                 target = _availability.BaseBranchFor(path);
                 status = git.Status(path);
-                unpushed = git.UnpushedCount(path);
+                var remotes = git.Remotes(path);
+                if (!remotes.Ok)
+                {
+                    // Never read as "no remote" (PR #16 review S2): unpushed work could be discarded.
+                    blockers.Add($"DevCraft could not read the repository's remotes in {path}: {remotes.Error}");
+                }
+
+                unpushed = remotes is { Ok: true, LocalOnly: false } ? git.UnpushedCount(path) : 0;
             }
             catch (Exception exception) when (exception is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
             {

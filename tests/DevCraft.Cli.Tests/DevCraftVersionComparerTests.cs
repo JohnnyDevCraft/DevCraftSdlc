@@ -27,4 +27,16 @@ public sealed class DevCraftVersionComparerTests
 
         Assert.Equal(DevCraftVersionComparison.MissingOrInvalid, comparison);
     }
+
+    /// <summary>TEST-124 (WI-143 R13.1): a release candidate sorts above every beta and below the release.</summary>
+    [Theory]
+    [InlineData("2.0.0-beta.20", "2.0.0-rc.1", DevCraftVersionComparison.Older)]
+    [InlineData("2.0.0-rc.1", "2.0.0-rc.2", DevCraftVersionComparison.Older)]
+    [InlineData("2.0.0-rc.1", "2.0.0", DevCraftVersionComparison.Older)]
+    [InlineData("2.0.0-rc.1", "2.0.0-beta.20", DevCraftVersionComparison.CurrentOrNewer)]
+    [InlineData("2.0.0-rc.1", "2.0.0-rc.1", DevCraftVersionComparison.CurrentOrNewer)]
+    public void RcSortsAboveBetaAndBelowRelease(string repository, string current, DevCraftVersionComparison expected)
+    {
+        Assert.Equal(expected, DevCraftVersionComparer.CompareRepositoryToCurrent(repository, current));
+    }
 }

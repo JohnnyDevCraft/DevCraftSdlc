@@ -18,9 +18,39 @@ public sealed class FeatureOperations(
     PullRequestService pullRequests,
     TickCoordinator coordinator,
     EventHub events,
-    AutomationOptions options)
+    AutomationOptions options,
+    Core.Git.ILocalGit localGit)
 {
     private const string Subject = "Feature";
+
+    /// <summary>
+    /// Merge Locally (WI-143 R10.1, A5): the operator's action only. A Manager directive is refused before anything is read;
+    /// the merge runs inside the engine gate, so merges, ticks and other Feature actions run one at a time.
+    /// </summary>
+    public Task<MergeLocallyResult> MergeLocallyAsync(Guid featureId, bool confirmed, string? expectedCommit, OperationContext context, CancellationToken cancellationToken = default) =>
+        LocalMergeAsync(featureId, context, merge => merge.Merge(featureId, confirmed, expectedCommit), cancellationToken);
+
+    /// <summary>Re-reads the repository and records a merge made by hand (WI-143 R10.7).</summary>
+    public Task<MergeLocallyResult> RecheckLocalMergeAsync(Guid featureId, OperationContext context, CancellationToken cancellationToken = default) =>
+        LocalMergeAsync(featureId, context, merge => merge.Recheck(featureId), cancellationToken);
+
+    private async Task<MergeLocallyResult> LocalMergeAsync(Guid featureId, OperationContext context, Func<Core.Git.LocalMerge, Core.Git.LocalMergeOutcome> action, CancellationToken cancellationToken)
+    {
+        if (context.Author.Origin == LogAuthor.ManagerOrigin)
+        {
+            return new MergeLocallyResult(OperationFailure.Forbidden, null, "Merge Locally is the operator's action; a Manager directive cannot merge.");
+        }
+
+        var outcome = await coordinator.WithEngineAsync((_, gated) =>
+            Task.FromResult(action(new Core.Git.LocalMerge(gated, localGit, SystemClock.Instance, options.BaseBranch))), cancellationToken);
+        if (outcome.Kind is Core.Git.LocalMergeOutcomeKind.Merged or Core.Git.LocalMergeOutcomeKind.MergedManually or Core.Git.LocalMergeOutcomeKind.Failed)
+        {
+            events.Publish("feature", featureId);
+            coordinator.Trigger();
+        }
+
+        return MergeLocallyResult.From(outcome);
+    }
 
     public async Task<OperationResult> CommentAsync(Guid featureId, string? content, OperationContext context, CancellationToken cancellationToken = default)
     {
@@ -51,6 +81,13 @@ public sealed class FeatureOperations(
                 && BlockedState.RunRefusal(BlockedState.Facts(db, feature, options.MaxBlockResolutionAttempts)) is { } refusal)
             {
                 return WorkflowResult.Fail(refusal);
+            }
+
+            if (feature.Status == FeatureStatus.Approval)
+            {
+                // Only reviews that did not complete run again (PR #16 review B1); CanRun allowed nothing else here.
+                w.RequestReviewRetry(feature, context.Author);
+                return allowed;
             }
 
             feature.RunRequested = true;
@@ -113,10 +150,11 @@ public sealed class FeatureOperations(
             return OperationResult.NotFound(Subject);
         }
 
-        var merged = await MergedAsync(feature, confirmed);
+        var localOnly = Core.Git.LocalOnlyProbe.IsLocalOnly(feature, localGit);
+        var merged = localOnly ? LocallyMerged(feature) : await MergedAsync(feature, confirmed);
         if (!merged && !confirmed)
         {
-            return new OperationResult(new FeatureWorkflow(db, SystemClock.Instance).CompleteFromApproval(featureId, merged, confirmed: false, context.Author));
+            return new OperationResult(new FeatureWorkflow(db, SystemClock.Instance).CompleteFromApproval(featureId, merged, confirmed: false, context.Author, localOnly));
         }
 
         var result = await coordinator.WithEngineAsync(async (engine, gated) =>
@@ -128,7 +166,7 @@ public sealed class FeatureOperations(
 
             Settle(engine, gated, featureId);
             return await OperationRunner.CommitAsync(gated, context,
-                () => new OperationResult(new FeatureWorkflow(gated, SystemClock.Instance).CompleteFromApproval(featureId, merged, confirmed, context.Author)),
+                () => new OperationResult(new FeatureWorkflow(gated, SystemClock.Instance).CompleteFromApproval(featureId, merged, confirmed, context.Author, localOnly)),
                 cancellationToken);
         }, cancellationToken);
         return Notify(featureId, result);
@@ -263,6 +301,28 @@ public sealed class FeatureOperations(
 
     private static Task<Feature?> LoadWithRepo(DevCraftDbContext db, Guid featureId, CancellationToken cancellationToken) =>
         db.Features.Include(f => f.Repo).ThenInclude(r => r!.RepoGroup).FirstOrDefaultAsync(f => f.Id == featureId, cancellationToken);
+
+    /// <summary>
+    /// A local-only Feature is merged when DevCraft or the operator recorded the merge, or its reviewed commit (else the
+    /// tip) is on the base (WI-143 TASK-059). A squash merge is not recognised.
+    /// </summary>
+    private bool LocallyMerged(Feature feature)
+    {
+        if (feature.LocalMergeStatus is LocalMergeStatus.Merged or LocalMergeStatus.MergedManually)
+        {
+            return true;
+        }
+
+        if (feature.Repo is null || string.IsNullOrWhiteSpace(feature.Branch))
+        {
+            return false;
+        }
+
+        var path = WorkingCopyAllocator.PathOf(feature.Repo);
+        var resolved = localGit.ResolveLocalBase(path, options.BaseBranch);
+        var commit = feature.ReviewedCommit ?? localGit.Tip(path, feature.Branch);
+        return resolved.Branch is not null && commit is not null && localGit.IsAncestor(path, commit, resolved.Branch);
+    }
 
     /// <summary>Asks <c>gh</c> whether the pull request is merged; slow, so it never runs under the engine lock.</summary>
     private async Task<bool> MergedAsync(Feature feature, bool confirmed)

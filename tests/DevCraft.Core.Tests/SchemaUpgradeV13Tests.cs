@@ -43,7 +43,7 @@ public class SchemaUpgradeV13Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(13, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             var shape = SchemaShapes.Describe(context);
             foreach (var (table, name, _) in SchemaV13.Columns)
             {
@@ -63,7 +63,7 @@ public class SchemaUpgradeV13Tests
 
         DatabaseInitializer.Initialize(context);
 
-        Assert.Equal(13, context.SchemaInfo.Single().Version);
+        Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
         Assert.All(SchemaV13.Indexes, index => Assert.True(IndexExists(context, index.Name), index.Name));
     }
 
@@ -94,7 +94,7 @@ public class SchemaUpgradeV13Tests
         {
             AssertSame(before, afterFirst);
             AssertSame(afterNew, SchemaUpgradeSeed.Snapshot(context, SchemaShapes.Describe(context)));
-            Assert.Equal(13, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
         }
     }
 
@@ -238,7 +238,7 @@ public class SchemaUpgradeV13Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(13, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             Assert.Equal(1L, context.FeatureLogs.Single().Sequence);
         }
     }

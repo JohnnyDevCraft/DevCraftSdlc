@@ -12,7 +12,10 @@ namespace DevCraft.Cli.Board;
 /// </summary>
 public sealed class FeatureActionRunner(CliSession session)
 {
-    public bool Perform(FeatureAction action, FeatureCard card) => action switch
+    public bool Perform(FeatureAction action, FeatureCard card) => Perform(action, ActionableFeature.From(card));
+
+    /// <summary>Runs one action. Launches change nothing and return false; the caller reloads only on true.</summary>
+    public bool Perform(FeatureAction action, ActionableFeature card) => action switch
     {
         FeatureAction.Run => Run(card),
         FeatureAction.Unblock => Unblock(card),
@@ -21,9 +24,55 @@ public sealed class FeatureActionRunner(CliSession session)
         FeatureAction.MoveToApproval => Move(card, FeatureStatus.Approval),
         FeatureAction.MoveToComplete => Move(card, FeatureStatus.Complete),
         FeatureAction.Cancel => Cancel(card),
-        FeatureAction.Release => Release(ReleasableFeature.From(card)),
+        FeatureAction.Release => Release(new ReleasableFeature(card.Id, card.Name, card.Branch, card.WorkingCopy)),
+        FeatureAction.OpenInVsCode => new FeatureLauncher(session).Launch(card.Id, card.Name, Core.Launching.LaunchTarget.VsCode),
+        FeatureAction.OpenInTerminal => new FeatureLauncher(session).Launch(card.Id, card.Name, Core.Launching.LaunchTarget.Terminal),
+        FeatureAction.MergeLocally => MergeLocally(card),
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
+
+    /// <summary>
+    /// Merge Locally (WI-143 R10.2), as the UI does it: the unconfirmed call returns the service's preview, the operator
+    /// confirms it, and the confirmed call names the previewed commit so a branch that moved in between is refused.
+    /// </summary>
+    private bool MergeLocally(ActionableFeature card)
+    {
+        var first = session.Call(ct => session.Client.MergeLocallyAsync(card.Id, new MergeLocallyRequest(false), ct));
+        if (first.Value is not { Outcome: "Preview", Preview: { } preview })
+        {
+            return ReportMerge(first);
+        }
+
+        if (!session.Confirm(MergePreviewText(card.Name, preview)))
+        {
+            session.Console.WriteStatus("Nothing was merged.");
+            return false;
+        }
+
+        return ReportMerge(session.Call(ct => session.Client.MergeLocallyAsync(card.Id, new MergeLocallyRequest(true, preview.Tip), ct)));
+    }
+
+    /// <summary>Re-reads the repository; a merge made by hand is recorded (WI-143 R10.7).</summary>
+    public bool RecheckMerge(Guid featureId) =>
+        ReportMerge(session.Call(ct => session.Client.RecheckLocalMergeAsync(featureId, ct)));
+
+    public static string MergePreviewText(string name, MergeLocallyPreview preview) =>
+        $"Merge \"{name}\" locally?\n\nRepository: {preview.Repository}\nBranch: {preview.FeatureBranch}\nInto: {preview.BaseBranch}\n" +
+        $"Reviewed commit: {preview.ReviewedCommit ?? preview.Tip}\nMethod: {preview.Method} {preview.FeatureBranch}\n\n" +
+        "The branch is kept. A successful merge completes the Feature.";
+
+    /// <summary>The service's own sentence for every outcome, with the conflicting paths when there are any.</summary>
+    private bool ReportMerge(ApiResult<MergeLocallyResponse> result)
+    {
+        if (result.Value is not { } answer)
+        {
+            session.Report(result);
+            return result.IsSuccess;
+        }
+
+        session.Console.WriteStatus(answer.Message);
+        return answer.Ok;
+    }
 
     public static string ReleaseText(ReleasableFeature card) =>
         $"Release the working copy {card.WorkingCopy ?? ""} from \"{card.Name}\"? No git command runs; the Feature gets a copy again when work resumes.";
@@ -33,14 +82,14 @@ public sealed class FeatureActionRunner(CliSession session)
         $"git add -A\ngit commit -m \"<Work Item> {card.Name}: work in progress, released by DevCraft\"\n" +
         $"git push -u origin {card.Branch}\ngit switch <base branch>\n\nThen the copy is released.";
 
-    private bool Run(FeatureCard card)
+    private bool Run(ActionableFeature card)
     {
         ApiResult result = session.Call(ct => session.Client.RunFeatureAsync(card.Id, ct));
         session.Report(result, $"Run requested for {card.Name}.");
         return result.IsSuccess;
     }
 
-    private bool Unblock(FeatureCard card)
+    private bool Unblock(ActionableFeature card)
     {
         TextEditResult comment = session.Console.EditText(
             new TextEditOptions($"Unblock \"{card.Name}\". Add an optional comment for the agent.", ""));
@@ -55,7 +104,7 @@ public sealed class FeatureActionRunner(CliSession session)
         return result.IsSuccess;
     }
 
-    private bool Return(FeatureCard card)
+    private bool Return(ActionableFeature card)
     {
         TextEditResult comment = session.Console.EditText(
             new TextEditOptions($"Return \"{card.Name}\" to Implementation. Tell the agent what to change.", ""));
@@ -75,7 +124,7 @@ public sealed class FeatureActionRunner(CliSession session)
         return result.IsSuccess;
     }
 
-    private bool Complete(FeatureCard card)
+    private bool Complete(ActionableFeature card)
     {
         ApiResult result = session.Call(ct => session.Client.CompleteFeatureAsync(
             card.Id, warning => session.Confirm($"{warning}\n\nComplete \"{card.Name}\" anyway?"), ct));
@@ -83,14 +132,14 @@ public sealed class FeatureActionRunner(CliSession session)
         return result.IsSuccess;
     }
 
-    private bool Move(FeatureCard card, FeatureStatus target)
+    private bool Move(ActionableFeature card, FeatureStatus target)
     {
         ApiResult result = session.Call(ct => session.Client.MoveFeatureAsync(card.Id, target, warning => session.Confirm(warning), ct));
         session.Report(result, $"{card.Name} moved to {target}.");
         return result.IsSuccess;
     }
 
-    private bool Cancel(FeatureCard card)
+    private bool Cancel(ActionableFeature card)
     {
         if (!session.Confirm($"Cancel \"{card.Name}\"? Any running agent is stopped."))
         {

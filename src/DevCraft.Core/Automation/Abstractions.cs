@@ -72,6 +72,12 @@ public interface IGitInspector
     /// <summary>True when the repository has at least one remote.</summary>
     bool HasRemote(string path);
 
+    /// <summary>
+    /// The remotes in three states: some, none (local-only), or unreadable (WI-143 R6.1, PR #16 review S2). Use this, not
+    /// <see cref="HasRemote"/>, wherever "no remote" changes what DevCraft pushes or reports.
+    /// </summary>
+    Git.RemotesResult Remotes(string path);
+
     /// <summary><c>git add -A</c> (AFC-10c).</summary>
     GitResult AddAll(string path);
 

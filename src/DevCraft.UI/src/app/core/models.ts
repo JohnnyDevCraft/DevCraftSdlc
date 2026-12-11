@@ -114,6 +114,74 @@ export interface FeatureCard {
   repoGroup: string | null;
   /** Why a blocked Feature is not moving; null when it is not blocked (WI-133 R5.7). */
   blockedReason?: BlockedReason | null;
+  /** The Feature's repository has no remote (WI-143 R6); older services omit it. */
+  localOnly?: boolean;
+  /** Merge Locally is offered (WI-143 R9.2); older services omit it. */
+  canMergeLocally?: boolean;
+  mergeLocallyReason?: string | null;
+  localMergeStatus?: LocalMergeStatus;
+}
+
+export type LocalMergeStatus = 'None' | 'Merged' | 'MergedManually' | 'Failed';
+
+/** A copy Open in VS Code / Open in Terminal can open for a Feature (WI-143 R2.2). */
+export interface LaunchCopy {
+  repoId: string;
+  project: string;
+  path: string;
+  own: boolean;
+  exists: boolean;
+}
+
+export interface LaunchAvailability {
+  enabled: boolean;
+  app?: string | null;
+  reason?: string | null;
+}
+
+/** Merge Locally's request (WI-143 R10.2). */
+export interface MergeLocallyRequest {
+  confirmed: boolean;
+  expectedCommit?: string;
+}
+
+/** What a confirmed Merge Locally would do. */
+export interface MergeLocallyPreview {
+  repository: string;
+  featureBranch: string;
+  baseBranch: string;
+  reviewedCommit: string | null;
+  tip: string;
+  method: string;
+  completesFeature: boolean;
+}
+
+export type MergeLocallyOutcome = 'Preview' | 'Refused' | 'Merged' | 'MergedManually' | 'Failed';
+
+export interface MergeLocallyResponse {
+  ok: boolean;
+  outcome: MergeLocallyOutcome;
+  message: string;
+  warning?: string | null;
+  error?: string | null;
+  preview?: MergeLocallyPreview | null;
+  conflicts?: string[];
+}
+
+/** GET /api/features/{id}/launch-targets: the single source of launch copies and enabled flags (A3). */
+export interface LaunchTargets {
+  featureId: string;
+  copies: LaunchCopy[];
+  vsCode: LaunchAvailability;
+  terminal: LaunchAvailability;
+}
+
+export type LaunchTarget = 'vscode' | 'terminal';
+
+export interface LaunchRequest {
+  target: LaunchTarget;
+  featureId?: string;
+  repoId?: string;
 }
 
 export type BlockedReason =
@@ -266,6 +334,14 @@ export interface WorkItemDetail extends Omit<WorkItemSummary, 'featureCount'> {
     repoGroup: string | null;
     /** An agent run is open on this Feature (CL-006). */
     running?: boolean;
+    /** The card's run fields, from the same rule (WI-143 D13); older services omit them. */
+    isActive?: boolean;
+    waitingForOperator?: boolean;
+    runRequested?: boolean;
+    localOnly?: boolean;
+    canMergeLocally?: boolean;
+    mergeLocallyReason?: string | null;
+    localMergeStatus?: LocalMergeStatus;
   }[];
 }
 
@@ -283,7 +359,8 @@ export interface WaitReason {
     | 'PathNotRooted'
     | 'Missing'
     | 'CleanupPending'
-    | 'CleanupFailed';
+    | 'CleanupFailed'
+    | 'GroupLocked';
   message: string;
 }
 
@@ -336,6 +413,10 @@ export interface RepoGroup {
   path: string;
   forPrs: boolean;
   sortOrder: number;
+  /** A manual hold: no new assignment while locked (WI-143 R4); older services omit it. */
+  isLocked?: boolean;
+  lockedAt?: string | null;
+  lockNote?: string | null;
 }
 
 /** Whether a copy waits to be, or failed to be, returned to its base branch (WI-6 Spec B). */
@@ -396,6 +477,12 @@ export interface RepoGroupDetails {
   forPrs: boolean;
   sortOrder: number;
   repos: RepoDetailRow[];
+  /** Lock state, separate from copy availability (WI-143 R4.4). */
+  locked?: boolean;
+  lockedAt?: string | null;
+  lockNote?: string | null;
+  /** "Locked" or "Locked (in use by WI-n)". */
+  lockLabel?: string | null;
 }
 
 /** What Reset Repository would do (WI-6 Req 15): blockers carry recovery steps, effects describe held work. */
@@ -557,6 +644,8 @@ export interface AppConfig {
   situation: { enabled: boolean; scale: SituationScale; summaryAgent?: AgentChoiceSetting };
   logging?: { retentionDays: number; maxFileSizeMb: number; minimumLevel: string };
   terminal?: { default: string };
+  /** Open in VS Code's install (WI-143 R1.5); empty id means the first install found. */
+  editor?: { vsCode: { id: string; path: string } };
   assist?: { lastAgent: AgentChoiceSetting };
   announce?: { enabled: boolean };
   featureTypes: string[];
@@ -826,6 +915,26 @@ export interface TerminalInfo {
   name: string;
   available: boolean;
   close?: TerminalClose;
+  /** Whether Open in Terminal can use it (WI-143 R1.3); older services omit it. */
+  folderSupported?: boolean;
+  /** Why Open in Terminal cannot use it. */
+  message?: string | null;
+}
+
+/** One VS Code install, or a saved one no longer found (WI-143 R1.7). */
+export interface EditorItem {
+  id: string;
+  name: string;
+  path: string;
+  available: boolean;
+  supported: boolean;
+  message: string | null;
+}
+
+export interface EditorsResponse {
+  selected: string;
+  items: EditorItem[];
+  message: string | null;
 }
 
 export interface TerminalsResponse {

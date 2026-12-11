@@ -417,7 +417,7 @@ public sealed class ProcessTerminalOpener(
 
         if (platform == TerminalPlatform.Linux)
         {
-            var (variables, error) = LinuxDisplay.Resolve(Environment.GetEnvironmentVariable, SystemdEnvironment);
+            var (variables, error) = LinuxDisplay.Resolve(Environment.GetEnvironmentVariable, Launching.LinuxLaunch.SystemdEnvironment);
             if (error is not null)
             {
                 throw new InvalidOperationException(error);
@@ -436,20 +436,5 @@ public sealed class ProcessTerminalOpener(
                 ? $"{file} could not open a console window (exit {process.ExitCode}). {MacNoDesktop}"
                 : $"{file} could not open a console window (exit {process.ExitCode}).");
         }
-    }
-
-    private static string? SystemdEnvironment()
-    {
-        var info = new ProcessStartInfo("systemctl") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        info.ArgumentList.Add("--user");
-        info.ArgumentList.Add("show-environment");
-        using var process = Process.Start(info);
-        if (process is null)
-        {
-            return null;
-        }
-
-        var output = process.StandardOutput.ReadToEnd();
-        return process.WaitForExit(TimeSpan.FromSeconds(5)) && process.ExitCode == 0 ? output : null;
     }
 }

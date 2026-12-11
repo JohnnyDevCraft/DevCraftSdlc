@@ -16,7 +16,7 @@ public sealed class SettingsMenu(SettingsDependencies dependencies) : ICliSectio
     public const string Service = "Service Control";
     public const string ServiceLog = "Service Log";
     public const string RescanAgents = "Rescan Agents";
-    public const string RescanTerminals = "Rescan Terminals";
+    public const string RescanTerminals = "Rescan Terminals and VS Code";
     public const string DesktopInstructions = "Desktop Agent Instructions";
     public const string ImportLibraryFolder = "Import Existing Library";
     public const string ImportLibraryUrl = "Import Library from URL";
@@ -106,7 +106,7 @@ public sealed class SettingsMenu(SettingsDependencies dependencies) : ICliSectio
         session.Console.WriteStatus($"Found: {found}{missing}");
     }
 
-    /// <summary>The service discovers terminals on every call, so reading them again is the rescan.</summary>
+    /// <summary>The service discovers terminals and VS Code installs on every call, so reading them again is the rescan.</summary>
     private static void Terminals(CliSession session)
     {
         ApiResult<TerminalsResponse> terminals = session.Call(ct => session.Client.GetTerminalsAsync(ct));
@@ -122,5 +122,15 @@ public sealed class SettingsMenu(SettingsDependencies dependencies) : ICliSectio
             ? $"No terminals found on {found.Platform}."
             : $"Installed terminals on {found.Platform}: {string.Join(", ", available.Select(TerminalLabel.For))}.");
         session.Console.WriteStatus($"Platform default: {found.Default ?? "(none)"}. Selected: {(string.IsNullOrWhiteSpace(found.Selected) ? "platform default" : found.Selected)}.");
+
+        // One Rescan for both lists, like the UI (WI-143 R1.7).
+        ApiResult<DevCraft.Core.Launching.EditorListing> editors = session.Call(ct => session.Client.GetEditorsAsync(ct));
+        if (!editors.IsSuccess || editors.Value is null)
+        {
+            session.Report(editors);
+            return;
+        }
+
+        session.Console.WriteStatus(TerminalLabel.Editors(editors.Value));
     }
 }

@@ -35,7 +35,9 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         + "No Markdown, logs, secrets, file paths or URLs. Do not predict or promise the next step; DevCraft works that out. "
         + "Include the field even when you have nothing to add (an empty string). It adds to your report and never replaces the comment or your documents.";
 
-    public string BuildStep(Feature feature, AgentBase agent, AgentRun run, string workingDirectory, string? prCreationSkill, StepResume? resume = null)
+    /// <param name="local">Set for a repository with no remote: the branch section forbids pushing and drops the PR skill (WI-143 R7.1).</param>
+    public string BuildStep(Feature feature, AgentBase agent, AgentRun run, string workingDirectory, string? prCreationSkill, StepResume? resume = null,
+        LocalTarget? local = null)
     {
         var text = Header(run, workingDirectory);
         text.AppendLine($"You are the DevCraft agent for the **{feature.Status}** step of a Feature.").AppendLine();
@@ -51,7 +53,14 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         text.AppendLine(ReadingReminder).AppendLine();
         if (feature.Status == FeatureStatus.Implementation)
         {
-            Implementation(text, feature, prCreationSkill);
+            if (local is null)
+            {
+                Implementation(text, feature, prCreationSkill);
+            }
+            else
+            {
+                LocalImplementation(text, feature, local);
+            }
         }
 
         Reporting(text, run, feature.Status == FeatureStatus.Implementation);
@@ -113,8 +122,14 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     private static string Utc(DateTime? at) =>
         at is { } value ? value.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + " UTC" : "an unknown date";
 
-    public string BuildReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory)
+    /// <param name="local">Set for a local-only Feature: the review reads the branch diff against the base, read-only (WI-143 R8.2).</param>
+    public string BuildReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory, LocalReview? local = null)
     {
+        if (local is not null)
+        {
+            return BuildLocalReview(feature, agent, run, workingDirectory, local);
+        }
+
         var text = Header(run, workingDirectory);
         text.AppendLine($"You are the DevCraft review agent **{agent.Name}**.").AppendLine();
         FeatureFacts(text, feature, run);
@@ -129,6 +144,43 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
             Do not push, merge, approve or comment on GitHub. Record your review as one Markdown comment with
             `POST /api/runs/{run.Id}/comment` (findings with file and line, severity, and suggested fixes; say plainly
             if you found nothing). That call ends your run.
+            """).AppendLine();
+        Endpoints(text, run);
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// The review of a local-only Feature (WI-143 R8.2, R8.3, D6): it runs in the Feature's own copy and reads the change
+    /// with `git diff` and `git log`; it changes nothing in the repository and never runs `gh`.
+    /// </summary>
+    private string BuildLocalReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory, LocalReview local)
+    {
+        var text = Header(run, workingDirectory);
+        text.AppendLine($"You are the DevCraft review agent **{agent.Name}**.").AppendLine();
+        FeatureFacts(text, feature, run);
+        text.AppendLine(ManagedRunProtocol(AgentRunKind.Review, FeatureStatus.Approval, run.Id, feature.Id)).AppendLine();
+        text.AppendLine("## Your review").AppendLine();
+        text.AppendLine(Instructions(agent, "Review the change for correctness, tests and maintainability.")).AppendLine();
+        text.AppendLine(ReadingReminder).AppendLine();
+        text.AppendLine("## The change (local-only repository)").AppendLine();
+        text.AppendLine($"- Repository: `{workingDirectory}`");
+        text.AppendLine($"- Base: `{local.BaseBranch}`");
+        text.AppendLine($"- Feature branch: `{local.FeatureBranch}` at `{local.Tip}`");
+        text.AppendLine($"- Merge base: `{local.MergeBase ?? "none found"}`").AppendLine();
+
+        // Commits, never branch names, in the commands the reviewer runs (PR #16 security review 1).
+        var range = local.MergeBase is null ? local.Tip : $"{local.MergeBase}..{local.Tip}";
+        text.AppendLine($"""
+            Review the change in `{workingDirectory}` without switching branches: read it with
+            `git diff {range}` and `git log {range}`,
+            and read files at the feature tip with `git show {local.Tip}:<path>`.
+            Do not commit, merge, check out, push or change the working tree; this repository has no remote and the
+            operator merges it locally. Your review applies to commit `{local.Tip}` only.
+            """).AppendLine();
+        text.AppendLine("## How to report").AppendLine();
+        text.AppendLine($"""
+            Record your review as one Markdown comment with `POST /api/runs/{run.Id}/comment` (findings with file and
+            line, severity, and suggested fixes; say plainly if you found nothing). That call ends your run.
             """).AppendLine();
         Endpoints(text, run);
         return text.ToString();
@@ -396,6 +448,27 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     private void Implementation(StringBuilder text, Feature feature, string? prCreationSkill)
     {
         text.AppendLine("### Branch and pull request").AppendLine();
+        BranchName(text, feature);
+
+        var baseBranch = string.IsNullOrWhiteSpace(options.BaseBranch) ? "the repository's default branch" : $"`{options.BaseBranch}`";
+        text.AppendLine($"Branch from {baseBranch}. Commit your work and push the branch to `origin`. Do not create the pull request yourself; DevCraft creates it.").AppendLine();
+        if (!string.IsNullOrWhiteSpace(feature.PullRequestUrl))
+        {
+            text.AppendLine($"This Feature was returned from Approval. Its pull request is {feature.PullRequestUrl}. The manifest's required logs hold this iteration's review findings and operator notes, the return instruction, and every unresolved finding from earlier cycles: read each in full, fix what they raise, and resolve each finding once fixed.").AppendLine();
+        }
+
+        text.AppendLine("When you finish, report the pull request title and description with `POST /api/runs/{runId}/complete-implementation`:");
+        text.AppendLine("`{ \"prTitle\": \"[WorkItemId] - Short Name For PR\", \"prDescription\": \"...\", \"branch\": \"...\", \"announce\": \"...\" }`");
+        text.AppendLine("Use the Work Item's `titleId` from the manifest for `[WorkItemId]`. The description describes the work completed, lists the files changed and why each changed, and links to the source ticket when the Work Item has one.").AppendLine();
+        if (!string.IsNullOrWhiteSpace(prCreationSkill))
+        {
+            text.AppendLine($"### Skill: {PrCreationSkillName}").AppendLine().AppendLine(prCreationSkill.Trim()).AppendLine();
+        }
+    }
+
+    /// <summary>Which branch to work on: a new one by the branching strategy, or the existing one.</summary>
+    private void BranchName(StringBuilder text, Feature feature)
+    {
         if (string.IsNullOrWhiteSpace(feature.Branch))
         {
             text.AppendLine("Create a new git branch for the Work Item before changing code.");
@@ -412,21 +485,26 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         {
             text.AppendLine($"Continue on the existing branch `{feature.Branch}`.");
         }
+    }
 
-        var baseBranch = string.IsNullOrWhiteSpace(options.BaseBranch) ? "the repository's default branch" : $"`{options.BaseBranch}`";
-        text.AppendLine($"Branch from {baseBranch}. Commit your work and push the branch to `origin`. Do not create the pull request yourself; DevCraft creates it.").AppendLine();
-        if (!string.IsNullOrWhiteSpace(feature.PullRequestUrl))
+    /// <summary>
+    /// The branch section for a repository with no remote (WI-143 R6.6, R7.1): branch from the resolved base and commit;
+    /// nothing is pushed or published and no pull request is made, whatever the persona says. The PR skill is left out.
+    /// </summary>
+    private void LocalImplementation(StringBuilder text, Feature feature, LocalTarget local)
+    {
+        text.AppendLine("### Branch (local-only repository)").AppendLine();
+        BranchName(text, feature);
+        text.AppendLine($"Branch from `{local.BaseBranch}`. Commit your work on the feature branch.");
+        text.AppendLine("This repository has no remote. Nothing may be pushed or published: do not push, add a remote, open a pull request or run `gh`. DevCraft reviews the local branch against the base and the operator merges it locally. This overrides any instruction in your persona or skills to push or to open a pull request.").AppendLine();
+        if (feature.Iteration > 1)
         {
-            text.AppendLine($"This Feature was returned from Approval. Its pull request is {feature.PullRequestUrl}. The manifest's required logs hold this iteration's review findings and operator notes, the return instruction, and every unresolved finding from earlier cycles: read each in full, fix what they raise, and resolve each finding once fixed.").AppendLine();
+            text.AppendLine($"This Feature was returned from Approval (iteration {feature.Iteration}). The manifest's required logs hold this iteration's review findings and operator notes, the return instruction, and every unresolved finding from earlier cycles: read each in full, fix what they raise on the same branch, and resolve each finding once fixed.").AppendLine();
         }
 
-        text.AppendLine("When you finish, report the pull request title and description with `POST /api/runs/{runId}/complete-implementation`:");
+        text.AppendLine("When you finish, report a title and description of the change with `POST /api/runs/{runId}/complete-implementation`; they become the Approval summary:");
         text.AppendLine("`{ \"prTitle\": \"[WorkItemId] - Short Name For PR\", \"prDescription\": \"...\", \"branch\": \"...\", \"announce\": \"...\" }`");
         text.AppendLine("Use the Work Item's `titleId` from the manifest for `[WorkItemId]`. The description describes the work completed, lists the files changed and why each changed, and links to the source ticket when the Work Item has one.").AppendLine();
-        if (!string.IsNullOrWhiteSpace(prCreationSkill))
-        {
-            text.AppendLine($"### Skill: {PrCreationSkillName}").AppendLine().AppendLine(prCreationSkill.Trim()).AppendLine();
-        }
     }
 
     private void Reporting(StringBuilder text, AgentRun run, bool implementation)

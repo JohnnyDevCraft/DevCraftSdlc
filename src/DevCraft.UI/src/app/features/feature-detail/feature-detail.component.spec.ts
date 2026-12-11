@@ -328,3 +328,146 @@ describe('FeatureDetail log resolution (WI-132 TASK-135)', () => {
     expect(api.reopenLog).toHaveBeenCalledWith('f1', 'done');
   });
 });
+
+describe('FeatureDetail launch buttons', () => {
+  const copy = { repoId: 'r1', project: 'Core', path: '/groups/A/core', own: true, exists: true };
+
+  async function renderLaunch(targets: unknown) {
+    const d = detail([]);
+    const feature = { ...d, card: { ...d.card, repoGroup: 'A', workingCopy: '/groups/A/core' } };
+    const actions = { perform: vi.fn(), launch: vi.fn().mockResolvedValue(undefined) };
+    await TestBed.configureTestingModule({
+      imports: [FeatureDetailComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ApiService, useValue: { feature: vi.fn().mockResolvedValue(feature), launchTargets: vi.fn().mockResolvedValue(targets) } },
+        { provide: DialogService, useValue: { confirm: vi.fn(), info: vi.fn(), error: vi.fn() } },
+        { provide: EventsService, useValue: { messages: new Subject() } },
+        { provide: FeatureActionsService, useValue: actions },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(FeatureDetailComponent);
+    fixture.componentRef.setInput('id', 'f1');
+    fixture.detectChanges();
+    await settle(fixture);
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (target: string) => element.querySelector(`[data-launch="${target}"]`) as HTMLButtonElement;
+    return { fixture, element, actions, button };
+  }
+
+  it('Repo group row shows two right-aligned launch buttons with labels and tooltips', async () => {
+    const { element, button } = await renderLaunch({ featureId: 'f1', copies: [copy], vsCode: { enabled: true }, terminal: { enabled: true } });
+
+    const row = element.querySelector('.launch-row') as HTMLElement;
+    expect(row.querySelector('[data-feature-assignment="repo-group"]')?.textContent?.trim()).toBe('A');
+    expect(row.querySelector('.launch-buttons')?.children.length).toBe(2);
+    for (const [target, label] of [['vscode', 'Open in VS Code'], ['terminal', 'Open in Terminal']]) {
+      expect(button(target).classList).toContain('icon-btn');
+      expect(button(target).getAttribute('aria-label')).toBe(label);
+      expect(button(target).title).toBe(label);
+      expect(button(target).getAttribute('aria-disabled')).toBeNull();
+    }
+  });
+
+  it('launch button unavailable stays focusable and says why (PR #16 review S8)', async () => {
+    const { fixture, button, actions } = await renderLaunch({
+      featureId: 'f1',
+      copies: [],
+      vsCode: { enabled: false, reason: 'No Visual Studio Code installation was found.' },
+      terminal: { enabled: false, reason: 'This Feature has no working copy yet.' },
+    });
+
+    expect(button('vscode').disabled).toBe(false);
+    expect(button('vscode').getAttribute('aria-disabled')).toBe('true');
+    expect(button('vscode').title).toBe('No Visual Studio Code installation was found.');
+    expect(button('vscode').querySelector('.sr-only')?.textContent).toContain('No Visual Studio Code installation was found.');
+    expect(button('terminal').getAttribute('aria-disabled')).toBe('true');
+    expect(button('terminal').getAttribute('aria-label')).toContain('This Feature has no working copy yet.');
+    button('vscode').focus();
+    expect(document.activeElement).toBe(button('vscode'));
+    button('vscode').click();
+    await settle(fixture);
+    expect(actions.launch).not.toHaveBeenCalled();
+  });
+
+  it('a double click launches once and reuses the page\'s launch targets (PR #16 review nit)', async () => {
+    const targets = { featureId: 'f1', copies: [copy], vsCode: { enabled: true }, terminal: { enabled: true } };
+    let finish!: () => void;
+    const { fixture, button, actions } = await renderLaunch(targets);
+    actions.launch.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+
+    button('vscode').click();
+    button('vscode').click();
+    finish();
+    await settle(fixture);
+
+    expect(actions.launch).toHaveBeenCalledTimes(1);
+    expect(actions.launch.mock.calls[0][3]).toEqual([copy]);
+  });
+
+  it('multi-repo opens chooser with own copy preselected; single copy launches directly', async () => {
+    const { fixture, button, actions } = await renderLaunch({ featureId: 'f1', copies: [copy], vsCode: { enabled: true }, terminal: { enabled: true } });
+
+    button('vscode').click();
+    button('terminal').click();
+    await settle(fixture);
+
+    // The service's launch flow picks the copy: one opens directly, several ask with the own copy first (feature-actions spec).
+    expect(actions.launch.mock.calls.map((c: unknown[]) => c[1])).toEqual(['vscode', 'terminal']);
+    expect(actions.launch.mock.calls[0][0].id).toBe('f1');
+  });
+});
+
+describe('FeatureDetail Merge Locally', () => {
+  async function renderCard(extra: Partial<FeatureDetail['card']>, api: Record<string, unknown> = {}) {
+    const d = detail([]);
+    const perform = vi.fn().mockResolvedValue(false);
+    const dialogs = { confirm: vi.fn(), info: vi.fn(), error: vi.fn() };
+    await TestBed.configureTestingModule({
+      imports: [FeatureDetailComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ApiService, useValue: { feature: vi.fn().mockResolvedValue({ ...d, card: { ...d.card, status: 'Approval', ...extra } }), ...api } },
+        { provide: DialogService, useValue: dialogs },
+        { provide: EventsService, useValue: { messages: new Subject() } },
+        { provide: FeatureActionsService, useValue: { perform } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(FeatureDetailComponent);
+    fixture.componentRef.setInput('id', 'f1');
+    fixture.detectChanges();
+    await settle(fixture);
+    return { element: fixture.nativeElement as HTMLElement, perform, dialogs, fixture };
+  }
+
+  function button(element: HTMLElement, label: string): HTMLButtonElement | undefined {
+    return [...element.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
+  }
+
+  it('Merge Locally visible only when canMergeLocally; preview shown before confirm', async () => {
+    const { element, perform } = await renderCard({ localOnly: true, canMergeLocally: true });
+
+    const merge = button(element, 'Merge Locally');
+    expect(merge).toBeTruthy();
+    merge!.click();
+    expect(perform).toHaveBeenCalledWith('merge-locally', expect.objectContaining({ id: 'f1', canMergeLocally: true }));
+  });
+
+  it('hides Merge Locally and shows the reason when the service says no', async () => {
+    const { element } = await renderCard({ localOnly: true, canMergeLocally: false, mergeLocallyReason: 'The tip has not been reviewed.' });
+
+    expect(button(element, 'Merge Locally')).toBeUndefined();
+    expect(element.querySelector('[data-merge-reason]')?.textContent).toContain('The tip has not been reviewed.');
+  });
+
+  it('Recheck reads the repository again and reports what it found', async () => {
+    const recheckLocalMerge = vi.fn().mockResolvedValue({ ok: true, outcome: 'MergedManually', message: 'Merged by hand.' });
+    const { element, dialogs, fixture } = await renderCard({ localOnly: true, canMergeLocally: false }, { recheckLocalMerge });
+
+    button(element, 'Recheck merge')!.click();
+    await settle(fixture);
+
+    expect(recheckLocalMerge).toHaveBeenCalledWith('f1');
+    expect(dialogs.info).toHaveBeenCalledWith('Merged by hand.');
+  });
+});

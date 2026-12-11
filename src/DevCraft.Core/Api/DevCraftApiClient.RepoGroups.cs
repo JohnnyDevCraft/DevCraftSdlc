@@ -22,6 +22,18 @@ public sealed partial class DevCraftApiClient
     public Task<ApiResult<JsonObject>> RescanRepoGroupAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<JsonObject>(HttpMethod.Post, $"/api/repo-groups/{id}/rescan", null, cancellationToken);
 
+    public Task<ApiResult<RepoGroup>> LockRepoGroupAsync(Guid id, string? note, CancellationToken cancellationToken = default) =>
+        SendAsync<RepoGroup>(HttpMethod.Post, $"/api/repo-groups/{id}/lock", new RepoGroupLockRequest(note), cancellationToken);
+
+    public Task<ApiResult<RepoGroup>> UnlockRepoGroupAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<RepoGroup>(HttpMethod.Post, $"/api/repo-groups/{id}/unlock", null, cancellationToken);
+
+    public Task<ApiResult<LaunchResponse>> LaunchAsync(LaunchRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<LaunchResponse>(HttpMethod.Post, "/api/launch", request, cancellationToken);
+
+    public Task<ApiResult<DevCraft.Core.Launching.LaunchTargetsView>> GetLaunchTargetsAsync(Guid featureId, CancellationToken cancellationToken = default) =>
+        GetAsync<DevCraft.Core.Launching.LaunchTargetsView>($"/api/features/{featureId}/launch-targets", cancellationToken);
+
     public Task<ApiResult<RepoGroupDetailsView>> GetRepoGroupDetailsAsync(Guid id, CancellationToken cancellationToken = default) =>
         GetAsync<RepoGroupDetailsView>($"/api/repo-groups/{id}/details", cancellationToken);
 

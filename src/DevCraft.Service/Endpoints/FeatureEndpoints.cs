@@ -21,7 +21,7 @@ public static class FeatureEndpoints
         app.MapGet("/api/board", Board);
 
         var features = app.MapGroup("/api/features");
-        features.MapGet("", async (IDbContextFactory<DevCraftDbContext> factory, Guid? workItemId, Guid? projectId) =>
+        features.MapGet("", async (IDbContextFactory<DevCraftDbContext> factory, DevCraft.Core.Git.ILocalGit localGit, Guid? workItemId, Guid? projectId) =>
         {
             await using var db = await factory.CreateDbContextAsync();
             var query = db.Features.AsNoTracking().Include(f => f.Project).Include(f => f.WorkItem).Include(f => f.Repo).ThenInclude(r => r!.RepoGroup).AsQueryable();
@@ -35,10 +35,10 @@ public static class FeatureEndpoints
                 query = query.Where(f => f.ProjectId == projectId);
             }
 
-            return Results.Ok((await query.ToListAsync()).Select(f => Card(f, null, false)));
+            return Results.Ok((await query.ToListAsync()).Select(f => Local(Card(f, null, false), f, localGit)));
         });
 
-        features.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options) =>
+        features.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, DevCraft.Core.Git.ILocalGit localGit) =>
         {
             await using var db = await factory.CreateDbContextAsync();
             var feature = await LoadFull(db, id);
@@ -50,7 +50,7 @@ public static class FeatureEndpoints
             // The same Run rule and tick report as the board, so detail offers Run exactly when the board does (WI-4 R3.9).
             var agents = await db.Agents.AsNoTracking().ToListAsync();
             return Results.Ok(new FeatureDetailResponse(
-                Card(feature, coordinator.LastReport, agents, db, options),
+                Card(feature, coordinator.LastReport, agents, db, options, localGit),
                 feature.RepoId is null && feature.WorkItem.InitPlan != null,
                 feature.Description,
                 feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new FeatureDocView(d.Id, d.Type, d.FileName, d.Contents)).ToList(),
@@ -124,6 +124,13 @@ public static class FeatureEndpoints
         features.MapPost("/{id:guid}/complete", async (Guid id, FeatureCompleteRequest body, FeatureOperations operations) =>
             ApiResults.From(await operations.CompleteAsync(id, body.Confirmed, OperationContext.Operator)));
 
+        // Merge Locally (WI-143 R10): the operator's local merge of a local-only Feature; unconfirmed calls preview (409).
+        features.MapPost("/{id:guid}/merge-locally", async (Guid id, MergeLocallyRequest body, FeatureOperations operations) =>
+            MergeLocallyResults.From(await operations.MergeLocallyAsync(id, body.Confirmed, body.ExpectedCommit, OperationContext.Operator)));
+
+        features.MapPost("/{id:guid}/merge-locally/recheck", async (Guid id, FeatureOperations operations) =>
+            MergeLocallyResults.From(await operations.RecheckLocalMergeAsync(id, OperationContext.Operator)));
+
         // Implementation -> Approval or Complete by hand (Req 23-25). Unconfirmed calls only answer with what applies.
         features.MapPost("/{id:guid}/move", async (Guid id, FeatureMoveRequest body, FeatureOperations operations) =>
             ApiResults.From(await operations.MoveAsync(id, body.Target, body.Confirmed, OperationContext.Operator)));
@@ -170,7 +177,7 @@ public static class FeatureEndpoints
         return ApiResults.From(result);
     }
 
-    private static async Task<IResult> Board(IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, bool? includeClosed)
+    private static async Task<IResult> Board(IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, DevCraft.Core.Git.ILocalGit localGit, bool? includeClosed)
     {
         await using var db = await factory.CreateDbContextAsync();
         var features = await db.Features.AsNoTracking()
@@ -183,56 +190,36 @@ public static class FeatureEndpoints
             .Select(status => new BoardColumn(
                 status,
                 features.Where(f => f.Status == status).OrderBy(f => f.StatusChangedAt)
-                    .Select(f => Card(f, report, agents, db, options)).ToList()))
+                    .Select(f => Card(f, report, agents, db, options, localGit)).ToList()))
             .ToList();
         return Results.Ok(new BoardResponse(
             columns,
             report is null ? null : new BoardReport(report.At, report.DirtyCopies, report.Errors)));
     }
 
-    /// <summary>
-    /// A card with the Run rule and, for a blocked Feature, the blocked-state reason from the scheduler's own rules
-    /// (WI-133 TASK-031). A blocked Feature waits for the operator's Run when Run would be accepted and nothing else will
-    /// start a resolver.
-    /// </summary>
-    private static FeatureCard Card(Feature feature, TickReport? report, List<Agent> agents, DevCraftDbContext db, AutomationOptions options)
+    /// <summary>A card with the shared Run rule and blocked-state reason (<see cref="FeatureRunWait"/>).</summary>
+    private static FeatureCard Card(Feature feature, TickReport? report, List<Agent> agents, DevCraftDbContext db, AutomationOptions options,
+        DevCraft.Core.Git.ILocalGit localGit)
     {
-        if (feature.Status != FeatureStatus.Blocked)
-        {
-            return Card(feature, report, WaitingForOperator(feature, agents));
-        }
-
-        var facts = BlockedState.Facts(db, feature, options.MaxBlockResolutionAttempts);
-        var reason = BlockedState.Reason(facts);
-        var waiting = BlockedState.RunRefusal(facts) is null
-                      && reason is BlockedReason.WaitingForRun or BlockedReason.LimitReached or BlockedReason.AwaitingOperator;
-        return Card(feature, report, waiting) with { BlockedReason = reason };
+        var (waiting, reason) = FeatureRunWait.For(feature, agents, db, options.MaxBlockResolutionAttempts);
+        var card = Local(Card(feature, report, waiting), feature, localGit, db, options);
+        return reason is null ? card : card with { BlockedReason = reason };
     }
 
-    /// <summary>
-    /// A step that waits for the operator's Run (UI-9, UI-16). A Feature with no working copy can be Run: the allocator
-    /// gives it a copy only after Run is pressed (AFC-10), so requiring a copy here meant Run never appeared (WI-4 R3.4).
-    /// </summary>
-    private static bool WaitingForOperator(Feature feature, List<Agent> agents)
+    /// <summary>The local-only label and merge state (WI-143 R8.4, R9.1).</summary>
+    private static FeatureCard Local(FeatureCard card, Feature feature, DevCraft.Core.Git.ILocalGit localGit) =>
+        card with { LocalOnly = DevCraft.Core.Git.LocalOnlyProbe.IsLocalOnly(feature, localGit, DevCraft.Core.Git.RemoteDisplayCache.Shared), LocalMergeStatus = feature.LocalMergeStatus };
+
+    /// <summary>The local-only label plus the one Merge Locally flag both clients read (WI-143 R10.10).</summary>
+    private static FeatureCard Local(FeatureCard card, Feature feature, DevCraft.Core.Git.ILocalGit localGit, DevCraftDbContext db, AutomationOptions options)
     {
-        if (feature.IsActive || feature.RunRequested || !FeatureLifecycle.IsOpen(feature.Status)
-            || feature.Status is FeatureStatus.Approval)
+        var (localOnly, eligibility) = LocalMergeFlags.Read(feature, localGit, db, options);
+        return card with
         {
-            return false;
-        }
-
-        var agent = agents.FirstOrDefault(a => a.Status == feature.Status && a.ProjectId == feature.ProjectId)
-                    ?? agents.FirstOrDefault(a => a.Status == feature.Status && a.ProjectId == null);
-        if (agent is null)
-        {
-            return false;
-        }
-
-        return feature.WorkItem.AutomationLevel switch
-        {
-            AutomationLevel.None => true,
-            AutomationLevel.Gated => agent.Gated,
-            _ => false,
+            LocalOnly = localOnly,
+            LocalMergeStatus = feature.LocalMergeStatus,
+            CanMergeLocally = eligibility?.CanMerge ?? false,
+            MergeLocallyReason = eligibility?.Reason,
         };
     }
 

@@ -28,6 +28,7 @@ public sealed class SettingsFormTests
         { "git.branchVariables", "user=john" },
         { "shell.executable", "/bin/zsh" },
         { "terminal.default", "terminal" },
+        { "editor.vsCode.id", "vscode:/Applications/Visual Studio Code.app" },
         { "situation.scale", "weeks" },
         { "situation.enabled", "yes" },
         { "announce.enabled", "no" },

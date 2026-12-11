@@ -13,6 +13,7 @@ public static class SettingsGroups
     public const string BuiltInSystem = "builtInAgents.system";
     public const string SummarySystem = "situation.summaryAgent.system";
     public const string DefaultTerminal = "terminal.default";
+    public const string VsCode = "editor.vsCode.id";
     public const string AnnounceEnabled = "announce.enabled";
 
     public static readonly IReadOnlyList<SettingsGroup> All =
@@ -56,6 +57,8 @@ public static class SettingsGroups
         new("Shell & situation",
         [
             new(DefaultTerminal, "Default terminal (empty: platform default)"),
+            // Applies live, like the terminal (WI-143 D11); the service refuses an install it cannot find now.
+            new(VsCode, "Open in VS Code install id (empty: first install found)"),
             new("shell.executable", "Shell executable (empty: $SHELL)", NeedsRestart: true),
             new("situation.scale", "Situation scale (weeks or sprint)", SettingsFieldKind.Choice, Choices: ["weeks", "sprint"]),
             new("situation.enabled", "Situational awareness enabled (yes or no)", SettingsFieldKind.YesNo),

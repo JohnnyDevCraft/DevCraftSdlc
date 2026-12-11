@@ -27,7 +27,11 @@ public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, st
             .ToList();
         var holders = _availability.Holders(null).ToLookup(h => h.RepoId);
         var rows = repos.Select(repo => Row(repo, holders[repo.Id].ToList(), group.ForPrs)).ToList();
-        return new RepoGroupDetailsView(group.Id, group.Name, group.Path, group.ForPrs, group.SortOrder, rows);
+        var label = group.IsLocked
+            ? RepoGroupLock.Label(rows.SelectMany(r => r.Holders).Where(h => h.Kind != CopyHolderKind.Review).Select(h => h.Number))
+            : null;
+        return new RepoGroupDetailsView(group.Id, group.Name, group.Path, group.ForPrs, group.SortOrder, rows,
+            group.IsLocked, group.LockedAt, group.LockNote, label);
     }
 
     private RepoDetailRow Row(Domain.Repo repo, List<CopyHolder> holders, bool forPrs)
@@ -36,6 +40,7 @@ public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, st
         GitStatusSummary? status = null;
         string? target = null;
         var unpushed = 0;
+        var localOnly = false;
         var missing = repo.Missing;
         string? error = null;
         CopyBlock? block = null;
@@ -50,7 +55,15 @@ public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, st
                 missing = false;
                 target = _availability.BaseBranchFor(path);
                 status = git.Status(path);
-                unpushed = git.UnpushedCount(path);
+                // A repository with no remote has nothing to push; its branches stay in the copy (WI-143 R7.4). A Git error
+                // is shown as an error, never as "local-only" (PR #16 review S2).
+                var remotes = git.Remotes(path);
+                localOnly = remotes.LocalOnly;
+                unpushed = remotes is { Ok: true, LocalOnly: false } ? git.UnpushedCount(path) : 0;
+                if (!remotes.Ok)
+                {
+                    error = remotes.Error;
+                }
             }
 
             block = _availability.Evaluate(repo, repo.Project.Name, repo.RepoGroup?.Name ?? "");
@@ -75,6 +88,6 @@ public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, st
 
         return new RepoDetailRow(repo.Id, repo.ProjectId, repo.Project.Name, repo.FolderName, path, status?.Branch, status?.Detached ?? false,
             target, (status?.DirtyCount ?? 0) > 0, status?.DirtyCount ?? 0, missing, status?.Upstream, status?.Ahead ?? 0, status?.Behind ?? 0,
-            unpushed, repo.CleanupStatus, repo.CleanupError, repo.CleanupAt, availability, reason, holders, error);
+            unpushed, repo.CleanupStatus, repo.CleanupError, repo.CleanupAt, availability, reason, holders, error, localOnly);
     }
 }

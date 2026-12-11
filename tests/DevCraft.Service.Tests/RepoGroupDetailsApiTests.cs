@@ -252,4 +252,30 @@ public class RepoGroupDetailsApiTests : IClassFixture<ServiceFactory>, IDisposab
         Assert.True(row["missing"]!.GetValue<bool>());
         Assert.False(Directory.Exists(Path.Combine(_sandbox.Root, folder)));
     }
+    [Fact]
+    public async Task DetailsShowLockSeparateFromAvailability()
+    {
+        var held = Folder();
+        var idle = Folder();
+        var (groupId, repos, _) = SeedGroup(false, (held, true, null), (idle, true, null));
+        var featureId = AddFeature(repos[held], FeatureStatus.Implementation, "john/feature/locked");
+        var number = _factory.WithDb(db => db.Features.Where(f => f.Id == featureId).Select(f => f.WorkItem.Number).Single());
+        var client = _factory.Authorized();
+        await client.PostAsJsonAsync($"/api/repo-groups/{groupId}/lock", new { note = "freeze" });
+
+        var whileHeld = await Details(groupId);
+        Assert.True(whileHeld["locked"]!.GetValue<bool>());
+        Assert.Equal($"Locked (in use by WI-{number})", whileHeld["lockLabel"]!.GetValue<string>());
+        Assert.Equal("Held", Row(whileHeld, held)["availability"]!.GetValue<string>());
+        Assert.Equal("Available", Row(whileHeld, idle)["availability"]!.GetValue<string>());
+        Assert.Equal(featureId, Row(whileHeld, held)["holders"]!.AsArray().Single()!["featureId"]!.GetValue<Guid>());
+
+        _factory.WithDb(db =>
+        {
+            db.Features.Single(f => f.Id == featureId).Status = FeatureStatus.Canceled;
+            return db.SaveChanges();
+        });
+        var released = await Details(groupId);
+        Assert.Equal("Locked", released["lockLabel"]!.GetValue<string>());
+    }
 }

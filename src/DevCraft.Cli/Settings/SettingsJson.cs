@@ -85,7 +85,7 @@ public static class SettingsJson
                 string? choice = field.Choices?.FirstOrDefault(c => string.Equals(c, trimmed, StringComparison.OrdinalIgnoreCase));
                 if (choice is null)
                 {
-                    return $"{SettingsRestart.Name(field)} must be one of: {string.Join(", ", field.Choices ?? [])}.";
+                    return $"{SettingsRestart.Name(field)} must be one of: {string.Join(", ", (field.Choices ?? []).Select(c => c.Length == 0 ? "(empty)" : c))}.";
                 }
 
                 value = JsonValue.Create(choice);

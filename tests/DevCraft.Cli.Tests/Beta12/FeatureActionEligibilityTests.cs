@@ -76,7 +76,7 @@ public sealed class FeatureActionEligibilityTests
         var card = BoardTestData.Card(status: FeatureStatus.Implementation, waitingForOperator: true, workingCopy: "/c");
 
         Assert.Equal(
-            [FeatureAction.Run, FeatureAction.MoveToApproval, FeatureAction.MoveToComplete, FeatureAction.Cancel, FeatureAction.Release],
+            [FeatureAction.Run, FeatureAction.MoveToApproval, FeatureAction.MoveToComplete, FeatureAction.Cancel, FeatureAction.Release, FeatureAction.OpenInVsCode, FeatureAction.OpenInTerminal],
             FeatureActionEligibility.Available(card));
     }
 

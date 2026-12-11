@@ -6,6 +6,7 @@ import { ApiError, ApiService } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { EventsService } from '../../core/events.service';
 import { WorkItemDetail } from '../../core/models';
+import { FeatureActionsService, availableActions, featureActionLabels } from '../board/feature-actions.service';
 
 function item(extra: Partial<WorkItemDetail> = {}): WorkItemDetail {
   return {
@@ -215,6 +216,33 @@ describe('WorkItemDetail', () => {
     expect(element.querySelector('[data-running]')?.textContent).toContain('1 Feature agent running');
     expect(element.querySelector('[data-feature-running]')).toBeTruthy();
     expect(element.querySelector('[data-release-copy]')).toBeNull();
+  });
+
+  it("shows Local-only label and partial merge roll-up '1 of 2 merged' without all-or-nothing wording", async () => {
+    const element = await render(
+      item({
+        status: 'InProgress',
+        features: [
+          { id: 'f1', name: 'Solo', status: 'Approval', branch: 'feature/x', pullRequestUrl: null, project: 'Solo', workingCopy: '/a/solo', repoGroup: 'A', running: false, localOnly: true, localMergeStatus: 'Merged' },
+          { id: 'f2', name: 'Api', status: 'Approval', branch: 'b', pullRequestUrl: 'https://github.com/o/r/pull/1', project: 'Api', workingCopy: '/a/api', repoGroup: 'A', running: false, localOnly: false, localMergeStatus: 'None' },
+        ],
+      }),
+    );
+
+    const paths = [...element.querySelectorAll('[data-feature-path]')].map((e) => e.textContent?.trim());
+    expect(paths).toEqual(['Local-only — no PR', 'PR']);
+    expect(element.querySelector('[data-feature-merged]')?.textContent).toContain('Merged');
+    const rollUp = element.querySelector('[data-merge-rollup]')?.textContent ?? '';
+    expect(rollUp).toContain('1 of 2 merged');
+    expect(rollUp.toLowerCase()).not.toMatch(/all or nothing|atomic|all merged/);
+  });
+
+  it('shows no merge roll-up when no Feature is local-only', async () => {
+    const element = await render(
+      item({ features: [{ id: 'f2', name: 'Api', status: 'Approval', branch: 'b', pullRequestUrl: 'https://x/pull/1', project: 'Api', workingCopy: null, repoGroup: null, running: false }] }),
+    );
+
+    expect(element.querySelector('[data-merge-rollup]')).toBeNull();
   });
 
   it('shows the AI Assistance button in the header', async () => {
@@ -460,3 +488,107 @@ describe('WorkItemDetail last error and repo groups', () => {
   });
 });
 
+
+describe('WorkItemDetail Feature row menu', () => {
+  const row = {
+    id: 'f1',
+    name: 'Login API',
+    status: 'Blocked' as const,
+    branch: 'feature/login',
+    pullRequestUrl: null,
+    project: 'Api',
+    workingCopy: '/a/api',
+    repoGroup: 'A',
+    running: false,
+    isActive: false,
+    waitingForOperator: true,
+    runRequested: false,
+  };
+
+  async function renderMenu(overrides: Partial<typeof row> = {}) {
+    const api = { workItem: vi.fn().mockResolvedValue(item({ features: [{ ...row, ...overrides }] })), list: vi.fn().mockResolvedValue([]) };
+    const actions = { perform: vi.fn().mockResolvedValue(true), release: vi.fn().mockResolvedValue(true) };
+    await TestBed.configureTestingModule({
+      imports: [WorkItemDetailComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ApiService, useValue: api },
+        { provide: EventsService, useValue: { messages: new Subject() } },
+        { provide: FeatureActionsService, useValue: actions },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(WorkItemDetailComponent);
+    fixture.componentRef.setInput('id', 'w1');
+    const settle = async () => {
+      for (let i = 0; i < 3; i++) {
+        await new Promise((r) => setTimeout(r));
+        fixture.detectChanges();
+      }
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    fixture.detectChanges();
+    await settle();
+    const element = fixture.nativeElement as HTMLElement;
+    const open = async () => {
+      (element.querySelector('[data-feature-menu] button[aria-haspopup="menu"]') as HTMLButtonElement).click();
+      await settle();
+      return Array.from(element.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[];
+    };
+    return { element, api, actions, open, settle, component: fixture.componentInstance };
+  }
+
+  const renderMenuWith = (overrides: Partial<typeof row>) => renderMenu(overrides);
+
+  it('row menu replaces Release copy and lists the same actions as the details view', async () => {
+    const { element, open } = await renderMenu();
+
+    expect(element.querySelector('[data-release-copy]')).toBeNull();
+    const labels = (await open()).map((b) => b.textContent?.trim());
+    const expected = availableActions({ ...row }).map((a) => featureActionLabels[a]);
+    expect(labels).toEqual(expected);
+    expect(labels).toContain('Release working copy');
+    expect(labels).toContain('Open in VS Code');
+  });
+
+  it('Release Copy from the menu confirms, offers Make safe and release, then reloads the Work Item', async () => {
+    const { api, actions, open, settle } = await renderMenu();
+
+    (await open()).find((b) => b.textContent?.trim() === 'Release working copy')!.click();
+    await settle();
+
+    // The shared action flow runs release: it confirms and offers Make safe and release on a refusal (feature-actions.service).
+    expect(actions.perform).toHaveBeenCalledWith('release', expect.objectContaining({ id: 'f1', branch: 'feature/login', workingCopy: '/a/api' }));
+    expect(api.workItem).toHaveBeenCalledTimes(2);
+  });
+
+  it('a row that is running by either flag offers no Run or Release, as the CLI reads it (PR #16 review nit)', async () => {
+    const { component } = await renderMenuWith({ isActive: false, running: true });
+
+    const ids = (component as unknown as { rowMenus: () => Map<string, { id: string }[]> }).rowMenus().get('f1')!.map((i) => i.id);
+
+    expect(ids).not.toContain('release');
+    expect(ids).not.toContain('run');
+  });
+
+  it('Run from the menu uses existing eligibility and refreshes the row', async () => {
+    const { api, actions, open, settle } = await renderMenu();
+
+    (await open()).find((b) => b.textContent?.trim() === 'Run')!.click();
+    await settle();
+
+    expect(actions.perform).toHaveBeenCalledWith('run', expect.objectContaining({ id: 'f1', status: 'Blocked' }));
+    expect(api.workItem).toHaveBeenCalledTimes(2);
+  });
+
+  it('layout smoke: row keeps one-line structure and menu cell is right-aligned; feature link still navigates', async () => {
+    const { element } = await renderMenu();
+
+    const tr = element.querySelector('tbody tr') as HTMLTableRowElement;
+    expect(tr.cells.length).toBe(7);
+    const cell = tr.cells[6];
+    expect(cell.classList).toContain('cell-actions');
+    expect(cell.querySelector('button')?.getAttribute('aria-label')).toBe('Actions for Login API');
+    expect(tr.cells[0].querySelector('a')?.getAttribute('href')).toBe('/features/f1');
+  });
+});

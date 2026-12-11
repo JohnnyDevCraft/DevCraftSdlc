@@ -57,6 +57,26 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         return WorkflowResult.Success;
     }
 
+    /// <summary>
+    /// A local-only Feature reaches Approval with no pull request (WI-143 R7.2): the log says why, and names the branch
+    /// and base the review and Merge Locally use.
+    /// </summary>
+    public WorkflowResult MoveToApprovalLocal(Guid featureId, string branch, string baseBranch, LogAuthor author)
+    {
+        var feature = Load(featureId);
+        if (feature is null || feature.Status != FeatureStatus.Implementation)
+        {
+            return WorkflowResult.Fail("Only an Implementation Feature can move to Approval.");
+        }
+
+        AddLog(feature, LogType.Complete, FeatureStatus.Implementation,
+            $"{Automation.LocalOnlyText.PrNotRequired}. Branch {branch} is reviewed against {baseBranch} and merged locally by the operator.", author);
+        SetStatus(feature, FeatureStatus.Approval);
+        ResolutionBudget.Reset(feature);
+        Save(feature);
+        return WorkflowResult.Success;
+    }
+
     public WorkflowResult Block(Guid featureId, LogAuthor author, string comment)
     {
         var feature = Load(featureId);
@@ -132,9 +152,24 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail("Feature not found.");
         }
 
-        return feature.IsActive || !FeatureLifecycle.IsOpen(feature.Status) || feature.Status == FeatureStatus.Approval
+        // In Approval, Run only relaunches local reviews that ended without completing (PR #16 review B1).
+        var approvalRetry = feature.Status == FeatureStatus.Approval && !feature.RunRequested
+                            && !db.AgentRuns.Any(r => r.FeatureId == featureId && r.EndedAt == null)
+                            && IncompleteReviews.Names(db, feature).Count > 0;
+        return feature.IsActive || !FeatureLifecycle.IsOpen(feature.Status) || (feature.Status == FeatureStatus.Approval && !approvalRetry)
             ? WorkflowResult.Fail("This Feature is not waiting for the operator.")
             : WorkflowResult.Success;
+    }
+
+    /// <summary>
+    /// The operator's Run on a Feature in Approval (PR #16 review B1): records which reviews run again and asks the loop to
+    /// relaunch them. The caller checked <see cref="CanRun"/>.
+    /// </summary>
+    public void RequestReviewRetry(Feature feature, LogAuthor author)
+    {
+        AddLog(feature, LogType.Comment, FeatureStatus.Approval, IncompleteReviews.RetryText(IncompleteReviews.Names(db, feature)), author);
+        feature.RunRequested = true;
+        db.SaveChanges();
     }
 
     public FeatureLog? LatestBlock(Guid featureId) =>
@@ -142,7 +177,8 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             .OrderByDescending(l => l.LogDate)
             .FirstOrDefault();
 
-    public WorkflowResult CompleteFromApproval(Guid featureId, bool pullRequestMerged, bool confirmed, LogAuthor? author = null)
+    /// <param name="localOnly">The Feature takes the local-only path: "merged" means its branch is on the base (WI-143 TASK-059).</param>
+    public WorkflowResult CompleteFromApproval(Guid featureId, bool pullRequestMerged, bool confirmed, LogAuthor? author = null, bool localOnly = false)
     {
         var feature = Load(featureId);
         if (feature is null || feature.Status != FeatureStatus.Approval)
@@ -152,10 +188,13 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
         if (!pullRequestMerged && !confirmed)
         {
-            return WorkflowResult.NeedsConfirmation($"{PullRequestNotMerged} Complete anyway?", ConfirmationReasons.PullRequestNotMerged);
+            return localOnly
+                ? WorkflowResult.NeedsConfirmation($"{Git.LocalMergeText.BranchNotMerged} Complete anyway?", ConfirmationReasons.LocalBranchNotMerged)
+                : WorkflowResult.NeedsConfirmation($"{PullRequestNotMerged} Complete anyway?", ConfirmationReasons.PullRequestNotMerged);
         }
 
-        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : "Completed with an unmerged pull request.", author ?? LogAuthor.Operator);
+        var unmerged = localOnly ? "Completed with the branch not merged locally." : "Completed with an unmerged pull request.";
+        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : unmerged, author ?? LogAuthor.Operator);
         SetStatus(feature, FeatureStatus.Complete);
         feature.CompleteDate = clock.UtcNow;
         MarkCopyForCleanup(feature);

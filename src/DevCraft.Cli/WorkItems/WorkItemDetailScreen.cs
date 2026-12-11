@@ -27,7 +27,7 @@ public sealed class WorkItemDetailScreen(CliSession session)
     public const string InitInteractive = "Run Init interactively";
     public const string DismissError = "Dismiss last error";
     public const string OpenFeature = "Open a linked Feature";
-    public const string ReleaseCopy = "Release a Feature's working copy";
+    public const string FeatureActions = "Feature actions…";
     public const string Cancel = "Cancel Work Item";
     public const string Assist = AssistAction.Label;
     public const string Refresh = "Refresh";
@@ -101,9 +101,9 @@ public sealed class WorkItemDetailScreen(CliSession session)
             actions.Add(OpenFeature);
         }
 
-        if (Releasable(w).Count > 0)
+        if (Actionable(w).Count > 0)
         {
-            actions.Add(ReleaseCopy);
+            actions.Add(FeatureActions);
         }
 
         if (!closed)
@@ -115,8 +115,9 @@ public sealed class WorkItemDetailScreen(CliSession session)
         return actions;
     }
 
-    private static List<WorkItemFeature> Releasable(WorkItemDetail w) =>
-        w.Features.Where(f => !string.IsNullOrWhiteSpace(f.WorkingCopy) && !f.Running).ToList();
+    /// <summary>The Features that offer at least one action, from the same list as the card menu (WI-143 R3).</summary>
+    private static List<WorkItemFeature> Actionable(WorkItemDetail w) =>
+        w.Features.Where(f => FeatureActionEligibility.Available(ActionableFeature.From(f)).Count > 0).ToList();
 
     private void Run(string action, WorkItemDetail item, string? rawErrorAt)
     {
@@ -154,10 +155,10 @@ public sealed class WorkItemDetailScreen(CliSession session)
                 }
 
                 break;
-            case ReleaseCopy:
-                if (PickFeature("Release a working copy", item, Releasable(item)) is { } releasable)
+            case FeatureActions:
+                if (PickFeature("Feature actions", item, Actionable(item)) is { } picked)
                 {
-                    Release(releasable);
+                    FeatureMenu(picked);
                 }
 
                 break;
@@ -207,7 +208,18 @@ public sealed class WorkItemDetailScreen(CliSession session)
         return choice.Intent == NavigationIntent.Open ? features.FirstOrDefault(f => f.Id.ToString() == choice.ItemId) : null;
     }
 
-    private void Release(WorkItemFeature feature) => new FeatureActionRunner(session).Release(ReleasableFeature.From(feature));
+    /// <summary>The card menu's action list for one row; Release keeps its confirm and Make safe flow (R3.3).</summary>
+    private void FeatureMenu(WorkItemFeature row)
+    {
+        ActionableFeature feature = ActionableFeature.From(row);
+        IReadOnlyList<FeatureAction> actions = FeatureActionEligibility.Available(feature);
+        List<string> labels = [.. actions.Select(FeatureActionEligibility.Label)];
+        int index = labels.IndexOf(session.Console.Select($"{row.Name} ({row.Status})", [.. labels, Back]));
+        if (index >= 0)
+        {
+            new FeatureActionRunner(session).Perform(actions[index], feature);
+        }
+    }
 
     private static string? RawErrorAt(ApiResult result)
     {

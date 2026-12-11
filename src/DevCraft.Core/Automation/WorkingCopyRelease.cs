@@ -51,6 +51,13 @@ public sealed class WorkingCopyRelease(DevCraftDbContext db, IGitInspector git, 
             return WorkflowResult.Fail($"Make safe and release needs the copy {path} on the Feature's own branch, not on {target}.");
         }
 
+        // Read before anything is written: a Git error is never "no remote", so it never skips the push (PR #16 review S2).
+        var remotes = git.Remotes(path!);
+        if (!remotes.Ok)
+        {
+            return WorkflowResult.Fail($"DevCraft could not read the repository's remotes, so nothing was committed or pushed. {remotes.Error} The copy is still assigned.");
+        }
+
         var added = git.AddAll(path!);
         if (!added.Ok)
         {
@@ -67,10 +74,16 @@ public sealed class WorkingCopyRelease(DevCraftDbContext db, IGitInspector git, 
             }
         }
 
-        var pushed = git.PushWithUpstream(path!, feature.Branch!);
-        if (!pushed.Ok)
+        // A repository with no remote keeps the commit on the Feature's branch in the same repository; nothing is pushed
+        // (WI-143 R7.4, R7.5).
+        var localOnly = remotes.LocalOnly;
+        if (!localOnly)
         {
-            return Failed("push", pushed);
+            var pushed = git.PushWithUpstream(path!, feature.Branch!);
+            if (!pushed.Ok)
+            {
+                return Failed("push", pushed);
+            }
         }
 
         var reset = git.ResetToBase(path!, target);
@@ -86,7 +99,9 @@ public sealed class WorkingCopyRelease(DevCraftDbContext db, IGitInspector git, 
         }
 
         RepoCleanup.Clear(feature.Repo!);
-        Release(feature, $"Working copy made safe (committed, pushed {feature.Branch}, switched to {target}) and released by the operator.");
+        Release(feature, localOnly
+            ? $"Working copy made safe (committed on {feature.Branch}, which stays in the local-only repository; switched to {target}) and released by the operator."
+            : $"Working copy made safe (committed, pushed {feature.Branch}, switched to {target}) and released by the operator.");
         return WorkflowResult.Success;
 
         static WorkflowResult Failed(string step, GitResult result) =>

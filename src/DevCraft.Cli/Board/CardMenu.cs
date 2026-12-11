@@ -1,5 +1,6 @@
 using DevCraft.Cli.Assist;
 using DevCraft.Cli.Menus;
+using DevCraft.Core.Domain;
 using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Automation;
 
@@ -7,15 +8,18 @@ namespace DevCraft.Cli.Board;
 
 /// <summary>
 /// The menu Space or Enter opens on a card (Beta 12 TASK-022, TASK-025, AN-04): Open details first, then the eligible
-/// actions, then the Git working-copy actions (only with a working copy, hidden while an agent runs), the feature conversation, Open working copy
-/// and AI Assist. One choice per visit; the caller refreshes afterwards.
+/// actions (Open in VS Code and Open in Terminal among them, through the service, WI-143 R5.1), then the Git working-copy
+/// actions (only with a working copy, hidden while an agent runs), the feature conversation and AI Assist. One choice
+/// per visit; the caller refreshes afterwards.
 /// </summary>
 public sealed class CardMenu(CliSession session, FeatureTools tools)
 {
     public const string OpenDetails = "Open details";
     public const string StartConversation = "Start a conversation about the feature";
-    public const string OpenWorkingCopy = "Open working copy";
     public const string Back = "Back";
+
+    /// <summary>The UI's "Recheck merge" on a local-only Feature in Approval (WI-143 R10.7).</summary>
+    public const string RecheckMerge = "Recheck merge";
 
     public static IReadOnlyList<string> Choices(FeatureCard card, bool includeDetails)
     {
@@ -31,11 +35,12 @@ public sealed class CardMenu(CliSession session, FeatureTools tools)
             choices.AddRange(FeatureGitActions.All);
         }
 
-        choices.Add(StartConversation);
-        if (!string.IsNullOrWhiteSpace(card.WorkingCopy))
+        if (card.LocalOnly && card.Status == FeatureStatus.Approval)
         {
-            choices.Add(OpenWorkingCopy);
+            choices.Add(RecheckMerge);
         }
+
+        choices.Add(StartConversation);
 
         choices.Add(AssistAction.Label);
         choices.Add(Back);
@@ -71,17 +76,15 @@ public sealed class CardMenu(CliSession session, FeatureTools tools)
             return;
         }
 
-        if (choice == StartConversation)
+        if (choice == RecheckMerge)
         {
-            new FeatureConversation(session, tools).Start(card);
+            new FeatureActionRunner(session).RecheckMerge(card.Id);
             return;
         }
 
-        if (choice == OpenWorkingCopy)
+        if (choice == StartConversation)
         {
-            session.Console.WriteStatus(tools.Opener.Open(card.WorkingCopy!)
-                ? $"Opened {card.WorkingCopy}."
-                : $"Could not open {card.WorkingCopy}. Is the `code` command installed?");
+            new FeatureConversation(session, tools).Start(card);
             return;
         }
 

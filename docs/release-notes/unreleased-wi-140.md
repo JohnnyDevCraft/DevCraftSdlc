@@ -1,6 +1,6 @@
 # Unreleased: DevCraft Announce, native speech for status changes (WI-140)
 
-Version `2.0.0-beta.20` in `Directory.Build.props`. No tag or release has been made.
+Version `2.0.0-beta.20`, tagged `v2.0.0-beta.20`. 2.0.0-rc.1 builds on it.
 
 ## What changed
 

@@ -49,6 +49,8 @@ internal static class SchemaShapes
         .. from column in SchemaV13.Columns
            select (13, column.Table, (string?)column.Name),
         (13, SchemaV13.RunResourcesTable, null),
+        .. from column in SchemaV14.Columns
+           select (14, column.Table, (string?)column.Name),
     ];
 
     /// <summary>Indexes each schema version added after its data step; dropped before their columns.</summary>

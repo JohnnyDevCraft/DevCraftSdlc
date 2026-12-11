@@ -61,6 +61,7 @@ public partial class DevCraftDbContext(DbContextOptions<DevCraftDbContext> optio
         configurationBuilder.Properties<AgentRunOutcome>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<AgentRunEndReason>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<RepoCleanupStatus>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<LocalMergeStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ProjectLinkSource>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ManagerSyncConnectionStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ManagerSyncEntityType>().HaveConversion<string>().HaveMaxLength(32);

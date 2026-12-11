@@ -18,6 +18,19 @@ import { DialogService } from '../core/dialog.service';
               <p class="muted small">Required.</p>
             }
           }
+          @if (d.kind === 'choose') {
+            <div class="choices" role="radiogroup" [attr.aria-label]="d.title">
+              @for (o of d.options ?? []; track o.value) {
+                <label class="choice">
+                  <input type="radio" name="choice" [value]="o.value" [checked]="o.value === value()" (change)="value.set(o.value)" />
+                  <span>{{ o.label }}</span>
+                  @if (o.detail) {
+                    <span class="muted small mono">{{ o.detail }}</span>
+                  }
+                </label>
+              }
+            </div>
+          }
           <div class="actions">
             @if (d.kind !== 'alert') {
               <button type="button" class="btn ghost" (click)="cancel()">Cancel</button>
@@ -53,7 +66,7 @@ export class DialogHostComponent {
   protected ok(): void {
     const d = this.dialogs.current();
     if (!d) return;
-    if (d.kind === 'prompt') {
+    if (d.kind === 'prompt' || d.kind === 'choose') {
       if (d.required && !this.value().trim()) return;
       this.dialogs.close(this.value());
     } else {
@@ -64,6 +77,6 @@ export class DialogHostComponent {
   protected cancel(): void {
     const d = this.dialogs.current();
     if (!d) return;
-    this.dialogs.close(d.kind === 'prompt' ? null : false);
+    this.dialogs.close(d.kind === 'prompt' || d.kind === 'choose' ? null : false);
   }
 }

@@ -40,8 +40,11 @@ internal sealed class EngineHarness : IDisposable
     public AgentSystemModel Model { get; }
     public RepoGroup Group { get; }
 
+    /// <summary>Remote-backed by default; real-Git tests set a <see cref="Core.Git.LocalGit"/>.</summary>
+    public Core.Git.ILocalGit LocalGit { get; set; } = new FakeLocalGit();
+
     public AutomationEngine Engine() =>
-        new(Context, Options, Clock, Launcher, Launcher, Git, new PullRequestService(Shell), new AgentPromptBuilder(Options), Log);
+        new(Context, Options, Clock, Launcher, Launcher, Git, new PullRequestService(Shell), new AgentPromptBuilder(Options), Log, LocalGit);
 
     public Agent AddAgent(FeatureStatus status, bool gated = false, Project? project = null)
     {

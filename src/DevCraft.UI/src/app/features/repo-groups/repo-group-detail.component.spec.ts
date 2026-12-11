@@ -161,3 +161,22 @@ describe('RepoGroupDetailComponent', () => {
     expect(api.repoGroupDetails).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('RepoGroupDetailComponent lock', () => {
+  it('lock indicator, note and holder shown separately from copy availability', async () => {
+    const held = row({ availability: 'Held', holders: [holder()] });
+    const { element } = await render({ ...details([held]), locked: true, lockedAt: '2026-12-11T09:00:00Z', lockNote: 'release freeze', lockLabel: 'Locked (in use by WI-7)' });
+
+    const lock = element.querySelector('[data-lock]') as HTMLElement;
+    expect(lock.textContent).toContain('Locked (in use by WI-7)');
+    expect(lock.textContent).toContain('release freeze');
+    expect(lock.closest('[data-repo-row]')).toBeNull();
+    expect(element.querySelector('[data-availability]')?.textContent?.trim()).toBe('Held');
+  });
+
+  it('shows no lock indicator for an unlocked group', async () => {
+    const { element } = await render(details([row()]));
+
+    expect(element.querySelector('[data-lock]')).toBeNull();
+  });
+});

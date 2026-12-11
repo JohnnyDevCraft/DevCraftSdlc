@@ -61,18 +61,4 @@ public sealed class FeatureConversationTests : IDisposable
         new ManifestProject(Guid.NewGuid(), "P", new TextField(""), "https://example.test"),
         [], [], new ManifestLinks($"/api/features/{id}/context", $"/api/features/{id}/logs", null),
         new ManifestNextStep(null, null, null, false, false, ManifestNextStepDisposition.AwaitingPullRequest, ManifestNextStep.InformationalNote));
-
-    [Fact]
-    public void OpenWorkingCopyReplacesOpenFeatureDirectory()
-    {
-        var card = BoardTestData.Card("Open me", FeatureStatus.Implementation, workingCopy: _copy);
-        var console = new FakeConsoleInteraction([], [CardMenu.OpenWorkingCopy]);
-        var tools = FeatureToolsForTests.Create();
-
-        new CardMenu(CliSessions.Create(new FakeApi(), console), tools.Tools).Run(card);
-
-        Assert.Contains(CardMenu.OpenWorkingCopy, console.SelectChoices[0]);
-        Assert.DoesNotContain(console.SelectChoices[0], c => c.Contains("Feature Directory", StringComparison.Ordinal));
-        Assert.Equal([_copy], tools.Opener.Opened);
-    }
 }

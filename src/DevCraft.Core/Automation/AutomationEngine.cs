@@ -1,5 +1,6 @@
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
+using DevCraft.Core.Git;
 using DevCraft.Core.Logging;
 using DevCraft.Core.Situation;
 using DevCraft.Core.Workflow;
@@ -37,9 +38,13 @@ public sealed partial class AutomationEngine(
     IGitInspector git,
     PullRequestService pullRequests,
     AgentPromptBuilder prompts,
-    IServiceActivityLog? log = null)
+    IServiceActivityLog? log = null,
+    Git.ILocalGit? localGit = null)
 {
     private readonly IServiceActivityLog _log = log ?? NullServiceActivityLog.Instance;
+
+    /// <summary>Remote detection and base resolution for local-only repositories (WI-143 R6).</summary>
+    private readonly Git.ILocalGit _local = localGit ?? new Git.LocalGit();
 
     private readonly FeatureWorkflow _features = new(db, clock);
 
@@ -312,6 +317,67 @@ public sealed partial class AutomationEngine(
         }
     }
 
+    /// <summary>
+    /// Whether the copy has a remote (WI-143 R6.1). Null when the Feature was blocked: Git could not read the remotes, or
+    /// a local-only repository has no single base branch. Otherwise the local target, null for a remote-backed copy.
+    /// </summary>
+    private (LocalTarget? Local, string? Path)? LocalTargetOf(Feature feature, string workingDirectory)
+    {
+        var remotes = _local.Remotes(workingDirectory);
+        if (!remotes.Ok)
+        {
+            _features.Block(feature.Id, LogAuthor.Operator, LocalOnlyText.RemotesUnreadable + remotes.Error);
+            return null;
+        }
+
+        if (!remotes.LocalOnly)
+        {
+            return (null, workingDirectory);
+        }
+
+        var resolved = _local.ResolveLocalBase(workingDirectory, options.BaseBranch);
+        if (resolved.Branch is null)
+        {
+            _features.Block(feature.Id, LogAuthor.Operator, resolved.Error!);
+            return null;
+        }
+
+        return (new LocalTarget(resolved.Branch), workingDirectory);
+    }
+
+    /// <summary>
+    /// A local-only Feature skips the pull request (WI-143 R7.2, D8): its branch must exist, differ from the base and hold
+    /// at least one commit beyond it; then it moves to Approval with no URL. Nothing is pushed and `gh` never runs.
+    /// </summary>
+    private void CompleteLocalOnly(Feature feature, AgentRun run, string path, string baseBranch)
+    {
+        var branch = !string.IsNullOrWhiteSpace(feature.Branch) ? feature.Branch!.Trim() : git.CurrentBranch(path);
+        string? problem = branch switch
+        {
+            null or "" => LocalOnlyText.NoBranch(path),
+            _ when !BranchNames.IsSafe(branch) => LocalOnlyText.UnsafeBranch(branch),
+            _ when branch == baseBranch => LocalOnlyText.BranchIsBase(branch),
+            _ when _local.Tip(path, branch) is null => LocalOnlyText.MissingBranch(branch, path),
+            _ when _local.CommitsAhead(path, baseBranch, branch) == 0 => LocalOnlyText.NoCommits(branch, baseBranch),
+            _ => null,
+        };
+        if (problem is not null)
+        {
+            _features.Block(feature.Id, LogAuthor.Operator, problem);
+            return;
+        }
+
+        feature.Branch = branch;
+        run.PullRequestDone = true;
+        db.SaveChanges();
+        var related = new Dictionary<string, string> { ["featureId"] = feature.Id.ToString() };
+        var moved = _features.MoveToApprovalLocal(feature.Id, branch!, baseBranch, LogAuthor.Operator);
+        // A Feature moved by hand meanwhile is not moved again; say so instead of claiming the move (PR #16 review nit).
+        _log.Log(moved.Ok ? LogLevel.Information : LogLevel.Warning, "Automation", "local-only", moved.Ok
+            ? $"{LocalOnlyText.PrNotRequired}: {feature.Name} ({branch} against {baseBranch})."
+            : $"{feature.Name} did not move to Approval: {moved.Error}", relatedIds: related);
+    }
+
     private async Task CreatePendingPullRequestsAsync(TickReport report, CancellationToken cancellationToken)
     {
         var features = db.Features.Include(f => f.Repo).ThenInclude(r => r!.RepoGroup)
@@ -324,6 +390,21 @@ public sealed partial class AutomationEngine(
             if (run is null || run.Outcome != AgentRunOutcome.Completed || run.PullRequestDone)
             {
                 continue;
+            }
+
+            if (feature.Repo is not null)
+            {
+                var path = WorkingCopyAllocator.PathOf(feature.Repo);
+                if (LocalTargetOf(feature, path) is not { } target)
+                {
+                    continue;
+                }
+
+                if (target.Local is { } local)
+                {
+                    CompleteLocalOnly(feature, run, path, local.BaseBranch);
+                    continue;
+                }
             }
 
             var dossier = PrDossier.Parse(db.FeatureDocs.FirstOrDefault(d => d.FeatureId == feature.Id && d.Type == FileType.PRDossier)?.Contents);
@@ -384,6 +465,13 @@ public sealed partial class AutomationEngine(
             var choice = availability.FindGroup(written, read, report, item.Id);
             if (choice is null)
             {
+                report.WaitingForRepoGroup.Add(item.Id);
+                continue;
+            }
+
+            if (availability.IsLockedNow(choice.Group.Id))
+            {
+                RepoAvailability.WaitForLockedGroup(report, item.Id, choice);
                 report.WaitingForRepoGroup.Add(item.Id);
                 continue;
             }
@@ -639,10 +727,22 @@ public sealed partial class AutomationEngine(
         }
         else
         {
-            var skill = feature.Status == FeatureStatus.Implementation
+            LocalTarget? local = null;
+            if (feature.Status == FeatureStatus.Implementation)
+            {
+                // Read on every launch, never cached on the Feature (R6.2); a Git error blocks before anything starts (R6.3).
+                if (LocalTargetOf(feature, workingDirectory) is not { } target)
+                {
+                    return false;
+                }
+
+                local = target.Local;
+            }
+
+            var skill = feature.Status == FeatureStatus.Implementation && local is null
                 ? db.Skills.FirstOrDefault(s => s.Name == AgentPromptBuilder.PrCreationSkillName)?.Content
                 : null;
-            prompt = prompts.BuildStep(feature, agent, run, workingDirectory, skill, ResumeOf(feature));
+            prompt = prompts.BuildStep(feature, agent, run, workingDirectory, skill, ResumeOf(feature), local);
         }
 
         feature.RunRequested = false;
@@ -671,20 +771,50 @@ public sealed partial class AutomationEngine(
     private void AddReviewCandidates(List<(DateTime, Guid?, Func<bool>)> candidates)
     {
         var features = db.Features.Include(f => f.Repo).ThenInclude(r => r!.RepoGroup)
-            .Where(f => f.Status == FeatureStatus.Approval && f.PullRequestUrl != null)
+            .Where(f => f.Status == FeatureStatus.Approval && (f.PullRequestUrl != null || (f.RepoId != null && f.Branch != null)))
             .ToList();
         foreach (var feature in features)
         {
+            // A Feature with no PR has a review target only when its copy is local-only (R8.1); the tip is read every tick.
+            var local = feature.PullRequestUrl is null ? LocalReviewOf(feature) : null;
+            if (feature.PullRequestUrl is null && local is null)
+            {
+                continue;
+            }
+
             if (db.AgentRuns.Any(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.Review && r.EndedAt == null))
             {
                 continue;
             }
 
-            var reviewed = db.AgentRuns
+            // PR reviews count from the move to Approval; local reviews also only at the current tip (R8.5, D14).
+            var runs = db.AgentRuns
                 .Where(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.Review && r.StartedAt >= feature.StatusChangedAt)
+                .Select(r => new { r.ReviewAgentId, r.ReviewedCommit, r.Outcome, r.StartedAt })
+                .AsEnumerable()
+                .Where(r => local is null || r.ReviewedCommit == local.Tip)
+                .ToList();
+            var completed = runs.Where(r => r.Outcome == AgentRunOutcome.Completed).Select(r => r.ReviewAgentId).ToHashSet();
+
+            // Any run at the tip, whatever its outcome, stops a reviewer relaunching on every tick. After the operator's
+            // Run (PR #16 review B1) only completed runs, and runs started since the request, count for a local review.
+            var retryFrom = local is not null && feature.RunRequested ? IncompleteReviews.RetryRequestedAt(db, feature) : null;
+            var attempted = runs.Where(r => retryFrom is null || r.Outcome == AgentRunOutcome.Completed || r.StartedAt >= retryFrom)
                 .Select(r => r.ReviewAgentId)
                 .ToHashSet();
-            var next = AgentSelector.ReviewAgentsFor(db, feature.ProjectId).FirstOrDefault(a => !reviewed.Contains(a.Id));
+            var agents = AgentSelector.ReviewAgentsFor(db, feature.ProjectId);
+            var next = agents.FirstOrDefault(a => !attempted.Contains(a.Id));
+            if (local is not null)
+            {
+                // Only reviews that completed bind the commit Merge Locally merges (PR #16 review B1, R8.5).
+                BindReviewedCommit(feature, agents.All(a => completed.Contains(a.Id)) ? local.Tip : null);
+                if (next is null && feature.RunRequested)
+                {
+                    feature.RunRequested = false;
+                    db.SaveChanges();
+                }
+            }
+
             if (next is null)
             {
                 continue;
@@ -699,22 +829,64 @@ public sealed partial class AutomationEngine(
                     ReviewAgentId = next.Id,
                     Status = FeatureStatus.Approval,
                     StartedAt = clock.UtcNow,
+                    ReviewedCommit = local?.Tip,
                 };
-                var workingDirectory = ReviewDirectory(feature);
-                var prompt = prompts.BuildReview(feature, next, run, workingDirectory);
+                // A local review reads the Feature's own copy: the branch exists nowhere else (D6, R8.3).
+                var workingDirectory = local is null ? ReviewDirectory(feature) : WorkingCopyAllocator.PathOf(feature.Repo!);
+                var prompt = prompts.BuildReview(feature, next, run, workingDirectory, local);
                 return Launch(run, next.System, next.Model.Value, next.ThinkingLevel?.Value, workingDirectory, prompt, feature, new LogAuthor(null, next.Id));
             }));
         }
     }
 
-    /// <summary>A free copy in a review group, else the Feature's own copy (RG-8, RG-15).</summary>
+    /// <summary>
+    /// The local review target of a Feature with no pull request (R8.1): its copy has no remote, its branch exists and the
+    /// base resolves. Null otherwise, including when Git cannot be read; nothing is blocked from here.
+    /// </summary>
+    private LocalReview? LocalReviewOf(Feature feature)
+    {
+        if (feature.Repo is null || !BranchNames.IsSafe(feature.Branch))
+        {
+            return null;
+        }
+
+        var path = WorkingCopyAllocator.PathOf(feature.Repo);
+        if (!git.Exists(path) || _local.Remotes(path) is not { Ok: true, LocalOnly: true })
+        {
+            return null;
+        }
+
+        var resolved = _local.ResolveLocalBase(path, options.BaseBranch);
+        if (resolved.Branch is null || _local.Tip(path, feature.Branch) is not { } tip)
+        {
+            return null;
+        }
+
+        return new LocalReview(resolved.Branch, feature.Branch, _local.MergeBase(path, resolved.Branch, feature.Branch), tip);
+    }
+
+    /// <summary>
+    /// The commit every current review agrees on, or null while one is missing or the tip moved (R8.5, TASK-049).
+    /// Saved only when it changes.
+    /// </summary>
+    private void BindReviewedCommit(Feature feature, string? commit)
+    {
+        if (feature.ReviewedCommit != commit)
+        {
+            feature.ReviewedCommit = commit;
+            db.SaveChanges();
+        }
+    }
+
+    /// <summary>A free copy in an unlocked review group, else the Feature's own copy (RG-8, RG-15, WI-143 R4.10).</summary>
     private string ReviewDirectory(Feature feature)
     {
         var busy = db.AgentRuns.Where(r => r.EndedAt == null && r.Kind == AgentRunKind.Review && r.WorkingDirectory != null)
             .Select(r => r.WorkingDirectory!)
             .ToHashSet();
         var reviewCopies = db.Repos.Include(r => r.RepoGroup)
-            .Where(r => r.ProjectId == feature.ProjectId && r.RepoGroup != null && r.RepoGroup.ForPrs && r.CleanupStatus == RepoCleanupStatus.None)
+            .Where(r => r.ProjectId == feature.ProjectId && r.RepoGroup != null && r.RepoGroup.ForPrs && !r.RepoGroup.IsLocked
+                        && r.CleanupStatus == RepoCleanupStatus.None)
             .OrderBy(r => r.RepoGroup!.SortOrder)
             .ToList();
         foreach (var repo in reviewCopies)

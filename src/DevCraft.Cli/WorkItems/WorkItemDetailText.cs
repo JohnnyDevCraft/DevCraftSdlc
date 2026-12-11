@@ -1,4 +1,5 @@
 using DevCraft.Core.Api.Contracts;
+using DevCraft.Core.Domain;
 
 namespace DevCraft.Cli.WorkItems;
 
@@ -57,7 +58,7 @@ public static class WorkItemDetailText
             : w.Projects.Select(p => $"  {p.Name} ({(p.Writes ? WorkItemLinksScreen.Writes : WorkItemLinksScreen.ReferenceOnly)})"));
 
         lines.Add("");
-        lines.Add("Features:");
+        lines.Add(MergeRollUp(w) is { } rollUp ? $"Features ({rollUp}):" : "Features:");
         lines.AddRange(w.Features.Count == 0
             ? ["  No features yet. They are created when the Work Item is marked Ready."]
             : w.Features.Select(f => "  " + FeatureLine(w, f)));
@@ -80,8 +81,33 @@ public static class WorkItemDetailText
     {
         var group = f.RepoGroup ?? (w.WaitingForRepoGroup ? "Waiting" : NotAssigned);
         var running = f.Running ? " [Running]" : "";
-        var pr = f.PullRequestUrl is null ? "" : $" | PR {f.PullRequestUrl}";
-        return $"{f.Name} | {f.Project} | {f.Status}{running} | {group} | {f.Branch ?? NotAssigned}{pr}";
+        var pr = f.PullRequestUrl is not null ? $" | PR {f.PullRequestUrl}" : f.LocalOnly ? $" | {LocalOnlyLabel}" : "";
+        var merged = f.LocalMergeStatus switch
+        {
+            LocalMergeStatus.Merged => " | Merged",
+            LocalMergeStatus.MergedManually => " | Merged manually",
+            _ => "",
+        };
+        return $"{f.Name} | {f.Project} | {f.Status}{running} | {group} | {f.Branch ?? NotAssigned}{pr}{merged}";
+    }
+
+    /// <summary>The UI's label for a Feature whose repository has no remote (WI-143 R8.4).</summary>
+    public const string LocalOnlyLabel = "Local-only — no PR";
+
+    /// <summary>
+    /// "n of m merged" when any Feature is local-only (WI-143 R9.2), as the UI computes it; informational only, since each
+    /// Feature merges and completes on its own. Null otherwise.
+    /// </summary>
+    public static string? MergeRollUp(WorkItemDetail w)
+    {
+        var features = w.Features.Where(f => f.Status != FeatureStatus.Canceled).ToList();
+        if (!features.Any(f => f.LocalOnly))
+        {
+            return null;
+        }
+
+        var merged = features.Count(f => f.LocalMergeStatus is LocalMergeStatus.Merged or LocalMergeStatus.MergedManually || f.Status == FeatureStatus.Complete);
+        return $"{merged} of {features.Count} merged";
     }
 
     /// <summary>The one group every Feature shares, "multiple", or Waiting / Not assigned, as the UI computes it.</summary>

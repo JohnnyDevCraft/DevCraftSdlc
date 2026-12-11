@@ -58,6 +58,29 @@ public sealed partial class ContractSnapshotTests : IClassFixture<ServiceFactory
         Assert.Single(itemDto.Features);
     }
 
+    /// <summary>TEST-120 (WI-143 R4.4, R11.2): the Repo Group details the UI and CLI read, lock fields included.</summary>
+    [Fact]
+    public async Task RepoGroupDetailsSnapshot()
+    {
+        var groupId = _factory.WithDb(db =>
+        {
+            var project = new Project { Name = "Snapshot Details Project", RemoteRepoUrl = "https://example.test/details" };
+            var group = new RepoGroup
+            {
+                Name = "Snapshot Details Group", Path = "/devcraft-snapshot/no-such-group", SortOrder = 77, IsLocked = true,
+                LockNote = "Release prep", LockedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+            };
+            db.Repos.Add(new Repo { Project = project, RepoGroup = group, FolderName = "details" });
+            db.SaveChanges();
+            return group.Id;
+        });
+
+        var details = await _factory.Authorized().GetStringAsync($"/api/repo-groups/{groupId}/details");
+
+        // The copy's path is built with Path.Combine, so Windows reports "\\"; the contract fixture is written with "/".
+        AssertSnapshot("repo-group-details", details.Replace(@"\\", "/"));
+    }
+
     private (Guid FeatureId, Guid WorkItemId) Seed() => _factory.WithDb(db =>
     {
         var at = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
