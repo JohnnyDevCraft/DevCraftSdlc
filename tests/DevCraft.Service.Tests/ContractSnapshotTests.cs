@@ -77,7 +77,8 @@ public sealed partial class ContractSnapshotTests : IClassFixture<ServiceFactory
 
         var details = await _factory.Authorized().GetStringAsync($"/api/repo-groups/{groupId}/details");
 
-        AssertSnapshot("repo-group-details", details);
+        // The copy's path is built with Path.Combine, so Windows reports "\\"; the contract fixture is written with "/".
+        AssertSnapshot("repo-group-details", details.Replace(@"\\", "/"));
     }
 
     private (Guid FeatureId, Guid WorkItemId) Seed() => _factory.WithDb(db =>

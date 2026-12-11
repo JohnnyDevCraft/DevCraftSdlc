@@ -14,6 +14,9 @@ public sealed class TweakedLocalGit : ILocalGit
 
     public List<string> Writes { get; } = [];
 
+    /// <summary>Runs just before the merge, after every check: stands in for a process that moves the branch in between.</summary>
+    public Action? BeforeMerge { get; set; }
+
     public RemotesResult Remotes(string path) => _inner.Remotes(path);
 
     public BaseResult ResolveLocalBase(string path, string? configuredBase) => _inner.ResolveLocalBase(path, configuredBase);
@@ -40,10 +43,11 @@ public sealed class TweakedLocalGit : ILocalGit
         return _inner.Checkout(path, branch);
     }
 
-    public GitResult MergeNoFf(string path, string feature)
+    public GitResult MergeNoFf(string path, string feature, string commit)
     {
-        Writes.Add("merge --no-ff --no-edit " + feature);
-        return _inner.MergeNoFf(path, feature);
+        BeforeMerge?.Invoke();
+        Writes.Add($"merge --no-ff {feature} at {commit}");
+        return _inner.MergeNoFf(path, feature, commit);
     }
 
     public bool OperationInProgress(string path) => _inner.OperationInProgress(path);

@@ -12,6 +12,15 @@ public static class FeatureRunWait
     /// <summary>The Run wait and, for a blocked Feature, the blocked-state reason from the scheduler's own rules (WI-133 TASK-031).</summary>
     public static (bool Waiting, BlockedReason? Reason) For(Feature feature, IReadOnlyList<Agent> agents, DevCraftDbContext db, int maxBlockResolutionAttempts)
     {
+        if (feature.Status == FeatureStatus.Approval)
+        {
+            // Run in Approval relaunches local reviews that ended without completing (PR #16 review B1).
+            var retry = !feature.IsActive && !feature.RunRequested
+                        && !db.AgentRuns.Any(r => r.FeatureId == feature.Id && r.EndedAt == null)
+                        && IncompleteReviews.Names(db, feature).Count > 0;
+            return (retry, null);
+        }
+
         if (feature.Status != FeatureStatus.Blocked)
         {
             return (WaitingForOperator(feature, agents), null);

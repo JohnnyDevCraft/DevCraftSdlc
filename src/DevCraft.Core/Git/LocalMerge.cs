@@ -9,8 +9,8 @@ namespace DevCraft.Core.Git;
 /// <summary>
 /// Merge Locally for a Feature whose repository has no remote (WI-143 R10). An unconfirmed call previews; a confirmed call
 /// runs the preflight in order and refuses, touching nothing, at the first failure. The merge is
-/// <c>git checkout &lt;base&gt; --</c> then <c>git merge --no-ff --no-edit &lt;feature&gt;</c>; on success the outcome is
-/// recorded and the Feature completes through the existing flow. DevCraft never aborts, resets, stashes, cleans or pushes
+/// <c>git checkout &lt;base&gt; --</c> then <c>git merge --no-ff</c> of the verified tip commit, with the usual
+/// "Merge branch" message; on success the outcome is recorded and the Feature completes through the existing flow. DevCraft never aborts, resets, stashes, cleans or pushes
 /// (D5). A reviewed commit already on the base is recorded as merged by hand. Only the operator's endpoint calls this;
 /// the caller holds the engine gate so merges run one at a time.
 /// </summary>
@@ -19,10 +19,16 @@ public sealed class LocalMerge(DevCraftDbContext db, ILocalGit git, IClock clock
     /// <summary><c>git merge-tree --write-tree</c>, the conflict preview, needs Git 2.38.</summary>
     public static readonly Version MinimumGit = new(2, 38);
 
-    public const string Method = "git merge --no-ff --no-edit";
+    public const string Method = "git merge --no-ff";
+
+    /// <summary>The merge commit's message: what <c>git merge --no-edit &lt;branch&gt;</c> would write.</summary>
+    public static string CommitMessage(string featureBranch) => $"Merge branch '{featureBranch}'";
 
     /// <summary>The start entry written before the merge, so a retry after a restart can tell DevCraft's merge from a manual one.</summary>
     public const string StartPrefix = "Merge Locally started:";
+
+    /// <summary>Starts the entry a failed merge writes; it covers the start entry before it (PR #16 review S1).</summary>
+    public const string FailedPrefix = "Merge Locally failed:";
 
     private readonly FeatureWorkflow _workflow = new(db, clock);
 
@@ -37,8 +43,14 @@ public sealed class LocalMerge(DevCraftDbContext db, ILocalGit git, IClock clock
 
         return target!.ReviewedCommit == target.Tip
             ? new LocalMergeEligibility(true, null)
-            : new LocalMergeEligibility(false, LocalMergeText.NotReviewed(target));
+            : new LocalMergeEligibility(false, NotReviewed(feature, target));
     }
+
+    /// <summary>Why the tip is not bound: a review that did not complete names its reviewer (PR #16 review B1).</summary>
+    private string NotReviewed(Feature feature, LocalMergeTarget target) =>
+        IncompleteReviews.Names(db, feature, target.Tip) is { Count: > 0 } names
+            ? LocalMergeText.ReviewIncomplete(target, names)
+            : LocalMergeText.NotReviewed(target);
 
     public LocalMergeOutcome Merge(Guid featureId, bool confirmed, string? expectedCommit)
     {
@@ -55,17 +67,22 @@ public sealed class LocalMerge(DevCraftDbContext db, ILocalGit git, IClock clock
         }
 
         // Already on the base: DevCraft's own merge interrupted before it was recorded, or a merge made by hand (R10.6, R10.7).
-        if (Recognised(feature, target!) is { } recognised)
+        // A preview never completes the Feature (PR #16 review S1): DevCraft's interrupted merge is recorded only once confirmed.
+        if (IsOnBase(target!))
         {
-            return recognised;
+            if (!confirmed && StartedByDevCraft(feature))
+            {
+                return new LocalMergeOutcome(LocalMergeOutcomeKind.Preview, LocalMergeText.InterruptedOnBase(target!), target);
+            }
+
+            return Recognised(feature, target!)!;
         }
 
         if (target!.ReviewedCommit != target.Tip)
         {
-            // A moved tip makes the reviews stale: the binding clears and the engine queues new reviews (R8.5).
-            feature.ReviewedCommit = null;
-            db.SaveChanges();
-            return LocalMergeOutcome.Refused(LocalMergeText.NotReviewed(target), target);
+            // A moved tip makes the reviews stale; the engine clears the binding and queues new reviews (R8.5). Nothing is
+            // written here, so a preview never changes the Feature (PR #16 review nit).
+            return LocalMergeOutcome.Refused(NotReviewed(feature, target), target);
         }
 
         if (!confirmed)
@@ -171,8 +188,7 @@ public sealed class LocalMerge(DevCraftDbContext db, ILocalGit git, IClock clock
     /// </summary>
     private LocalMergeOutcome? Recognised(Feature feature, LocalMergeTarget target)
     {
-        var commit = target.ReviewedCommit ?? target.Tip;
-        if (!git.IsAncestor(target.Path, commit, target.BaseBranch))
+        if (!IsOnBase(target))
         {
             return null;
         }
@@ -191,15 +207,23 @@ public sealed class LocalMerge(DevCraftDbContext db, ILocalGit git, IClock clock
         return new LocalMergeOutcome(LocalMergeOutcomeKind.MergedManually, LocalMergeText.MergedManually(target, baseTip), target);
     }
 
-    /// <summary>A start entry newer than the Feature's latest move to Approval and no result recorded since.</summary>
+    private bool IsOnBase(LocalMergeTarget target) =>
+        git.IsAncestor(target.Path, target.ReviewedCommit ?? target.Tip, target.BaseBranch);
+
+    /// <summary>
+    /// The latest Merge Locally start or failure entry since the Feature's latest move to Approval is a start: DevCraft's
+    /// merge ran and no result was recorded (a restart). After a failure, a merge on the base was made by hand (S1, R10.7).
+    /// </summary>
     private bool StartedByDevCraft(Feature feature)
     {
         var since = feature.StatusChangedAt;
-        return db.FeatureLogs.AsNoTracking()
+        var latest = db.FeatureLogs.AsNoTracking()
             .Where(l => l.FeatureId == feature.Id && l.Type == LogType.Comment && l.LogDate >= since && l.Content != null)
-            .Select(l => l.Content!)
+            .Select(l => new { l.LogDate, l.Content })
             .AsEnumerable()
-            .Any(c => c.StartsWith(StartPrefix, StringComparison.Ordinal));
+            .Where(l => l.Content!.StartsWith(StartPrefix, StringComparison.Ordinal) || l.Content.StartsWith(FailedPrefix, StringComparison.Ordinal))
+            .MaxBy(l => l.LogDate);
+        return latest is not null && latest.Content!.StartsWith(StartPrefix, StringComparison.Ordinal);
     }
 
     /// <summary>The confirmed-merge checks after the refs, in order; nothing is changed by any of them (R10.3).</summary>
@@ -264,7 +288,7 @@ public sealed class LocalMerge(DevCraftDbContext db, ILocalGit git, IClock clock
             return Fail(feature, target, LocalMergeText.CheckoutFailed(target, checkout.Output));
         }
 
-        var merged = git.MergeNoFf(target.Path, target.FeatureBranch);
+        var merged = git.MergeNoFf(target.Path, target.FeatureBranch, target.Tip);
         if (!merged.Ok)
         {
             // A merge Git left in progress (a hook or signing failure) is left exactly as it is: never aborted (D5).
@@ -304,7 +328,7 @@ public sealed class LocalMerge(DevCraftDbContext db, ILocalGit git, IClock clock
     private LocalMergeOutcome Fail(Feature feature, LocalMergeTarget target, string message)
     {
         feature.LocalMergeStatus = LocalMergeStatus.Failed;
-        _workflow.AddLog(feature, LogType.Comment, FeatureStatus.Approval, message, LogAuthor.Operator);
+        _workflow.AddLog(feature, LogType.Comment, FeatureStatus.Approval, $"{FailedPrefix} {message}", LogAuthor.Operator);
         db.SaveChanges();
         return new LocalMergeOutcome(LocalMergeOutcomeKind.Failed, message, target);
     }

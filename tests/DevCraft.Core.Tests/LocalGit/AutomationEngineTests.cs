@@ -235,6 +235,63 @@ public sealed class AutomationEngineTests : IDisposable
         Assert.Single(h.Context.AgentRuns.Where(r => r.FeatureId == feature.Id));
     }
 
+    /// <summary>
+    /// PR #16 review B1: a review run that ended without completing (crashed, timed out) does not bind the tip, so Merge
+    /// Locally stays closed; the reviewer is not relaunched on every tick either.
+    /// </summary>
+    [Fact]
+    public async Task FailedReviewAtTipLeavesReviewedCommitNull()
+    {
+        var (h, feature, _) = LocalApproval();
+        using var _h = h;
+        await h.Engine().TickAsync();
+        h.Launcher.ExitAll(); // ends with no report: Failed
+
+        await h.Engine().TickAsync();
+        await h.Engine().TickAsync();
+
+        var run = Assert.Single(h.Context.AgentRuns.Where(r => r.FeatureId == feature.Id));
+        Assert.Equal(AgentRunOutcome.Failed, run.Outcome);
+        Assert.Null(h.Context.Features.Single(f => f.Id == feature.Id).ReviewedCommit);
+    }
+
+    /// <summary>PR #16 review B1: the operator's Run relaunches only the reviewer that did not complete; its completion binds the tip.</summary>
+    [Fact]
+    public async Task RunAfterIncompleteReviewRelaunchesThatReviewerAndBinds()
+    {
+        var (h, feature, copy) = LocalApproval(reviewers: 2);
+        using var _h = h;
+        await h.Engine().TickAsync();
+        var first = h.Context.AgentRuns.Single(r => r.FeatureId == feature.Id);
+        new AgentRunReporter(h.Context, h.Clock).Comment(first.Id, "Looks fine.");
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync();
+        h.Launcher.ExitAll(); // the second reviewer fails
+        await h.Engine().TickAsync();
+        Assert.Null(h.Context.Features.Single(f => f.Id == feature.Id).ReviewedCommit);
+        Assert.Equal(["Reviewer 1"], IncompleteReviews.Names(h.Context, h.Context.Features.Single(f => f.Id == feature.Id)));
+
+        var workflow = new FeatureWorkflow(h.Context, h.Clock);
+        Assert.True(workflow.CanRun(feature.Id).Ok);
+        h.Clock.Advance(TimeSpan.FromMinutes(1));
+        workflow.RequestReviewRetry(h.Context.Features.Single(f => f.Id == feature.Id), LogAuthor.Operator);
+        Assert.Contains(h.Context.FeatureLogs, l => l.FeatureId == feature.Id && l.Content!.StartsWith(IncompleteReviews.RetryPrefix + " Reviewer 1", StringComparison.Ordinal));
+        h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await h.Engine().TickAsync();
+
+        var runs = h.Context.AgentRuns.Where(r => r.FeatureId == feature.Id).OrderBy(r => r.StartedAt).ToList();
+        Assert.Equal(3, runs.Count);
+        Assert.Equal(runs[1].ReviewAgentId, runs[2].ReviewAgentId);
+        new AgentRunReporter(h.Context, h.Clock).Comment(runs[2].Id, "Fine now.");
+        h.Launcher.ExitAll();
+        await h.Engine().TickAsync();
+
+        Assert.Equal(_sandbox.Head(copy), h.Context.Features.Single(f => f.Id == feature.Id).ReviewedCommit);
+        Assert.Empty(IncompleteReviews.Names(h.Context, h.Context.Features.Single(f => f.Id == feature.Id)));
+        Assert.False(h.Context.Features.Single(f => f.Id == feature.Id).RunRequested);
+        Assert.False(workflow.CanRun(feature.Id).Ok);
+    }
+
     /// <summary>TEST-091 (R8.5): a commit after the review makes it stale; a new review starts and the binding clears.</summary>
     [Fact]
     public async Task MovedTipMakesReviewStaleAndRequeues()

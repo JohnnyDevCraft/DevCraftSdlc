@@ -27,7 +27,7 @@ public sealed class RecordingLocalGit : Core.Git.ILocalGit
 
     public Core.Automation.GitResult Checkout(string path, string branch) { Calls.Add("Checkout " + branch); return _inner.Checkout(path, branch); }
 
-    public Core.Automation.GitResult MergeNoFf(string path, string feature) { Calls.Add("MergeNoFf " + feature); return _inner.MergeNoFf(path, feature); }
+    public Core.Automation.GitResult MergeNoFf(string path, string feature, string commit) { Calls.Add("MergeNoFf " + feature); return _inner.MergeNoFf(path, feature, commit); }
 
     public bool OperationInProgress(string path) { Calls.Add("OperationInProgress"); return false; }
 

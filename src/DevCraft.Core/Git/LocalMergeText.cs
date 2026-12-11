@@ -26,9 +26,16 @@ public static class LocalMergeText
         + (target.ReviewedCommit is null ? "" : $"; the reviews cover {Short(target.ReviewedCommit)}")
         + ". DevCraft runs the reviews again on the new tip; merge once they finish.";
 
+    public static string ReviewIncomplete(LocalMergeTarget target, IReadOnlyList<string> reviewers) =>
+        $"The review by {string.Join(", ", reviewers)} of {target.FeatureBranch} ({Short(target.Tip)}) did not complete; Run it again, then merge once it finishes.";
+
     public static string Preview(LocalMergeTarget target) =>
-        $"Merge {target.FeatureBranch} at {target.Tip} into {target.BaseBranch} in {target.Path} with `{LocalMerge.Method} {target.FeatureBranch}`. "
+        $"Merge {target.FeatureBranch} at {target.Tip} into {target.BaseBranch} in {target.Path} with `{LocalMerge.Method} {target.Tip}`. "
         + "The branch is kept. A successful merge completes the Feature.";
+
+    public static string InterruptedOnBase(LocalMergeTarget target) =>
+        $"DevCraft's merge of {target.FeatureBranch} ({Short(target.Tip)}) is already on {target.BaseBranch} but was not recorded. "
+        + "Confirm to record it and complete the Feature; nothing is merged again.";
 
     public static string Changed(LocalMergeTarget target, string? expected) =>
         $"{target.FeatureBranch} changed since the preview (expected {Short(expected)}, now {Short(target.Tip)}); review the new preview and confirm again.";
@@ -57,11 +64,11 @@ public static class LocalMergeText
         $"git checkout {target.BaseBranch} failed in {target.Path}: {output.Trim()} The copy is still on {target.FeatureBranch}; nothing was merged.";
 
     public static string LeftInProgress(LocalMergeTarget target, string output) =>
-        $"git merge --no-ff --no-edit {target.FeatureBranch} stopped in {target.Path} and left the merge in progress: {output.Trim()} "
+        $"git merge --no-ff of {target.FeatureBranch} ({Short(target.Tip)}) stopped in {target.Path} and left the merge in progress: {output.Trim()} "
         + $"DevCraft left it as it is. Finish it with `git merge --continue` there (or undo it with `git merge --abort`), then Recheck.";
 
     public static string MergeFailed(LocalMergeTarget target, string output, bool switchedBack) =>
-        $"git merge --no-ff --no-edit {target.FeatureBranch} failed in {target.Path}: {output.Trim()} "
+        $"git merge --no-ff of {target.FeatureBranch} ({Short(target.Tip)}) failed in {target.Path}: {output.Trim()} "
         + (switchedBack ? $"The copy is back on {target.FeatureBranch}." : $"The copy stays on {target.BaseBranch}; switch it back with git checkout {target.FeatureBranch}.");
 
     public static string Unverified(LocalMergeTarget target, string? head) =>

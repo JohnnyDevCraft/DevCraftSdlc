@@ -129,7 +129,8 @@ public sealed partial class LocalGit : ILocalGit
 
     public GitResult Checkout(string path, string branch) => Write(path, "checkout", branch, "--");
 
-    public GitResult MergeNoFf(string path, string feature) => Write(path, "merge", "--no-ff", "--no-edit", feature);
+    public GitResult MergeNoFf(string path, string feature, string commit) =>
+        Write(path, "merge", "--no-ff", "-m", LocalMerge.CommitMessage(feature), commit);
 
     public bool OperationInProgress(string path)
     {

@@ -83,6 +83,13 @@ public sealed class FeatureOperations(
                 return WorkflowResult.Fail(refusal);
             }
 
+            if (feature.Status == FeatureStatus.Approval)
+            {
+                // Only reviews that did not complete run again (PR #16 review B1); CanRun allowed nothing else here.
+                w.RequestReviewRetry(feature, context.Author);
+                return allowed;
+            }
+
             feature.RunRequested = true;
             ResolutionBudget.Reset(feature);
             db.SaveChanges();

@@ -152,9 +152,24 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail("Feature not found.");
         }
 
-        return feature.IsActive || !FeatureLifecycle.IsOpen(feature.Status) || feature.Status == FeatureStatus.Approval
+        // In Approval, Run only relaunches local reviews that ended without completing (PR #16 review B1).
+        var approvalRetry = feature.Status == FeatureStatus.Approval && !feature.RunRequested
+                            && !db.AgentRuns.Any(r => r.FeatureId == featureId && r.EndedAt == null)
+                            && IncompleteReviews.Names(db, feature).Count > 0;
+        return feature.IsActive || !FeatureLifecycle.IsOpen(feature.Status) || (feature.Status == FeatureStatus.Approval && !approvalRetry)
             ? WorkflowResult.Fail("This Feature is not waiting for the operator.")
             : WorkflowResult.Success;
+    }
+
+    /// <summary>
+    /// The operator's Run on a Feature in Approval (PR #16 review B1): records which reviews run again and asks the loop to
+    /// relaunch them. The caller checked <see cref="CanRun"/>.
+    /// </summary>
+    public void RequestReviewRetry(Feature feature, LogAuthor author)
+    {
+        AddLog(feature, LogType.Comment, FeatureStatus.Approval, IncompleteReviews.RetryText(IncompleteReviews.Names(db, feature)), author);
+        feature.RunRequested = true;
+        db.SaveChanges();
     }
 
     public FeatureLog? LatestBlock(Guid featureId) =>

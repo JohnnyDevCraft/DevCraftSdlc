@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Git;
@@ -5,7 +6,7 @@ using DevCraft.Core.Git;
 namespace DevCraft.Core.Tests.LocalGit;
 
 /// <summary>
-/// Merge Locally on real Git (WI-143 R10, TEST-096 to TEST-114): preview, preflight, `merge --no-ff --no-edit`, the
+/// Merge Locally on real Git (WI-143 R10, TEST-096 to TEST-114): preview, preflight, `merge --no-ff` of the reviewed commit, the
 /// recorded outcome, completion, and recognition of a merge made by hand. Nothing is ever aborted, reset or stashed.
 /// </summary>
 public sealed class LocalMergeTests : IDisposable
@@ -62,7 +63,7 @@ public sealed class LocalMergeTests : IDisposable
 
         Assert.Equal(LocalMergeOutcomeKind.Preview, outcome.Kind);
         Assert.Equal(new LocalMergeTarget(copy, "feature/x", "main", _sandbox.Head(copy), _sandbox.Head(copy)), outcome.Target);
-        Assert.Contains("merge --no-ff --no-edit", outcome.Message);
+        Assert.Contains($"git merge --no-ff {_sandbox.Head(copy)}", outcome.Message);
         Assert.Contains("completes the Feature", outcome.Message);
         Assert.Empty(Git.Writes);
         Assert.Equal("feature/x", _sandbox.Branch(copy));
@@ -135,17 +136,111 @@ public sealed class LocalMergeTests : IDisposable
         Assert.Empty(Git.Writes);
     }
 
-    [Fact]
-    public void StaleReviewedCommitRefusedAndRequeues()
+    /// <summary>A moved tip is refused; the binding is left for the engine to clear, so a preview writes nothing (PR #16 review nit).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StaleReviewedCommitRefusedWithoutWriting(bool confirmed)
     {
         var (feature, copy) = Approved();
+        var reviewed = feature.ReviewedCommit;
         _sandbox.Commit(copy, "late.txt", "late\n", "Late change");
 
-        var outcome = Merger().Merge(feature.Id, confirmed: true, expectedCommit: _sandbox.Head(copy));
+        var outcome = Merger().Merge(feature.Id, confirmed, expectedCommit: _sandbox.Head(copy));
 
         Assert.Equal(LocalMergeOutcomeKind.Refused, outcome.Kind);
         Assert.Contains("not been reviewed", outcome.Message);
-        Assert.Null(_db.Features.Single(f => f.Id == feature.Id).ReviewedCommit);
+        Assert.Equal(reviewed, _db.Features.AsNoTracking().Single(f => f.Id == feature.Id).ReviewedCommit);
+        Assert.Empty(Git.Writes);
+    }
+
+    /// <summary>PR #16 review B1: a review that did not complete keeps Merge Locally closed and names the reviewer.</summary>
+    [Fact]
+    public void IncompleteReviewNamedAsTheReason()
+    {
+        var (feature, copy) = Approved();
+        var system = new AgentSystem { Name = "S" + Guid.NewGuid().ToString("N")[..6] };
+        var reviewer = new ReviewAgent { Name = "Security", Active = true, System = system, Model = new AgentSystemModel { Name = "m", Value = "m", AgentSystem = system } };
+        _db.AgentRuns.Add(new AgentRun
+        {
+            Kind = AgentRunKind.Review, FeatureId = feature.Id, ReviewAgent = reviewer, Status = FeatureStatus.Approval,
+            StartedAt = _clock.UtcNow, EndedAt = _clock.UtcNow, Outcome = AgentRunOutcome.TimedOut, ReviewedCommit = _sandbox.Head(copy),
+        });
+        feature.ReviewedCommit = null;
+        _db.SaveChanges();
+
+        var eligibility = Merger().Eligibility(_db.Features.Single(f => f.Id == feature.Id));
+
+        Assert.False(eligibility.CanMerge);
+        Assert.Contains("review by Security", eligibility.Reason);
+        Assert.Contains("did not complete; Run it again", eligibility.Reason);
+    }
+
+    /// <summary>PR #16 security review 2: the verified commit is merged even if the branch moves after the checks.</summary>
+    [Fact]
+    public void BranchMovedAfterChecksMergesTheVerifiedCommit()
+    {
+        var (feature, copy) = Approved();
+        var reviewed = feature.ReviewedCommit!;
+        string? late = null;
+        Git.BeforeMerge = () =>
+        {
+            late = _sandbox.Must(copy, "commit-tree", reviewed + "^{tree}", "-p", reviewed, "-m", "Unreviewed").Trim();
+            _sandbox.Must(copy, "branch", "-f", "feature/x", late);
+        };
+
+        var outcome = Merger().Merge(feature.Id, confirmed: true, expectedCommit: reviewed);
+
+        Assert.Equal(LocalMergeOutcomeKind.Merged, outcome.Kind);
+        Assert.Equal(reviewed, _sandbox.Must(copy, "rev-parse", "HEAD^2").Trim());
+        Assert.NotEqual(0, _sandbox.Run(copy, "merge-base", "--is-ancestor", late!, "main").ExitCode);
+        Assert.Equal("Merge branch 'feature/x'", _sandbox.Must(copy, "log", "-1", "--format=%s").Trim());
+    }
+
+    /// <summary>PR #16 review S1: after DevCraft's merge failed, a merge made by hand is recorded as manual and never completes the Feature.</summary>
+    [Fact]
+    public void FailedMergeThenManualMergeRecordedAsManualByPreview()
+    {
+        var (feature, copy) = Approved();
+        var hook = Path.Combine(copy, ".git", "hooks", "pre-merge-commit");
+        File.WriteAllText(hook, "#!/bin/sh\nexit 1\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Assert.Equal(LocalMergeOutcomeKind.Failed, Merger().Merge(feature.Id, confirmed: true, expectedCommit: feature.ReviewedCommit).Kind);
+        File.Delete(hook);
+        _sandbox.Must(copy, "commit", "--no-edit");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+
+        var outcome = Merger().Merge(feature.Id, confirmed: false, expectedCommit: null);
+
+        Assert.Equal(LocalMergeOutcomeKind.MergedManually, outcome.Kind);
+        var after = _db.Features.AsNoTracking().Single(f => f.Id == feature.Id);
+        Assert.Equal(LocalMergeStatus.MergedManually, after.LocalMergeStatus);
+        Assert.Equal(FeatureStatus.Approval, after.Status);
+    }
+
+    /// <summary>PR #16 review S1: a preview of DevCraft's interrupted merge records nothing; the confirmed call records it.</summary>
+    [Fact]
+    public void InterruptedMergePreviewWritesNothingUntilConfirmed()
+    {
+        var (feature, copy) = Approved();
+        var reviewed = feature.ReviewedCommit!;
+        Merger().RecordStart(feature.Id, new LocalMergeTarget(copy, "feature/x", "main", reviewed, reviewed));
+        _sandbox.Must(copy, "checkout", "main");
+        _sandbox.Must(copy, "merge", "--no-ff", "--no-edit", "feature/x");
+
+        var preview = Merger().Merge(feature.Id, confirmed: false, expectedCommit: null);
+
+        Assert.Equal(LocalMergeOutcomeKind.Preview, preview.Kind);
+        Assert.Contains("not recorded", preview.Message);
+        var untouched = _db.Features.AsNoTracking().Single(f => f.Id == feature.Id);
+        Assert.Equal(LocalMergeStatus.None, untouched.LocalMergeStatus);
+        Assert.Equal(FeatureStatus.Approval, untouched.Status);
+
+        var confirmed = Merger().Merge(feature.Id, confirmed: true, expectedCommit: reviewed);
+
+        Assert.Equal(LocalMergeOutcomeKind.Merged, confirmed.Kind);
+        Assert.Equal(1, MergeCommitsOn(copy, "main"));
         Assert.Empty(Git.Writes);
     }
 
@@ -266,7 +361,9 @@ public sealed class LocalMergeTests : IDisposable
         var (feature, copy) = Approved();
         var hook = Path.Combine(copy, ".git", "hooks", "pre-merge-commit");
         File.WriteAllText(hook, "#!/bin/sh\necho refused by hook >&2\nexit 1\n");
-        File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        // Git for Windows runs hooks through its own sh and needs no execute bit; Unix needs one.
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         var outcome = Merger().Merge(feature.Id, confirmed: true, expectedCommit: feature.ReviewedCommit);
 
@@ -277,7 +374,7 @@ public sealed class LocalMergeTests : IDisposable
         Assert.True(File.Exists(Path.Combine(copy, ".git", "MERGE_HEAD")));
         Assert.Contains("git merge --continue", outcome.Message);
         Assert.Contains(_db.FeatureLogs, l => l.FeatureId == feature.Id && l.Content!.Contains("git merge --continue"));
-        Assert.Equal(["checkout main", "merge --no-ff --no-edit feature/x"], Git.Writes);
+        Assert.Equal(["checkout main", $"merge --no-ff feature/x at {feature.ReviewedCommit}"], Git.Writes);
     }
 
     [Fact]

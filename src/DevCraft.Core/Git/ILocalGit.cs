@@ -39,8 +39,11 @@ public interface ILocalGit
     /// <summary><c>git checkout {branch} --</c>.</summary>
     GitResult Checkout(string path, string branch);
 
-    /// <summary><c>git merge --no-ff --no-edit {feature}</c>. Never followed by an abort (D5).</summary>
-    GitResult MergeNoFf(string path, string feature);
+    /// <summary>
+    /// <c>git merge --no-ff -m "Merge branch '{feature}'" {commit}</c>: the verified commit is merged, not whatever the branch
+    /// name points at by then (PR #16 security review 2). Never followed by an abort (D5).
+    /// </summary>
+    GitResult MergeNoFf(string path, string feature, string commit);
 
     /// <summary>A merge, rebase, cherry-pick or revert is in progress in the copy.</summary>
     bool OperationInProgress(string path);

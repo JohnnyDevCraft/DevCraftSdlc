@@ -31,7 +31,7 @@ public sealed class FakeLocalGit : ILocalGit
 
     public GitResult Checkout(string path, string branch) => new(false, "FakeLocalGit does not write.");
 
-    public GitResult MergeNoFf(string path, string feature) => new(false, "FakeLocalGit does not write.");
+    public GitResult MergeNoFf(string path, string feature, string commit) => new(false, "FakeLocalGit does not write.");
 
     public bool OperationInProgress(string path) => false;
 

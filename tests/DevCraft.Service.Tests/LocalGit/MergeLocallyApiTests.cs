@@ -45,7 +45,7 @@ public sealed class MergeLocallyApiTests : IClassFixture<ServiceFactory>, IDispo
         Assert.Equal("feature/x", preview["featureBranch"]!.GetValue<string>());
         Assert.Equal("main", preview["baseBranch"]!.GetValue<string>());
         Assert.Equal(seeded.Tip, preview["reviewedCommit"]!.GetValue<string>());
-        Assert.Equal("git merge --no-ff --no-edit", preview["method"]!.GetValue<string>());
+        Assert.Equal("git merge --no-ff", preview["method"]!.GetValue<string>());
         Assert.True(preview["completesFeature"]!.GetValue<bool>());
         Assert.Contains("completes the Feature", body["warning"]!.GetValue<string>());
         Assert.Equal("feature/x", _sandbox.Branch(seeded.Copy));
