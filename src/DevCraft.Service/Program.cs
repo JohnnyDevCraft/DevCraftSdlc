@@ -72,6 +72,7 @@ builder.Services.AddSingleton<DevCraft.Core.Git.ILocalGit, DevCraft.Core.Git.Loc
 builder.Services.AddSingleton<DevCraft.Core.Library.ILibraryRepoFetcher>(sp => new DevCraft.Core.Library.GitHubLibraryFetcher(sp.GetRequiredService<IShellRunner>()));
 builder.Services.AddSingleton<PullRequestService>();
 builder.Services.AddSingleton<EventHub>();
+builder.Services.AddSingleton<DevCraft.Core.Workflow.AutoMerge.IAutoMergeSwitch>(_ => new ServiceAutoMergeSwitch(environment));
 builder.Services.AddAnnounce(environment);
 builder.Services.AddSingleton<TickCoordinator>();
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = ServiceShutdown.HostTimeout);
@@ -201,7 +202,9 @@ app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceA
     }
 
     // The Announce toggle, the editor and the terminal apply live; every other change still needs a restart (WI-140 R9.1, WI-143 D11).
+    // The automatic merge switch has its own endpoint: a general save keeps the stored value (WI-145 R3).
     var before = env.Config;
+    config.Automation.AutoMergeEnabled = before.Automation.AutoMergeEnabled;
     var restartRequired = AppConfigChanges.RestartRequired(before, config);
     var announceChanged = before.Announce.Enabled != config.Announce.Enabled;
     env.SaveConfig(config);
@@ -249,6 +252,7 @@ FeatureEndpoints.Map(app);
 RetrievalEndpoints.Map(app);
 WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
+AutoMergeEndpoints.Map(app);
 TrelloEndpoints.Map(app);
 AssistEndpoints.Map(app);
 LaunchEndpoints.Map(app);

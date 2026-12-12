@@ -15,6 +15,8 @@ public class ApiReferenceAskFirstTests
         new("POST", "/api/launch"),
         new("POST", "/api/features/{id:guid}/merge-locally"),
         new("POST", "/api/features/{id:guid}/merge-locally/recheck"),
+        new("PUT", "/api/projects/{id:guid}/auto-merge"),
+        new("PUT", "/api/settings/auto-merge"),
         new("GET", "/api/editors"),
         new("GET", "/api/features/{id:guid}/launch-targets"),
     ];
@@ -33,5 +35,7 @@ public class ApiReferenceAskFirstTests
         Assert.Contains("| `GET /api/features/{id:guid}/launch-targets` |  |  |", text, StringComparison.Ordinal);
         Assert.Contains("lock or unlock a Repo Group", text, StringComparison.Ordinal);
         Assert.Contains("merge a Feature locally", text, StringComparison.Ordinal);
+        // WI-145 R4: an agent must never turn automatic merge on by itself.
+        Assert.Contains("turn automatic merge on or off (`PUT /api/projects/{id}/auto-merge`, `PUT /api/settings/auto-merge`)", text, StringComparison.Ordinal);
     }
 }
