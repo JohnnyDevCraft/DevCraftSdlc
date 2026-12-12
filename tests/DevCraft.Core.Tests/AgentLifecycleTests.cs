@@ -354,6 +354,7 @@ public class AgentLifecycleTests
         h.Context.Features.Single(f => f.Id == approval.Id).StatusChangedAt = h.Clock.UtcNow;
         h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
         h.Context.SaveChanges();
+        await h.PollAsync(approval);
         await h.Engine().TickAsync();
         Assert.Equal(2, h.Context.AgentRuns.Count());
 

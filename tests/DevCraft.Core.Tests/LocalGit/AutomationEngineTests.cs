@@ -345,9 +345,12 @@ public sealed class AutomationEngineTests : IDisposable
         Assert.Equal(_sandbox.Head(copy), h.Context.Features.Single(f => f.Id == feature.Id).ReviewedCommit);
     }
 
-    /// <summary>TEST-092: a PR Feature keeps the time rule; nothing is read from Git and no commit is recorded.</summary>
+    /// <summary>
+    /// TEST-092, changed by WI-145 R12: a PR review runs at the polled head and records it. The local merge binding stays
+    /// empty and the local branch tip is never read.
+    /// </summary>
     [Fact]
-    public async Task PrReviewStalenessUnchanged()
+    public async Task PrReviewRunsAtThePolledHead()
     {
         using var h = new Harness();
         var local = new RecordingLocalGit();
@@ -358,6 +361,7 @@ public sealed class AutomationEngineTests : IDisposable
         feature.StatusChangedAt = h.Clock.UtcNow;
         h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
         h.Context.SaveChanges();
+        await h.PollAsync(feature);
         await h.Engine().TickAsync();
         new AgentRunReporter(h.Context, h.Clock).Comment(h.Context.AgentRuns.Single().Id, "ok");
         h.Launcher.ExitAll();
@@ -365,9 +369,9 @@ public sealed class AutomationEngineTests : IDisposable
         await h.Engine().TickAsync();
 
         Assert.Single(h.Context.AgentRuns);
-        Assert.Null(h.Context.AgentRuns.Single().ReviewedCommit);
+        Assert.Equal(AutoMerge.PullRequestJson.Head, h.Context.AgentRuns.Single().ReviewedCommit);
         Assert.Null(h.Context.Features.Single().ReviewedCommit);
-        Assert.Contains("gh pr checkout", File.ReadAllText(h.Launcher.Launches.Single().PromptFile));
+        Assert.DoesNotContain("gh pr checkout", File.ReadAllText(h.Launcher.Launches.Single().PromptFile));
         Assert.DoesNotContain(local.Calls, c => c.StartsWith("Tip", StringComparison.Ordinal));
     }
 

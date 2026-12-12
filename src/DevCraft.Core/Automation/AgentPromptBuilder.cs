@@ -123,7 +123,7 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         at is { } value ? value.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + " UTC" : "an unknown date";
 
     /// <param name="local">Set for a local-only Feature: the review reads the branch diff against the base, read-only (WI-143 R8.2).</param>
-    public string BuildReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory, LocalReview? local = null)
+    public string BuildReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory, LocalReview? local = null, string? baseCommit = null)
     {
         if (local is not null)
         {
@@ -135,15 +135,17 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         FeatureFacts(text, feature, run);
         text.AppendLine(ManagedRunProtocol(AgentRunKind.Review, FeatureStatus.Approval, run.Id, feature.Id)).AppendLine();
         text.AppendLine("## Your review").AppendLine();
+        // The engine starts every review at a commit.
+        var commit = run.ReviewedCommit ?? "unknown";
         text.AppendLine(Instructions(agent, "Review the pull request for correctness, tests and maintainability.")).AppendLine();
         text.AppendLine(ReadingReminder).AppendLine();
         text.AppendLine("## How to report").AppendLine();
         text.AppendLine($"""
-            The pull request is {feature.PullRequestUrl}. Work in `{workingDirectory}`: if that folder is
-            not on the pull request branch, run `gh pr checkout {feature.PullRequestUrl}` there first.
-            Do not push, merge, approve or comment on GitHub. Record your review as one Markdown comment with
-            `POST /api/runs/{run.Id}/comment` (findings with file and line, severity, and suggested fixes; say plainly
-            if you found nothing). That call ends your run.
+            The pull request is {feature.PullRequestUrl}. `{workingDirectory}` already stands on its branch at commit
+            `{commit}`, the one you review{(baseCommit is null ? "" : $": read the change with `git diff {baseCommit}...{commit}`")}.
+            Do not push, merge, approve or comment on GitHub, and do not switch branches, commit or change the working tree.
+
+            {ReviewReport(run, commit)}
             """).AppendLine();
         Endpoints(text, run);
         return text.ToString();

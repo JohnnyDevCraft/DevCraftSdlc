@@ -179,7 +179,10 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             .FirstOrDefault();
 
     /// <param name="localOnly">The Feature takes the local-only path: "merged" means its branch is on the base (WI-143 TASK-059).</param>
-    public WorkflowResult CompleteFromApproval(Guid featureId, bool pullRequestMerged, bool confirmed, LogAuthor? author = null, bool localOnly = false)
+    /// <param name="mergedByDevCraft">DevCraft asked for this merge itself (WI-145 R42).</param>
+    /// <param name="note">What the log entry of a merged Feature says.</param>
+    public WorkflowResult CompleteFromApproval(Guid featureId, bool pullRequestMerged, bool confirmed, LogAuthor? author = null, bool localOnly = false,
+        bool mergedByDevCraft = false, string? note = null)
     {
         var feature = Load(featureId);
         if (feature is null || feature.Status != FeatureStatus.Approval)
@@ -196,9 +199,9 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
 
         var by = author ?? LogAuthor.Operator;
         var unmerged = localOnly ? "Completed with the branch not merged locally." : "Completed with an unmerged pull request.";
-        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : unmerged, by);
+        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? note : unmerged, by);
         // The merge status and its evidence stay readable after a merge (WI-145 R42).
-        AutoMerge.MergeStateStore.LeaveApproval(db, feature.Id, pullRequestMerged, by.Origin == LogAuthor.DevCraftOrigin);
+        AutoMerge.MergeStateStore.LeaveApproval(db, feature.Id, pullRequestMerged, mergedByDevCraft);
         SetStatus(feature, FeatureStatus.Complete);
         feature.CompleteDate = clock.UtcNow;
         MarkCopyForCleanup(feature);

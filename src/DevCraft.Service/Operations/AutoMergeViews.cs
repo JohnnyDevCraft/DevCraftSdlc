@@ -11,14 +11,14 @@ namespace DevCraft.Service.Operations;
 /// The automatic merge status the API returns (WI-145 R6): evaluated live from stored data and the two switches, never with
 /// a <c>gh</c> call. A completed Feature shows the status it was merged with (R42).
 /// </summary>
-public sealed class AutoMergeViews(AutomationOptions options, IGitInspector git, ILocalGit localGit, IAutoMergeSwitch master)
+public sealed class AutoMergeViews(AutomationOptions options, IGitInspector git, ILocalGit localGit, IAutoMergeSwitch master, ReviewFolders folders)
 {
     /// <summary>Null when the Feature is not in Approval and was not merged from it.</summary>
     public (AutoMergeView View, IReadOnlyList<AutoMergeReasonView> Reasons)? For(DevCraftDbContext db, Feature feature)
     {
         if (feature.Status == FeatureStatus.Approval)
         {
-            var decision = new AutoMergeReader(db, options, git, localGit, master).Decide(feature);
+            var decision = new AutoMergeReader(db, options, git, localGit, master, folders: folders).Decide(feature);
             return (new AutoMergeView(decision.Status, decision.Reason.Text, decision.SwitchesOn, decision.SwitchText),
                 decision.Reasons.Select(r => new AutoMergeReasonView(r.Code, r.Text)).ToList());
         }

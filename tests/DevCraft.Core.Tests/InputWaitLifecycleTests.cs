@@ -160,6 +160,7 @@ public class InputWaitLifecycleTests
         h.Context.Features.Single(f => f.Id == approval.Id).StatusChangedAt = h.Clock.UtcNow;
         h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
         h.Context.SaveChanges();
+        await h.PollAsync(approval);
         await TickAsync(h);
         var review = h.Context.AgentRuns.Single(r => r.Kind == AgentRunKind.Review);
 

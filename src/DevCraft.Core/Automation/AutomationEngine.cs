@@ -40,8 +40,12 @@ public sealed partial class AutomationEngine(
     AgentPromptBuilder prompts,
     IServiceActivityLog? log = null,
     Git.ILocalGit? localGit = null,
-    Workflow.AutoMerge.IAutoMergeSwitch? autoMerge = null)
+    Workflow.AutoMerge.IAutoMergeSwitch? autoMerge = null,
+    ReviewFolders? folders = null)
 {
+    /// <summary>Copies held for pull request reviews; the service shares one over all its engines (WI-145 R12).</summary>
+    private readonly ReviewFolders reviewFolders = folders ?? new ReviewFolders();
+
     private readonly IServiceActivityLog _log = log ?? NullServiceActivityLog.Instance;
 
     /// <summary>Remote detection and base resolution for local-only repositories (WI-143 R6).</summary>
@@ -53,8 +57,14 @@ public sealed partial class AutomationEngine(
     {
         var report = new TickReport { At = clock.UtcNow };
         Housekeeping(startup);
+        if (startup)
+        {
+            MakeAllPollsDue();
+        }
+
+        ReleaseReviewFolders();
         report.WakeAfter = NextStopStep();
-        new RepoAvailability(db, git, options.BaseBranch, clock).ResetReleasedCopies(report);
+        new RepoAvailability(db, git, options.BaseBranch, clock, reviewFolders).ResetReleasedCopies(report);
         LogCleanupChanges(report);
         AssignInitPlans(report);
         new WorkingCopyAllocator(db, git, options.BaseBranch).Allocate(report);
@@ -444,7 +454,7 @@ public sealed partial class AutomationEngine(
     /// </summary>
     private void AssignInitPlans(TickReport report)
     {
-        var availability = new RepoAvailability(db, git, options.BaseBranch);
+        var availability = new RepoAvailability(db, git, options.BaseBranch, reviewFolders: reviewFolders);
         foreach (var item in db.WorkItems.Where(w => w.InitPlan != null).ToList())
         {
             if (item.Status is WorkItemStatus.Canceled or WorkItemStatus.Complete)
@@ -768,118 +778,6 @@ public sealed partial class AutomationEngine(
                                                   && r.Status == feature.Status && r.StartedAt > blockedAt
                                                   && (r.Outcome == null || r.Outcome != AgentRunOutcome.Released));
         return resumedBefore ? null : new StepResume(block.Id, blockedAt);
-    }
-
-    private void AddReviewCandidates(List<(DateTime, Guid?, Func<bool>)> candidates)
-    {
-        var features = db.Features.Include(f => f.Repo).ThenInclude(r => r!.RepoGroup)
-            .Where(f => f.Status == FeatureStatus.Approval && (f.PullRequestUrl != null || (f.RepoId != null && f.Branch != null)))
-            .ToList();
-        foreach (var feature in features)
-        {
-            // A Feature with no PR has a review target only when its copy is local-only (R8.1); the tip is read every tick.
-            var local = feature.PullRequestUrl is null ? LocalReviewOf(feature) : null;
-            if (feature.PullRequestUrl is null && local is null)
-            {
-                continue;
-            }
-
-            if (db.AgentRuns.Any(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.Review && r.EndedAt == null))
-            {
-                continue;
-            }
-
-            // PR reviews count from the move to Approval; local reviews also only at the current tip (R8.5, D14).
-            var runs = db.AgentRuns
-                .Where(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.Review && r.StartedAt >= feature.StatusChangedAt)
-                .Select(r => new { r.ReviewAgentId, r.ReviewedCommit, r.Outcome, r.ReviewVerdict, r.StartedAt })
-                .AsEnumerable()
-                .Where(r => local is null || r.ReviewedCommit == local.Tip)
-                .ToList();
-            var completed = runs.Where(r => r.Outcome == AgentRunOutcome.Completed).Select(r => r.ReviewAgentId).ToHashSet();
-
-            // Any run at the tip, whatever its outcome, stops a reviewer relaunching on every tick. After the operator's
-            // Run only an approval, and runs started since the request, count (PR #16 review B1, WI-145 R12).
-            var retryFrom = local is not null && feature.RunRequested ? IncompleteReviews.RetryRequestedAt(db, feature) : null;
-            var attempted = runs.GroupBy(r => r.ReviewAgentId)
-                .Where(g => g.MaxBy(r => r.StartedAt) is { } latest
-                            && (retryFrom is null || latest.StartedAt >= retryFrom
-                                || latest is { Outcome: AgentRunOutcome.Completed, ReviewVerdict: ReviewVerdict.Approved }))
-                .Select(g => g.Key)
-                .ToHashSet();
-            var agents = AgentSelector.ReviewAgentsFor(db, feature.ProjectId);
-            var next = agents.FirstOrDefault(a => !attempted.Contains(a.Id));
-            if (local is not null)
-            {
-                // Only reviews that completed bind the commit Merge Locally merges (PR #16 review B1, R8.5).
-                BindReviewedCommit(feature, agents.All(a => completed.Contains(a.Id)) ? local.Tip : null);
-                if (next is null && feature.RunRequested)
-                {
-                    feature.RunRequested = false;
-                    db.SaveChanges();
-                }
-            }
-
-            if (next is null)
-            {
-                continue;
-            }
-
-            candidates.Add((feature.StatusChangedAt, feature.Id, () =>
-            {
-                var run = new AgentRun
-                {
-                    Kind = AgentRunKind.Review,
-                    FeatureId = feature.Id,
-                    ReviewAgentId = next.Id,
-                    Status = FeatureStatus.Approval,
-                    StartedAt = clock.UtcNow,
-                    ReviewedCommit = local?.Tip,
-                };
-                // A local review reads the Feature's own copy: the branch exists nowhere else (D6, R8.3).
-                var workingDirectory = local is null ? ReviewDirectory(feature) : WorkingCopyAllocator.PathOf(feature.Repo!);
-                var prompt = prompts.BuildReview(feature, next, run, workingDirectory, local);
-                return Launch(run, next.System, next.Model.Value, next.ThinkingLevel?.Value, workingDirectory, prompt, feature, new LogAuthor(null, next.Id));
-            }));
-        }
-    }
-
-    private LocalReview? LocalReviewOf(Feature feature) => new LocalReviewReader(options, git, _local).Of(feature);
-
-    /// <summary>
-    /// The commit every current review agrees on, or null while one is missing or the tip moved (R8.5, TASK-049).
-    /// Saved only when it changes.
-    /// </summary>
-    private void BindReviewedCommit(Feature feature, string? commit)
-    {
-        if (feature.ReviewedCommit != commit)
-        {
-            feature.ReviewedCommit = commit;
-            db.SaveChanges();
-        }
-    }
-
-    /// <summary>A free copy in an unlocked review group, else the Feature's own copy (RG-8, RG-15, WI-143 R4.10).</summary>
-    private string ReviewDirectory(Feature feature)
-    {
-        var busy = db.AgentRuns.Where(r => r.EndedAt == null && r.Kind == AgentRunKind.Review && r.WorkingDirectory != null)
-            .Select(r => r.WorkingDirectory!)
-            .ToHashSet();
-        var reviewCopies = db.Repos.Include(r => r.RepoGroup)
-            .Where(r => r.ProjectId == feature.ProjectId && r.RepoGroup != null && r.RepoGroup.ForPrs && !r.RepoGroup.IsLocked
-                        && r.CleanupStatus == RepoCleanupStatus.None)
-            .OrderBy(r => r.RepoGroup!.SortOrder)
-            .ToList();
-        foreach (var repo in reviewCopies)
-        {
-            var path = WorkingCopyAllocator.PathOf(repo);
-            if (!busy.Contains(path))
-            {
-                return path;
-            }
-        }
-
-        return feature.Repo is null ? options.DataFolder : WorkingCopyAllocator.PathOf(feature.Repo);
     }
 
     /// <summary>

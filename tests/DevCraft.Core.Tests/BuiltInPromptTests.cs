@@ -466,13 +466,16 @@ public class BuiltInPromptTests
     public void Review_NeverPushesOrComments()
     {
         var feature = new Feature { Name = "Board", Status = FeatureStatus.Approval, PullRequestUrl = "https://github.com/o/r/pull/2" };
-        var run = new AgentRun { Kind = AgentRunKind.Review };
+        var run = new AgentRun { Kind = AgentRunKind.Review, ReviewedCommit = new string('1', 40) };
 
         var prompt = new AgentPromptBuilder(Options).BuildReview(feature, new ReviewAgent { Name = "Security" }, run, "/reviews/r");
 
-        Assert.Contains("gh pr checkout https://github.com/o/r/pull/2", prompt);
+        // WI-145 R12: DevCraft puts the folder on the commit; the reviewer checks nothing out.
+        Assert.Contains("https://github.com/o/r/pull/2", prompt);
+        Assert.DoesNotContain("gh pr checkout", prompt);
+        Assert.Contains(run.ReviewedCommit, prompt);
         Assert.Contains("Do not push, merge, approve or comment on GitHub", prompt);
-        Assert.Contains($"/api/runs/{run.Id}/comment", prompt);
+        Assert.Contains($"/api/runs/{run.Id}/review", prompt);
     }
 
     [Fact]

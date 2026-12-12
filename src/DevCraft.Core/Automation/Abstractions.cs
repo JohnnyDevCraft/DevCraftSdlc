@@ -63,6 +63,16 @@ public interface IGitInspector
     /// </summary>
     GitFastForwardResult FastForward(string path);
 
+    /// <summary>The commit HEAD is at, or null when it cannot be read.</summary>
+    string? HeadCommit(string path);
+
+    /// <summary>
+    /// Puts a clean copy on <paramref name="branch"/> at exactly <paramref name="commit"/> for a review (WI-145 R12): fetches
+    /// <c>origin</c>, switches to the branch and fast-forwards it, prompts disabled, under the pull timeout. Refuses a dirty
+    /// copy and any other resulting commit. Never resets, cleans, stashes or forces.
+    /// </summary>
+    GitPrepareResult PrepareBranch(string path, string branch, string commit);
+
     /// <summary>Live branch, upstream, ahead/behind and dirty count, read without taking locks.</summary>
     GitStatusSummary Status(string path);
 

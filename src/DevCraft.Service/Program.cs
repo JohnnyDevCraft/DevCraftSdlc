@@ -71,6 +71,7 @@ builder.Services.AddSingleton<IGitInspector, GitInspector>();
 builder.Services.AddSingleton<DevCraft.Core.Git.ILocalGit, DevCraft.Core.Git.LocalGit>();
 builder.Services.AddSingleton<DevCraft.Core.Library.ILibraryRepoFetcher>(sp => new DevCraft.Core.Library.GitHubLibraryFetcher(sp.GetRequiredService<IShellRunner>()));
 builder.Services.AddSingleton<PullRequestService>();
+builder.Services.AddSingleton<ReviewFolders>();
 builder.Services.AddSingleton<EventHub>();
 builder.Services.AddSingleton<DevCraft.Core.Workflow.AutoMerge.IAutoMergeSwitch>(_ => new ServiceAutoMergeSwitch(environment));
 builder.Services.AddAnnounce(environment);

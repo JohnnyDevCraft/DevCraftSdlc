@@ -9,7 +9,7 @@ public sealed partial class AutomationEngine
 {
     private readonly MergeStateStore _mergeStates = new(db, clock);
 
-    private readonly AutoMergeReader _merges = new(db, options, git, localGit ?? new Git.LocalGit(), autoMerge ?? AutoMergeSwitchOff.Instance);
+    private readonly AutoMergeReader _merges = new(db, options, git, localGit ?? new Git.LocalGit(), autoMerge ?? AutoMergeSwitchOff.Instance, clock, folders);
 
     /// <summary>Records the status of each Feature in Approval, oldest first; the store logs only a new reason (R44).</summary>
     private void RecordMergeStates()

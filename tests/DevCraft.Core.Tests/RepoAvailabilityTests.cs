@@ -399,6 +399,8 @@ public class RepoAvailabilityTests
         public string DefaultBranch(string path) => Note(path, inner.DefaultBranch(path));
         public GitSyncResult ResetToBase(string path, string baseBranch) => Note(path, inner.ResetToBase(path, baseBranch));
         public GitFastForwardResult FastForward(string path) => Note(path, inner.FastForward(path));
+        public string? HeadCommit(string path) => Note(path, inner.HeadCommit(path));
+        public GitPrepareResult PrepareBranch(string path, string branch, string commit) => Note(path, inner.PrepareBranch(path, branch, commit));
         public GitStatusSummary Status(string path) => Note(path, inner.Status(path));
         public int UnpushedCount(string path) => Note(path, inner.UnpushedCount(path));
         public bool HasRemote(string path) => Note(path, inner.HasRemote(path));

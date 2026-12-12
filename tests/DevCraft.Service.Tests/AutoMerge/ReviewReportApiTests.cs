@@ -10,6 +10,8 @@ public sealed class ReviewReportApiTests(ServiceFactory factory) : IClassFixture
 {
     private const string Head = "1111111111111111111111111111111111111111";
 
+    private static int _number = 9000;
+
     private Guid Seed() => factory.WithDb(db =>
     {
         var system = new AgentSystem { Name = "S" + Guid.NewGuid().ToString("N"), Executable = "x", Arguments = "" };
@@ -17,7 +19,7 @@ public sealed class ReviewReportApiTests(ServiceFactory factory) : IClassFixture
         var feature = new Feature
         {
             Name = "Login", Status = FeatureStatus.Approval, StatusChangedAt = DateTime.UtcNow.AddMinutes(-5),
-            Project = new Project { Name = "Api" + Guid.NewGuid().ToString("N"), RemoteRepoUrl = "" }, WorkItem = new WorkItem { Name = "W" },
+            Project = new Project { Name = "Api" + Guid.NewGuid().ToString("N"), RemoteRepoUrl = "" }, WorkItem = new WorkItem { Name = "W", Number = Interlocked.Increment(ref _number) },
         };
         db.AddRange(agent, feature);
         db.SaveChanges();
@@ -54,7 +56,7 @@ public sealed class ReviewReportApiTests(ServiceFactory factory) : IClassFixture
 
         var response = await Post(run, new { verdict = "ok", commit = Head, comment = "Fine." });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains("approved", await response.Content.ReadAsStringAsync());
         Assert.False(factory.WithDb(db => db.AgentRuns.Single(r => r.Id == run).Reported));
     }

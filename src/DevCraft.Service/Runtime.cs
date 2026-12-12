@@ -112,7 +112,8 @@ public sealed class TickCoordinator(
     IServiceActivityLog log,
     IShellRunner shell,
     Core.Git.ILocalGit localGit,
-    Core.Workflow.AutoMerge.IAutoMergeSwitch autoMerge)
+    Core.Workflow.AutoMerge.IAutoMergeSwitch autoMerge,
+    ReviewFolders reviewFolders) : IEngineGate
 {
     /// <summary>The fewest minutes between automatic agent rescans when the built-in agent does not resolve (TASK-018).</summary>
     public static readonly TimeSpan RescanInterval = TimeSpan.FromMinutes(10);
@@ -169,14 +170,70 @@ public sealed class TickCoordinator(
         }
     }
 
-    private CancellationTokenSource? _wake;
+    private readonly PullRequestMonitor _monitor = new(shell, options.DataFolder);
+    private readonly CancellationTokenSource _stopPolls = new();
+    private PullRequestStep? _pullRequests;
 
-    /// <summary>One replaceable wake timer (code review #5): a newer wake cancels the one before it.</summary>
+    /// <summary>
+    /// Starts the pull request step (WI-145 R13) and does not wait for it: GitHub may take its time, the loop may not. A step
+    /// that is still running makes this one do nothing. <see cref="LoopService"/> calls it after each pass.
+    /// </summary>
+    public void StartPullRequestStep() => _ = Task.Run(RunPullRequestStepAsync);
+
+    private async Task RunPullRequestStepAsync()
+    {
+        try
+        {
+            var step = _pullRequests ??= new PullRequestStep(this, _monitor, git, log);
+            var report = await step.RunAsync(_stopPolls.Token);
+            if (report.Changed)
+            {
+                events.Publish("tick");
+                Trigger();
+            }
+            else if (report.NextIn is { } next && next < LongestPollWake)
+            {
+                _ = WakeAfterAsync(next < ShortestPollWake ? ShortestPollWake : next);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The service is stopping.
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "The pull request step failed.");
+        }
+    }
+
+    /// <summary>The loop itself runs every minute, so only an earlier read needs a wake.</summary>
+    private static readonly TimeSpan LongestPollWake = TimeSpan.FromMinutes(1);
+
+    private static readonly TimeSpan ShortestPollWake = TimeSpan.FromSeconds(5);
+
+    private readonly object _wakeGate = new();
+    private CancellationTokenSource? _wake;
+    private DateTime _wakeAt;
+
+    /// <summary>
+    /// One wake timer (code review #5). The earliest wake stays: a stop step and a pull request read both ask for one, and the
+    /// later of the two must not push the other back (WI-145 R13).
+    /// </summary>
     private async Task WakeAfterAsync(TimeSpan wake)
     {
         var current = new CancellationTokenSource();
-        var previous = Interlocked.Exchange(ref _wake, current);
-        previous?.Cancel();
+        lock (_wakeGate)
+        {
+            var at = DateTime.UtcNow + wake;
+            if (_wake is not null && _wakeAt <= at)
+            {
+                return;
+            }
+
+            _wake?.Cancel();
+            (_wake, _wakeAt) = (current, at);
+        }
+
         try
         {
             await Task.Delay(wake, current.Token);
@@ -188,7 +245,13 @@ public sealed class TickCoordinator(
         finally
         {
             // Not disposed: another wake may still cancel it, and a CancellationTokenSource without a timer holds nothing.
-            Interlocked.CompareExchange(ref _wake, null, current);
+            lock (_wakeGate)
+            {
+                if (_wake == current)
+                {
+                    _wake = null;
+                }
+            }
         }
 
         Trigger();
@@ -203,6 +266,7 @@ public sealed class TickCoordinator(
     public async Task<bool> StopForShutdownAsync(TimeSpan budget)
     {
         options.Stopping = true;
+        await _stopPolls.CancelAsync();
         var deadline = DateTime.UtcNow + budget;
         using var timeout = new CancellationTokenSource(ServiceShutdown.LockWait(budget));
         try
@@ -235,7 +299,7 @@ public sealed class TickCoordinator(
     }
 
     private AutomationEngine NewEngine(DevCraftDbContext db) =>
-        new(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log, localGit, autoMerge);
+        new(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log, localGit, autoMerge, reviewFolders);
 
     private static string Join(IReadOnlyCollection<string> names) => names.Count == 0 ? "none" : string.Join(", ", names);
 
@@ -319,6 +383,7 @@ public sealed class LoopService(TickCoordinator coordinator, ServiceEnvironment 
         while (!stoppingToken.IsCancellationRequested)
         {
             await coordinator.TickAsync(startup, stoppingToken);
+            coordinator.StartPullRequestStep();
             startup = false;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             timeout.CancelAfter(interval);

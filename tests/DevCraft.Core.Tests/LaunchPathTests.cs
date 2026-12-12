@@ -227,6 +227,7 @@ public class LaunchPathTests
                 h.Context.Features.Single().PullRequestUrl = "https://github.com/o/r/pull/1";
                 h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
                 h.Context.SaveChanges();
+                await h.PollAsync(h.Context.Features.Single());
                 await h.Engine().TickAsync();
                 break;
             case RunCase.Summary:
