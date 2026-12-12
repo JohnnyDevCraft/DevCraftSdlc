@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 
@@ -20,6 +21,45 @@ public sealed class MergeStateStore(DevCraftDbContext db, IClock clock)
         }
 
         return state;
+    }
+
+    /// <summary>
+    /// Records who must approve and logs a change by name, once (R10). The first record of a cycle has nothing to compare with.
+    /// </summary>
+    public void RecordReviewers(Feature feature, IReadOnlyList<ReviewerState> reviewers)
+    {
+        var state = StateOf(feature);
+        List<RequiredReviewer> now = [.. reviewers.Select(r => new RequiredReviewer(r.Id, r.Name))];
+        var json = JsonSerializer.Serialize(now);
+        if (state.RequiredReviewers == json)
+        {
+            return;
+        }
+
+        if (state.RequiredReviewers is { } stored)
+        {
+            var before = JsonSerializer.Deserialize<List<RequiredReviewer>>(stored) ?? [];
+            List<string> changes = [];
+            AddChange(changes, "added", now.ExceptBy(before.Select(r => r.Id), r => r.Id));
+            AddChange(changes, "removed", before.ExceptBy(now.Select(r => r.Id), r => r.Id));
+            if (changes.Count > 0)
+            {
+                new FeatureWorkflow(db, clock).AddLog(feature, LogType.Comment, feature.Status,
+                    $"Required reviewers changed: {string.Join("; ", changes)}.", LogAuthor.DevCraft, systemResolved: true);
+            }
+        }
+
+        state.RequiredReviewers = json;
+        db.SaveChanges();
+    }
+
+    private static void AddChange(List<string> changes, string verb, IEnumerable<RequiredReviewer> reviewers)
+    {
+        var names = string.Join(", ", reviewers.Select(r => r.Name).Order(StringComparer.Ordinal));
+        if (names.Length > 0)
+        {
+            changes.Add($"{verb} {names}");
+        }
     }
 
     public static FeatureMergeState? Find(DevCraftDbContext db, Guid featureId) => db.FeatureMergeStates.Find(featureId);

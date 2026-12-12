@@ -177,16 +177,85 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail(error!);
         }
 
-        // A review's comment is its report (D2): refused once while required reading is not acknowledged. A blocked run's
-        // comment is its escalation and is never refused (R4.7).
-        if (run.Kind == AgentRunKind.Review && Validate(run, refuseOnce: true) is { } refusal)
+        // A review's comment ends its run without a verdict, so it never approves anything (WI-145 R9).
+        if (run.Kind == AgentRunKind.Review)
+        {
+            return CloseReview(run, content, verdict: null);
+        }
+
+        // A blocked run's comment is its escalation and is never refused (R4.7).
+        var result = _features.Comment(run.FeatureId!.Value, AuthorOf(run), content);
+        if (result.Ok && run.Kind == AgentRunKind.Blocked)
+        {
+            MarkReported(run, AgentRunOutcome.Completed);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// A review agent's report with its verdict (WI-145 R8, R9). A malformed report is refused and the run stays open, so the
+    /// agent can correct it. A verdict for another commit than the run reviewed keeps the comment and counts for nothing.
+    /// </summary>
+    public WorkflowResult Review(Guid runId, string? verdict, string? commit, string? comment)
+    {
+        var (run, error) = OpenFeatureRun(runId, AgentRunKind.Review);
+        if (run is null)
+        {
+            return WorkflowResult.Fail(error!);
+        }
+
+        ReviewVerdict? parsed = verdict?.Trim().ToLowerInvariant() switch
+        {
+            "approved" => ReviewVerdict.Approved,
+            "blocking" => ReviewVerdict.Blocking,
+            _ => null,
+        };
+        if (parsed is null)
+        {
+            return WorkflowResult.Fail("verdict must be \"approved\" or \"blocking\".");
+        }
+
+        if (string.IsNullOrWhiteSpace(comment))
+        {
+            return WorkflowResult.Fail("A comment is required.");
+        }
+
+        var named = commit?.Trim();
+        if (!Git.CommitHash.IsFull(named))
+        {
+            return WorkflowResult.Fail("commit must be the full hash of the commit you reviewed.");
+        }
+
+        var counts = Git.CommitHash.Same(named, run.ReviewedCommit);
+        var result = CloseReview(run, comment, counts ? parsed : null);
+        if (result.Ok && !counts)
+        {
+            var feature = db.Features.Single(f => f.Id == run.FeatureId);
+            _features.AddLog(feature, LogType.Comment, feature.Status,
+                $"The verdict of this review does not count: it names commit {named}, but the run was started for {run.ReviewedCommit ?? "no recorded commit"}.",
+                LogAuthor.DevCraft, systemResolved: true);
+            db.SaveChanges();
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Ends a review run with its comment and, when it gave one that counts, its verdict. Refused once while required reading
+    /// is not acknowledged (D2).
+    /// </summary>
+    private WorkflowResult CloseReview(AgentRun run, string comment, ReviewVerdict? verdict)
+    {
+        if (Validate(run, refuseOnce: true) is { } refusal)
         {
             return refusal;
         }
 
-        var result = _features.Comment(run.FeatureId!.Value, AuthorOf(run), content);
-        if (result.Ok && run.Kind is AgentRunKind.Review or AgentRunKind.Blocked)
+        var result = _features.Comment(run.FeatureId!.Value, AuthorOf(run), comment);
+        if (result.Ok)
         {
+            run.ReviewVerdict = verdict;
             MarkReported(run, AgentRunOutcome.Completed);
         }
 

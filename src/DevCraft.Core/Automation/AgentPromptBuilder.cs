@@ -153,6 +153,21 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
     /// The review of a local-only Feature (WI-143 R8.2, R8.3, D6): it runs in the Feature's own copy and reads the change
     /// with `git diff` and `git log`; it changes nothing in the repository and never runs `gh`.
     /// </summary>
+    /// <summary>The one way a review reports its verdict (WI-145 R8): bound to the exact commit the run was started for.</summary>
+    private static string ReviewReport(AgentRun run, string commit) => $$"""
+        Report with `POST /api/runs/{{run.Id}}/review`:
+        `{ "verdict": "approved", "commit": "{{commit}}", "comment": "...", "announce": "..." }`
+
+        - `verdict` is `approved` or `blocking`. Use `blocking` only when a finding must be fixed before this commit is merged.
+          With only non-blocking findings, or none, use `approved` and list them in the comment. If you could not review the
+          change, use `blocking` and say why: nothing but this verdict counts as an approval, whatever the comment says.
+        - `commit` is the full hash above, unchanged: the verdict counts for that commit only.
+        - `comment` is your review in Markdown: findings with file and line, severity, whether each is blocking, and suggested
+          fixes; say plainly if you found nothing.
+
+        That call ends your run.
+        """;
+
     private string BuildLocalReview(Feature feature, ReviewAgent agent, AgentRun run, string workingDirectory, LocalReview local)
     {
         var text = Header(run, workingDirectory);
@@ -174,13 +189,12 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
             Review the change in `{workingDirectory}` without switching branches: read it with
             `git diff {range}` and `git log {range}`,
             and read files at the feature tip with `git show {local.Tip}:<path>`.
-            Do not commit, merge, check out, push or change the working tree; this repository has no remote and the
-            operator merges it locally. Your review applies to commit `{local.Tip}` only.
+            Do not commit, merge, check out, push or change the working tree; this repository has no remote.
+            Your review applies to commit `{local.Tip}` only.
             """).AppendLine();
         text.AppendLine("## How to report").AppendLine();
         text.AppendLine($"""
-            Record your review as one Markdown comment with `POST /api/runs/{run.Id}/comment` (findings with file and
-            line, severity, and suggested fixes; say plainly if you found nothing). That call ends your run.
+            {ReviewReport(run, local.Tip)}
             """).AppendLine();
         Endpoints(text, run);
         return text.ToString();
@@ -372,7 +386,7 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
         switch (kind)
         {
             case AgentRunKind.Review:
-                text.AppendLine("You never block the Feature: `POST /api/runs/{runId}/block` is refused for review runs. Put unresolved questions in your one review comment (`POST /api/runs/{runId}/comment`), then end.");
+                text.AppendLine("You never block the Feature: `POST /api/runs/{runId}/block` is refused for review runs. Put unresolved questions in your one review comment, which your report carries, then end.");
                 break;
             case AgentRunKind.Blocked:
                 text.AppendLine("Answer only what you are authorized to answer from the requirements, documents, code, tests and log. Questions you cannot answer, or that need approval (scope, credentials, access, security policy, an irreversible action), get one actionable comment with `POST /api/runs/{runId}/comment` saying exactly what the operator must do; the Feature stays blocked and your run ends.");

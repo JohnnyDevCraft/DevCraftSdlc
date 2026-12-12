@@ -48,7 +48,7 @@ public sealed class LocalMerge(DevCraftDbContext db, ILocalGit git, IClock clock
 
     /// <summary>Why the tip is not bound: a review that did not complete names its reviewer (PR #16 review B1).</summary>
     private string NotReviewed(Feature feature, LocalMergeTarget target) =>
-        IncompleteReviews.Names(db, feature, target.Tip) is { Count: > 0 } names
+        IncompleteReviews.NotCompleted(db, feature, target.Tip) is { Count: > 0 } names
             ? LocalMergeText.ReviewIncomplete(target, names)
             : LocalMergeText.NotReviewed(target);
 

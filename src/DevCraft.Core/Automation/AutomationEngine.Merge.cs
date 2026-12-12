@@ -16,7 +16,9 @@ public sealed partial class AutomationEngine
     {
         foreach (var feature in ApprovalFeatures())
         {
-            _mergeStates.Record(feature, _merges.Decide(feature));
+            var input = _merges.Read(feature);
+            _mergeStates.RecordReviewers(feature, input.Reviewers);
+            _mergeStates.Record(feature, AutoMergeEvaluator.Evaluate(input));
         }
     }
 

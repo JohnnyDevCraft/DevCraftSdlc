@@ -45,6 +45,9 @@ public static class RunEndpoints
         runs.MapPost("/{id:guid}/comment", (Guid id, CommentRequest body, Reporter reporter) =>
             string.IsNullOrWhiteSpace(body.Comment) ? Task.FromResult(ApiResults.Bad("A comment is required.")) : reporter.Run(id, body.Announce, r => r.Comment(id, body.Comment!)));
 
+        runs.MapPost("/{id:guid}/review", (Guid id, ReviewReportRequest body, Reporter reporter) =>
+            reporter.Run(id, body.Announce, r => r.Review(id, body.Verdict, body.Commit, body.Comment)));
+
         runs.MapPost("/{id:guid}/unblock", (Guid id, CommentRequest body, Reporter reporter) =>
             reporter.Run(id, body.Announce, r => r.Unblock(id, body.Comment ?? "Resolved by the Blocked agent.")));
 

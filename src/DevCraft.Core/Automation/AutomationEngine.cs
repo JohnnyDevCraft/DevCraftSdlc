@@ -792,17 +792,20 @@ public sealed partial class AutomationEngine(
             // PR reviews count from the move to Approval; local reviews also only at the current tip (R8.5, D14).
             var runs = db.AgentRuns
                 .Where(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.Review && r.StartedAt >= feature.StatusChangedAt)
-                .Select(r => new { r.ReviewAgentId, r.ReviewedCommit, r.Outcome, r.StartedAt })
+                .Select(r => new { r.ReviewAgentId, r.ReviewedCommit, r.Outcome, r.ReviewVerdict, r.StartedAt })
                 .AsEnumerable()
                 .Where(r => local is null || r.ReviewedCommit == local.Tip)
                 .ToList();
             var completed = runs.Where(r => r.Outcome == AgentRunOutcome.Completed).Select(r => r.ReviewAgentId).ToHashSet();
 
             // Any run at the tip, whatever its outcome, stops a reviewer relaunching on every tick. After the operator's
-            // Run (PR #16 review B1) only completed runs, and runs started since the request, count for a local review.
+            // Run only an approval, and runs started since the request, count (PR #16 review B1, WI-145 R12).
             var retryFrom = local is not null && feature.RunRequested ? IncompleteReviews.RetryRequestedAt(db, feature) : null;
-            var attempted = runs.Where(r => retryFrom is null || r.Outcome == AgentRunOutcome.Completed || r.StartedAt >= retryFrom)
-                .Select(r => r.ReviewAgentId)
+            var attempted = runs.GroupBy(r => r.ReviewAgentId)
+                .Where(g => g.MaxBy(r => r.StartedAt) is { } latest
+                            && (retryFrom is null || latest.StartedAt >= retryFrom
+                                || latest is { Outcome: AgentRunOutcome.Completed, ReviewVerdict: ReviewVerdict.Approved }))
+                .Select(g => g.Key)
                 .ToHashSet();
             var agents = AgentSelector.ReviewAgentsFor(db, feature.ProjectId);
             var next = agents.FirstOrDefault(a => !attempted.Contains(a.Id));

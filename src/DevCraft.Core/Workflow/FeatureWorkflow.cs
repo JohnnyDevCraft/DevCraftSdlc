@@ -70,7 +70,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         }
 
         AddLog(feature, LogType.Complete, FeatureStatus.Implementation,
-            $"{Automation.LocalOnlyText.PrNotRequired}. Branch {branch} is reviewed against {baseBranch} and merged locally by the operator.", author);
+            $"{Automation.LocalOnlyText.PrNotRequired}. Branch {branch} is reviewed against {baseBranch} and merged locally.", author);
         SetStatus(feature, FeatureStatus.Approval);
         ResolutionBudget.Reset(feature);
         Save(feature);

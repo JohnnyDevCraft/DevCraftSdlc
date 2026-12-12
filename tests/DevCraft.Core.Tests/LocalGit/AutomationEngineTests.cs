@@ -284,7 +284,7 @@ public sealed class AutomationEngineTests : IDisposable
         using var _h = h;
         await h.Engine().TickAsync();
         var first = h.Context.AgentRuns.Single(r => r.FeatureId == feature.Id);
-        new AgentRunReporter(h.Context, h.Clock).Comment(first.Id, "Looks fine.");
+        new AgentRunReporter(h.Context, h.Clock).Review(first.Id, "approved", first.ReviewedCommit, "Looks fine.");
         h.Launcher.ExitAll();
         await h.Engine().TickAsync();
         h.Launcher.ExitAll(); // the second reviewer fails
@@ -303,7 +303,7 @@ public sealed class AutomationEngineTests : IDisposable
         var runs = h.Context.AgentRuns.Where(r => r.FeatureId == feature.Id).OrderBy(r => r.StartedAt).ToList();
         Assert.Equal(3, runs.Count);
         Assert.Equal(runs[1].ReviewAgentId, runs[2].ReviewAgentId);
-        new AgentRunReporter(h.Context, h.Clock).Comment(runs[2].Id, "Fine now.");
+        new AgentRunReporter(h.Context, h.Clock).Review(runs[2].Id, "approved", runs[2].ReviewedCommit, "Fine now.");
         h.Launcher.ExitAll();
         await h.Engine().TickAsync();
 
