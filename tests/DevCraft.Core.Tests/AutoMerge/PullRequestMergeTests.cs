@@ -143,6 +143,7 @@ public sealed class PullRequestMergeTests : IDisposable
     [Theory]
     [InlineData("head")]
     [InlineData("base")]
+    [InlineData("base-tip")]
     [InlineData("check")]
     [InlineData("late-check")]
     [InlineData("draft")]
@@ -162,6 +163,7 @@ public sealed class PullRequestMergeTests : IDisposable
             {
                 case "head": Pr.HeadCommit = NewHead; Pr.BranchTip = NewHead; break;
                 case "base": Pr.BehindBy = 1; break;
+                case "base-tip": Pr.BaseCommit = NewHead; break; // the branch still contains it, but the base is not the one decided on
                 case "check": Pr.Checks = [PullRequestJson.Run("build", "COMPLETED", "FAILURE")]; break;
                 case "late-check": Pr.Checks.Add(PullRequestJson.Run("late", "COMPLETED", "SUCCESS")); break;
                 case "draft": Pr.Draft = true; break;

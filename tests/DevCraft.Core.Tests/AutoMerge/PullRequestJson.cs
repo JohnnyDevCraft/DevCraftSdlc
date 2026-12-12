@@ -11,6 +11,7 @@ internal sealed class PullRequestJson
 
     public string State = "OPEN", Mergeable = "MERGEABLE", MergeState = "CLEAN", HeadRef = "feature/x", BaseRef = "main", DefaultBranch = "main";
     public string HeadCommit = Head;
+    public string BaseCommit = Base;
     public string? BranchTip = Head, ReviewDecision = null, Rollup = "SUCCESS", MergeCommit = null;
     public bool Draft = false, Fork = false, InQueue = false, AutoMerge = false;
     public int? BehindBy = 0;
@@ -53,7 +54,7 @@ internal sealed class PullRequestJson
                         ["headRef"] = BranchTip is null ? null : new JsonObject { ["target"] = new JsonObject { ["oid"] = BranchTip } },
                         ["baseRef"] = new JsonObject
                         {
-                            ["target"] = new JsonObject { ["oid"] = Base },
+                            ["target"] = new JsonObject { ["oid"] = BaseCommit },
                             ["compare"] = BehindBy is null ? null : new JsonObject { ["behindBy"] = BehindBy },
                         },
                         ["commits"] = new JsonObject
