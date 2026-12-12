@@ -72,6 +72,7 @@ public sealed class MergeStateStore(DevCraftDbContext db, IClock clock)
         state.Status = decision.Status;
         state.ReasonCode = decision.Reason.Code;
         state.ReasonText = decision.Reason.Text;
+        state.NeedsPerson = decision.Reason.NeedsPerson;
         if (changed)
         {
             new FeatureWorkflow(db, clock).AddLog(feature, LogType.Comment, feature.Status,
@@ -80,6 +81,15 @@ public sealed class MergeStateStore(DevCraftDbContext db, IClock clock)
 
         db.SaveChanges();
         return changed;
+    }
+
+    /// <summary>Forgets a refused or unknown merge request, so the same commit may be tried again (R49). The caller saves.</summary>
+    public static void ClearStop(FeatureMergeState state)
+    {
+        state.ExpectedHead = null;
+        state.RequestedAt = null;
+        state.RequestOutcome = null;
+        state.RequestError = null;
     }
 
     /// <summary>
@@ -103,6 +113,7 @@ public sealed class MergeStateStore(DevCraftDbContext db, IClock clock)
         state.Status = reason.Status;
         state.ReasonCode = reason.Code;
         state.ReasonText = reason.Text;
+        state.NeedsPerson = false;
         state.NextPollAt = null;
     }
 }

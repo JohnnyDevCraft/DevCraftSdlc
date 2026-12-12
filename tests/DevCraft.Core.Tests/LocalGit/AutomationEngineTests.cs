@@ -295,7 +295,7 @@ public sealed class AutomationEngineTests : IDisposable
         var workflow = new FeatureWorkflow(h.Context, h.Clock);
         Assert.True(workflow.CanRun(feature.Id).Ok);
         h.Clock.Advance(TimeSpan.FromMinutes(1));
-        workflow.RequestReviewRetry(h.Context.Features.Single(f => f.Id == feature.Id), LogAuthor.Operator);
+        workflow.RequestApprovalRun(h.Context.Features.Single(f => f.Id == feature.Id), LogAuthor.Operator);
         Assert.Contains(h.Context.FeatureLogs, l => l.FeatureId == feature.Id && l.Content!.StartsWith(IncompleteReviews.RetryPrefix + " Reviewer 1", StringComparison.Ordinal));
         h.Clock.Advance(TimeSpan.FromMinutes(1));
         await h.Engine().TickAsync();

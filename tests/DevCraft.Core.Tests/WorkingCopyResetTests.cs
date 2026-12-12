@@ -506,4 +506,20 @@ public class WorkingCopyResetTests : IDisposable
 
         Assert.False(reset.Changed);
     }
+
+    /// <summary>TEST-308 (WI-145 R12): a copy being prepared for a review has no run yet, and is held all the same.</summary>
+    [Fact]
+    public void ACopyReservedForAReviewIsHeld()
+    {
+        var feature = AddFeature(_web, null, 1, FeatureStatus.Approval);
+        var folders = new ReviewFolders();
+        folders.TryReserve(feature.Id, _apiCopy.Id, _apiPath, "1111111111111111111111111111111111111111");
+        _git.Branches[_apiPath] = "main";
+        var reset = new WorkingCopyReset(_db, _git, "", _clock, _ => { }, folders);
+
+        Assert.NotEmpty(reset.Preview(_apiCopy.Id)!.Holders);
+        Assert.False(reset.Reset(_apiCopy.Id, true, null).Ok);
+        Assert.False(reset.UpdateFromRemote(_apiCopy.Id).Ok);
+        Assert.Contains(new RepoGroupDetails(_db, _git, "", folders).Build(_group.Id)!.Repos.Single(r => r.RepoId == _apiCopy.Id).Holders, _ => true);
+    }
 }

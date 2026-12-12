@@ -145,7 +145,8 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
     /// The Run rule (UI-9, UI-16): only an idle, open Feature outside Approval waits for the operator's Run. Changes
     /// nothing; the caller sets the run request.
     /// </summary>
-    public WorkflowResult CanRun(Guid featureId)
+    /// <param name="reviewsOnly">A Manager directive: in Approval it may only relaunch reviews (WI-145 R40).</param>
+    public WorkflowResult CanRun(Guid featureId, bool reviewsOnly = false)
     {
         var feature = Load(featureId);
         if (feature is null)
@@ -153,23 +154,36 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail("Feature not found.");
         }
 
-        // In Approval, Run only relaunches local reviews that ended without completing (PR #16 review B1).
-        var approvalRetry = feature.Status == FeatureStatus.Approval && !feature.RunRequested
-                            && !db.AgentRuns.Any(r => r.FeatureId == featureId && r.EndedAt == null)
-                            && IncompleteReviews.Names(db, feature).Count > 0;
-        return feature.IsActive || !FeatureLifecycle.IsOpen(feature.Status) || (feature.Status == FeatureStatus.Approval && !approvalRetry)
+        return feature.IsActive || !FeatureLifecycle.IsOpen(feature.Status)
+                                || (feature.Status == FeatureStatus.Approval && !ApprovalRun.Offered(db, feature, reviewsOnly))
             ? WorkflowResult.Fail("This Feature is not waiting for the operator.")
             : WorkflowResult.Success;
     }
 
     /// <summary>
-    /// The operator's Run on a Feature in Approval (PR #16 review B1): records which reviews run again and asks the loop to
-    /// relaunch them. The caller checked <see cref="CanRun"/>.
+    /// Run on a Feature in Approval (WI-145 R49): records which reviews run again and asks the loop to relaunch them, clears a
+    /// stopped merge unless <paramref name="reviewsOnly"/>, and has the current state read again at once. The caller checked
+    /// <see cref="CanRun"/>.
     /// </summary>
-    public void RequestReviewRetry(Feature feature, LogAuthor author)
+    public void RequestApprovalRun(Feature feature, LogAuthor author, bool reviewsOnly = false)
     {
-        AddLog(feature, LogType.Comment, FeatureStatus.Approval, IncompleteReviews.RetryText(IncompleteReviews.Names(db, feature)), author);
-        feature.RunRequested = true;
+        if (ApprovalRun.Reviewers(db, feature) is { Count: > 0 } names)
+        {
+            AddLog(feature, LogType.Comment, FeatureStatus.Approval, IncompleteReviews.RetryText(names), author);
+            feature.RunRequested = true;
+        }
+
+        if (AutoMerge.MergeStateStore.Find(db, feature.Id) is { } state)
+        {
+            if (!reviewsOnly && ApprovalRun.MergeStopped(db, feature))
+            {
+                AddLog(feature, LogType.Comment, FeatureStatus.Approval, "The operator asked DevCraft to try the automatic merge again.", author, systemResolved: true);
+                AutoMerge.MergeStateStore.ClearStop(state);
+            }
+
+            state.NextPollAt = null;
+        }
+
         db.SaveChanges();
     }
 

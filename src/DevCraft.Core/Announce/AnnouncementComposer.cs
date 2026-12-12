@@ -107,6 +107,10 @@ public static class AnnouncementComposer
             utterance.Outcome($"Automatic resolution stopped{about}.");
             utterance.Then(DecisionNeeded);
         }
+        else if (events.Any(e => e.Fact == AnnouncementFact.MergeNeedsPerson))
+        {
+            utterance.Outcome($"The merge{about} needs a person.");
+        }
         else if (events.FirstOrDefault(e => e.Fact == AnnouncementFact.ReportAccepted) is { } report)
         {
             ReportOutcome(report, about, next, input.SlotsFull, utterance);

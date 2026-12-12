@@ -52,7 +52,7 @@ internal sealed class EngineHarness : IDisposable
     public ReviewFolders Folders { get; } = new();
 
     /// <summary>The poll step over this harness, with <see cref="Shell"/> as <c>gh</c>.</summary>
-    public PullRequestStep Step(IEngineGate? gate = null) => new(gate ?? new AutoMerge.HarnessGate(this), new PullRequestMonitor(Shell, Directory.Path), Git, Log);
+    public PullRequestStep Step(IEngineGate? gate = null) => new(gate ?? new AutoMerge.HarnessGate(this), new PullRequestMonitor(Shell, Directory.Path), new PullRequestMerger(Shell, Directory.Path), Git, Log);
 
     /// <summary>Makes a Feature's pull request read and its review copy ready, as the poll step does.</summary>
     public async Task PollAsync(Feature feature, string branch = "feature/x")

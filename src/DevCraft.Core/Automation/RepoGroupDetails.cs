@@ -8,9 +8,9 @@ namespace DevCraft.Core.Automation;
 /// <see cref="RepoAvailability.Evaluate"/> (never the cloning check) and holders from <see cref="RepoAvailability.Holders"/>,
 /// so the view and the allocator agree. Each copy's Git reads are isolated: a failure marks that row only.
 /// </summary>
-public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, string baseBranch)
+public sealed class RepoGroupDetails(DevCraftDbContext db, IGitInspector git, string baseBranch, ReviewFolders? reviewFolders = null)
 {
-    private readonly RepoAvailability _availability = new(db, git, baseBranch);
+    private readonly RepoAvailability _availability = new(db, git, baseBranch, reviewFolders: reviewFolders);
 
     public RepoGroupDetailsView? Build(Guid groupId)
     {

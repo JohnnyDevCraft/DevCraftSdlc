@@ -29,7 +29,27 @@ public sealed class AutoMergeViews(AutomationOptions options, IGitInspector git,
         }
 
         var (project, service) = (feature.Project.AutoMerge, master.Enabled);
-        return (new AutoMergeView(state.Status, state.ReasonText, project && service, AutoMergeReasons.SwitchText(project, service)),
-            [new AutoMergeReasonView(state.ReasonCode ?? "", state.ReasonText ?? "")]);
+        var reasons = new List<AutoMergeReasonView> { new(state.ReasonCode ?? "", state.ReasonText ?? "") };
+        if (CleanupOf(db, feature) is { } cleanup)
+        {
+            reasons.Add(cleanup);
+        }
+
+        return (new AutoMergeView(state.Status, string.Join(" ", reasons.Select(r => r.Text)), project && service, AutoMergeReasons.SwitchText(project, service)), reasons);
+    }
+
+    /// <summary>What is left to do with the Feature's copy (R43). Nothing once another Feature used that copy: its state is no longer this one's.</summary>
+    private static AutoMergeReasonView? CleanupOf(DevCraftDbContext db, Feature feature)
+    {
+        var repo = db.Repos.Find(feature.RepoId);
+        if (repo is null || repo.CleanupStatus == RepoCleanupStatus.None
+            || db.Features.Any(f => f.RepoId == feature.RepoId && f.Id != feature.Id && f.StatusChangedAt > feature.StatusChangedAt))
+        {
+            return null;
+        }
+
+        return repo.CleanupStatus == RepoCleanupStatus.Failed
+            ? new AutoMergeReasonView("cleanup-failed", $"Its working copy could not be cleaned up: {repo.CleanupError}")
+            : new AutoMergeReasonView("cleanup-pending", "Its working copy is waiting to be cleaned up.");
     }
 }

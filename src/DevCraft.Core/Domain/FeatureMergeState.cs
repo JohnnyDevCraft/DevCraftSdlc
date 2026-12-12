@@ -17,6 +17,9 @@ public class FeatureMergeState
     /// <summary>That reason's text as it was last decided, for readers that do not evaluate, such as the manifest.</summary>
     public string? ReasonText { get; set; }
 
+    /// <summary>Whether that reason waits for a person; an announcement is made only when this becomes true (R44).</summary>
+    public bool NeedsPerson { get; set; }
+
     /// <summary>The pull request head the last read saw.</summary>
     public string? HeadCommit { get; set; }
 

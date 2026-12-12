@@ -57,7 +57,7 @@ public sealed class PullRequestStepTests : IDisposable
         var preparedUnderLock = true;
         _h.Git.OnPrepare = _ => preparedUnderLock = gate.Held;
 
-        await new PullRequestStep(gate, new PullRequestMonitor(shell, _h.Directory.Path), _h.Git, _h.Log).RunAsync();
+        await new PullRequestStep(gate, new PullRequestMonitor(shell, _h.Directory.Path), new PullRequestMerger(_h.Shell, _h.Directory.Path), _h.Git, _h.Log).RunAsync();
 
         Assert.False(Assert.Single(shell.Held));
         Assert.False(preparedUnderLock);
@@ -74,7 +74,7 @@ public sealed class PullRequestStepTests : IDisposable
             return false;
         });
 
-        var report = await new PullRequestStep(gate, new PullRequestMonitor(shell, _h.Directory.Path), _h.Git, _h.Log).RunAsync();
+        var report = await new PullRequestStep(gate, new PullRequestMonitor(shell, _h.Directory.Path), new PullRequestMerger(_h.Shell, _h.Directory.Path), _h.Git, _h.Log).RunAsync();
 
         Assert.False(report.Changed);
         Assert.Empty(_h.Context.FeatureMergeStates);
@@ -85,7 +85,7 @@ public sealed class PullRequestStepTests : IDisposable
     {
         var release = new TaskCompletionSource();
         var shell = new SlowShell(release.Task);
-        var step = new PullRequestStep(new HarnessGate(_h), new PullRequestMonitor(shell, _h.Directory.Path), _h.Git, _h.Log);
+        var step = new PullRequestStep(new HarnessGate(_h), new PullRequestMonitor(shell, _h.Directory.Path), new PullRequestMerger(_h.Shell, _h.Directory.Path), _h.Git, _h.Log);
 
         var first = step.RunAsync();
         Assert.Same(PullRequestStepReport.Nothing, await step.RunAsync());

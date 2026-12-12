@@ -43,10 +43,10 @@ public static class CatalogEndpoints
         });
         MapRepoGroupLock(app);
         // The group's copies with live Git state and holders (Req 21-22). Read-only, outside the gate; never clones.
-        app.MapGet("/api/repo-groups/{id:guid}/details", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, IGitInspector git, AutomationOptions options) =>
+        app.MapGet("/api/repo-groups/{id:guid}/details", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, IGitInspector git, AutomationOptions options, ReviewFolders folders) =>
         {
             await using var db = await factory.CreateDbContextAsync();
-            var details = new RepoGroupDetails(db, git, options.BaseBranch).Build(id);
+            var details = new RepoGroupDetails(db, git, options.BaseBranch, folders).Build(id);
             return details is null ? ApiResults.NotFound(nameof(RepoGroup)) : Results.Ok(details);
         });
         MapRepoReset(app);
@@ -207,13 +207,13 @@ public static class CatalogEndpoints
     /// </summary>
     private static void MapRepoReset(WebApplication app)
     {
-        app.MapGet("/api/repos/{id:guid}/reset-preview", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, IGitInspector git, AutomationOptions options) =>
+        app.MapGet("/api/repos/{id:guid}/reset-preview", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, IGitInspector git, AutomationOptions options, ReviewFolders folders) =>
         {
             await using var db = await factory.CreateDbContextAsync();
-            var preview = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { }).Preview(id);
+            var preview = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { }, folders).Preview(id);
             return preview is null ? ApiResults.NotFound(nameof(Repo)) : Results.Ok(preview);
         });
-        app.MapPost("/api/repos/{id:guid}/reset", async (Guid id, RepoResetRequest? body, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        app.MapPost("/api/repos/{id:guid}/reset", async (Guid id, RepoResetRequest? body, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options, ReviewFolders folders) =>
         {
             var outcome = await coordinator.WithEngineAsync((engine, db) =>
             {
@@ -222,14 +222,14 @@ public static class CatalogEndpoints
                     return null;
                 }
 
-                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, featureId => engine.StopRuns(featureId, null));
+                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, featureId => engine.StopRuns(featureId, null), folders);
                 var result = reset.Reset(id, body?.Confirmed == true, body?.ExpectedFeatureIds);
                 engine.LogCleanupChanges(reset.Report);
                 return new RepoCommandOutcome(result, reset.Changed);
             }, CancellationToken.None);
             return RepoChanged(id, outcome, coordinator, events);
         });
-        app.MapPost("/api/repos/{id:guid}/cleanup/retry", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        app.MapPost("/api/repos/{id:guid}/cleanup/retry", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options, ReviewFolders folders) =>
         {
             var outcome = await coordinator.WithEngineAsync((engine, db) =>
             {
@@ -238,7 +238,7 @@ public static class CatalogEndpoints
                     return null;
                 }
 
-                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { });
+                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { }, folders);
                 var result = reset.Retry(id);
                 engine.LogCleanupChanges(reset.Report);
                 return new RepoCommandOutcome(result, reset.Changed);
@@ -246,7 +246,7 @@ public static class CatalogEndpoints
             return RepoChanged(id, outcome, coordinator, events);
         });
         // Update from remote (Beta 12 R4.6): fast-forward only, inside the gate so the allocator never sees it mid-pull.
-        app.MapPost("/api/repos/{id:guid}/update", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options) =>
+        app.MapPost("/api/repos/{id:guid}/update", async (Guid id, TickCoordinator coordinator, EventHub events, IGitInspector git, AutomationOptions options, ReviewFolders folders) =>
         {
             var outcome = await coordinator.WithEngineAsync((_, db) =>
             {
@@ -255,7 +255,7 @@ public static class CatalogEndpoints
                     return null;
                 }
 
-                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { });
+                var reset = new WorkingCopyReset(db, git, options.BaseBranch, SystemClock.Instance, _ => { }, folders);
                 var result = reset.UpdateFromRemote(id);
                 return new RepoCommandOutcome(result, reset.Changed);
             }, CancellationToken.None);

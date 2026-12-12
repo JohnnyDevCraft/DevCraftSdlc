@@ -97,10 +97,11 @@ public sealed partial class AutomationEngine
         {
             state.HeadCommit = snapshot.HeadCommit;
             state.HeadSeenAt = clock.UtcNow;
-            state.ExpectedHead = null;
-            state.RequestedAt = null;
-            state.RequestOutcome = null;
-            state.RequestError = null;
+            ForgetRequest(state);
+        }
+        else
+        {
+            SettleRequest(state, before, snapshot);
         }
 
         state.PreviousChecks = newHead ? null : before?.CheckNames();

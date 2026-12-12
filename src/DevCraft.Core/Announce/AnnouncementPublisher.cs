@@ -79,6 +79,9 @@ public sealed class AnnouncementPublisher(IServiceActivityLog? log = null) : IAn
                     return item.RunId is not { } runId || _reportedRuns.Add(runId);
                 case AnnouncementFact.ResolverEscalated:
                     return _escalations.Add((item.FeatureId ?? item.WorkItemId, item.EscalatedAt));
+                // Saved only when it becomes true, so each one is new.
+                case AnnouncementFact.MergeNeedsPerson:
+                    return true;
                 default:
                     var entity = item.FeatureId ?? item.WorkItemId;
                     var transition = item.IsWorkItemChange

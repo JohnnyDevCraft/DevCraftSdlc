@@ -72,4 +72,31 @@ public sealed class AutoMergeContractTests : IDisposable
         Assert.Null(detail["card"]!["autoMerge"]);
         Assert.Null(detail["autoMergeReasons"]);
     }
+
+    /// <summary>TEST-410 (R42, R43): the merge status stays after completion, with what is left to clean up.</summary>
+    [Theory]
+    [InlineData(RepoCleanupStatus.None, "Merged by DevCraft.")]
+    [InlineData(RepoCleanupStatus.Pending, "waiting to be cleaned up")]
+    [InlineData(RepoCleanupStatus.Failed, "uncommitted changes")]
+    public async Task ACompletedFeatureKeepsItsMergeAndShowsItsCleanup(RepoCleanupStatus cleanup, string text)
+    {
+        var id = Seed(FeatureStatus.Complete);
+        _factory.WithDb(db =>
+        {
+            var feature = db.Features.Single(f => f.Id == id);
+            feature.Repo = new Repo
+            {
+                ProjectId = feature.ProjectId, RepoGroup = new RepoGroup { Name = "G" + id, SortOrder = Random.Shared.Next(100, 90000), Path = "/nowhere/" + id }, FolderName = "r",
+                CleanupStatus = cleanup, CleanupError = cleanup == RepoCleanupStatus.Failed ? "It has uncommitted changes." : null,
+            };
+            db.Add(feature.Repo);
+            db.FeatureMergeStates.Add(new FeatureMergeState { FeatureId = id, Status = AutoMergeStatus.Merged, ReasonCode = "merged", ReasonText = "Merged by DevCraft." });
+            return db.SaveChanges();
+        });
+
+        var merge = (await Detail(id))["card"]!["autoMerge"]!;
+
+        Assert.StartsWith("Merged by DevCraft.", merge["reason"]!.GetValue<string>());
+        Assert.Contains(text, merge["reason"]!.GetValue<string>());
+    }
 }

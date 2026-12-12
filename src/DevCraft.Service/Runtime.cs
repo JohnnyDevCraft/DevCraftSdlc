@@ -184,7 +184,7 @@ public sealed class TickCoordinator(
     {
         try
         {
-            var step = _pullRequests ??= new PullRequestStep(this, _monitor, git, log);
+            var step = _pullRequests ??= new PullRequestStep(this, _monitor, new PullRequestMerger(shell, options.DataFolder), git, log);
             var report = await step.RunAsync(_stopPolls.Token);
             if (report.Changed)
             {
