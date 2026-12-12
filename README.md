@@ -132,6 +132,10 @@ instructions, stops it when the run ends, and closes the window. Stopping the se
 See [Agent terminals](docs/terminals.md) for the supported terminals, the Default terminal setting, how runs end and
 the smoke runbook.
 
+Automatic merge (off by default) lets DevCraft merge a Feature after every reviewer approved it and the build and tests
+passed for that commit. It needs the master switch in Settings and the switch of the Project; see
+[Automatic merge](docs/auto-merge.md) for the rules, each status and the limits.
+
 DevCraft Announce (off by default) speaks status changes aloud through the operating system's own speech. Turn it on in
 Settings > DevCraft Announce; see [DevCraft Announce](docs/announce.md) for what it says, the per-platform requirements
 and the smoke tests.
