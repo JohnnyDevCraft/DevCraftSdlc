@@ -176,6 +176,8 @@ public static class SchemaUpgrader
         12 => SchemaV13.Columns.Select(c => (c.Table, c.Name, c.Add(provider, c.Table, c.Name))),
         // Version 14 (WI-143): Repo Group lock, local merge record and reviewed commits. No data step: defaults suffice.
         13 => SchemaV14.Columns.Select(c => (c.Table, c.Name, c.Add(provider, c.Table, c.Name))),
+        // Version 15 (WI-145): automatic merge switch, review verdicts and agent roles. No data step: defaults suffice.
+        14 => SchemaV15.Columns.Select(c => (c.Table, c.Name, c.Add(provider, c.Table, c.Name))),
         _ => [],
     };
 
@@ -194,6 +196,8 @@ public static class SchemaUpgrader
         10 => ["ManagerSyncSettings", "ManagerSyncStates", "ManagerSyncRecords", "ManagerDirectiveJournal"],
         // Version 13 (WI-132): what each agent run retrieved and acknowledged (R4.5).
         12 => [SchemaV13.RunResourcesTable],
+        // Version 15 (WI-145): the merge state of each Feature and the commands of Build & Test runs.
+        14 => SchemaV15.Tables,
         _ => [],
     };
 

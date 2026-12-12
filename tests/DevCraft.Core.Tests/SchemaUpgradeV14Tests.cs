@@ -48,7 +48,7 @@ public class SchemaUpgradeV14Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(14, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             Assert.Equal(["first", "second"], context.RepoGroups.OrderBy(g => g.SortOrder).Select(g => g.Name));
             Assert.All(context.RepoGroups.ToList(), g => Assert.False(g.IsLocked));
             var feature = context.Features.Single(f => f.Id == featureId);
@@ -81,7 +81,7 @@ public class SchemaUpgradeV14Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(14, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             var shape = SchemaShapes.Describe(context);
             foreach (var (table, name, _) in SchemaV14.Columns)
             {
@@ -124,7 +124,7 @@ public class SchemaUpgradeV14Tests
             Assert.Equal(0, DatabaseStartup.Initialize(context, new StringWriter(), new RecordingServiceLog(), new FakeClock()));
         }
 
-        var backup = Assert.Single(Directory.GetFiles(directory.Path, "devcraft.db.pre-v14-*"));
+        var backup = Assert.Single(Directory.GetFiles(directory.Path, $"devcraft.db.pre-v{DatabaseInitializer.CurrentSchemaVersion}-*"));
         using var connection = new SqliteConnection($"Data Source={backup};Mode=ReadOnly;Pooling=False");
         connection.Open();
         using var command = connection.CreateCommand();
