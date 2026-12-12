@@ -131,6 +131,23 @@ public sealed class AgentsScreenTests
         Assert.DoesNotContain("Active", console.SelectTitles);
     }
 
+    /// <summary>TEST-503 (WI-145 R32): Build &amp; Test is a role of its own, with no step and no gate.</summary>
+    [Fact]
+    public void ABuildTestAgentSendsItsRoleAndNoGate()
+    {
+        var (api, _) = Service();
+        var console = new FakeConsoleInteraction([], ["Claude Code", "sonnet", "(default)", "(all projects)", AgentListScreen.BuildTest]);
+        console.EnqueueNavigation(NavigationIntent.New);
+        console.EnqueueFieldEdit(new Dictionary<string, string> { ["name"] = "Builder" });
+
+        new AgentListScreen(CliSessions.Create(api, console), AgentListKind.Step).Run();
+
+        var body = JsonNode.Parse(api.Sent("POST", "/api/agents").Single().Body!)!;
+        Assert.Equal("BuildTest", body["role"]!.GetValue<string>());
+        Assert.False(body["gated"]!.GetValue<bool>());
+        Assert.DoesNotContain(AgentListScreen.GatedTitle, console.SelectTitles);
+    }
+
     [Fact]
     public void DeleteInUseShowsRefusal()
     {

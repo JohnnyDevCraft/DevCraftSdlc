@@ -121,4 +121,20 @@ public sealed class AutoMergeCliTests
         Assert.False(outcome.Saved);
         Assert.DoesNotContain(console.StatusMessages, m => m.StartsWith("Settings saved", StringComparison.Ordinal));
     }
+
+    /// <summary>TEST-515 (R34, R42): the evidence reads the same as in the desktop app, also once the Feature is Complete.</summary>
+    [Fact]
+    public void DetailShowsTheBuildAndTestEvidence()
+    {
+        string file = Path.Combine(SourceTree.Root(), "tests", "fixtures", "validation-display.json");
+        foreach (JsonNode? row in JsonNode.Parse(File.ReadAllText(file))!["rows"]!.AsArray())
+        {
+            var validation = row!["validation"].Deserialize<ValidationView>(DevCraftApiClient.Json)!;
+            string[] lines = [.. row["lines"]!.AsArray().Select(l => l!.GetValue<string>())];
+
+            Assert.Equal(lines, ValidationLines.Of(validation));
+            string detail = FeatureDetailView.Render(BoardTestData.Detail(BoardTestData.Card("Solo", FeatureStatus.Complete)) with { Validation = validation });
+            Assert.All(lines, l => Assert.Contains(l, detail, StringComparison.Ordinal));
+        }
+    }
 }

@@ -57,7 +57,8 @@ public static class FeatureEndpoints
                 feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new FeatureDocView(d.Id, d.Type, d.FileName, d.Contents)).ToList(),
                 AgentLogs(feature),
                 await db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == id).OrderByDescending(r => r.StartedAt).ToListAsync(),
-                merge?.Reasons));
+                merge?.Reasons,
+                ValidationView.Of(db, feature, DateTime.UtcNow)));
         });
 
         features.MapGet("/{id:guid}/export", async (Guid id, IDbContextFactory<DevCraftDbContext> factory) =>

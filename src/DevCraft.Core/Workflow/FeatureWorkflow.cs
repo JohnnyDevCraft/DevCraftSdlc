@@ -173,14 +173,14 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             feature.RunRequested = true;
         }
 
+        if (!reviewsOnly && ApprovalRun.MergeStopped(db, feature))
+        {
+            AddLog(feature, LogType.Comment, FeatureStatus.Approval, "The operator asked DevCraft to try the automatic merge again.", author, systemResolved: true);
+            ApprovalRun.ClearStop(db, feature);
+        }
+
         if (AutoMerge.MergeStateStore.Find(db, feature.Id) is { } state)
         {
-            if (!reviewsOnly && ApprovalRun.MergeStopped(db, feature))
-            {
-                AddLog(feature, LogType.Comment, FeatureStatus.Approval, "The operator asked DevCraft to try the automatic merge again.", author, systemResolved: true);
-                AutoMerge.MergeStateStore.ClearStop(state);
-            }
-
             state.NextPollAt = null;
         }
 

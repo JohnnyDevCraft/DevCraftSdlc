@@ -10,4 +10,5 @@ public sealed record FeatureDetailResponse(
     IReadOnlyList<FeatureDocView> Docs,
     IReadOnlyList<FeatureLogView> Logs,
     IReadOnlyList<AgentRun> Runs,
-    IReadOnlyList<AutoMergeReasonView>? AutoMergeReasons = null);
+    IReadOnlyList<AutoMergeReasonView>? AutoMergeReasons = null,
+    ValidationView? Validation = null);

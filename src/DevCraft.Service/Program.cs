@@ -72,6 +72,10 @@ builder.Services.AddSingleton<DevCraft.Core.Git.ILocalGit, DevCraft.Core.Git.Loc
 builder.Services.AddSingleton<DevCraft.Core.Library.ILibraryRepoFetcher>(sp => new DevCraft.Core.Library.GitHubLibraryFetcher(sp.GetRequiredService<IShellRunner>()));
 builder.Services.AddSingleton<PullRequestService>();
 builder.Services.AddSingleton<ReviewFolders>();
+builder.Services.AddSingleton(sp => new ValidationCommandRunner(
+    sp.GetRequiredService<IShellRunner>(),
+    sp.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<DevCraftDbContext>>().CreateDbContext,
+    sp.GetRequiredService<AutomationOptions>(), DevCraft.Core.SystemClock.Instance, sp.GetRequiredService<IServiceActivityLog>()));
 builder.Services.AddSingleton<EventHub>();
 builder.Services.AddSingleton<DevCraft.Core.Workflow.AutoMerge.IAutoMergeSwitch>(_ => new ServiceAutoMergeSwitch(environment));
 builder.Services.AddAnnounce(environment);
@@ -250,6 +254,7 @@ app.MapPost("/api/service/stop", (HttpContext context, IHostApplicationLifetime 
 app.MapPost("/api/loop/tick", async (TickCoordinator tick) => Results.Ok(await tick.TickAsync(false, CancellationToken.None)));
 
 RunEndpoints.Map(app);
+ValidationEndpoints.Map(app);
 FeatureEndpoints.Map(app);
 RetrievalEndpoints.Map(app);
 WorkItemEndpoints.Map(app);

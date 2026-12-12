@@ -43,8 +43,13 @@ public sealed class AutoMergeReader(DevCraftDbContext db, AutomationOptions opti
                 : evidence;
         }
 
+        if (local is not null)
+        {
+            return new LocalEvidence(db, options, localGit).Of(feature, local);
+        }
+
         // With a remote and no pull request there is nothing DevCraft may merge (R32).
-        return local is null && feature.Repo is { } repo && git.Remotes(WorkingCopyAllocator.PathOf(repo)) is { Ok: true, LocalOnly: false }
+        return feature.Repo is { } repo && git.Remotes(WorkingCopyAllocator.PathOf(repo)) is { Ok: true, LocalOnly: false }
             ? new MergeEvidence(null, false, [PullRequestReasons.NoPullRequest])
             : null;
     }

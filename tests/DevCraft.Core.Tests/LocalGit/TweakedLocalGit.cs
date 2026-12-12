@@ -55,4 +55,20 @@ public sealed class TweakedLocalGit : ILocalGit
     public string? SecondParent(string path, string commit) => _inner.SecondParent(path, commit);
 
     public bool HasIdentity(string path) => Identity?.Invoke(path) ?? _inner.HasIdentity(path);
+
+    public string? TreeOf(string path, string commit) => _inner.TreeOf(path, commit);
+
+    public bool HasTrackedChanges(string path) => _inner.HasTrackedChanges(path);
+
+    public GitResult AddMergedWorktree(string path, string folder, string tree, string baseCommit, string featureCommit)
+    {
+        Writes.Add("worktree add");
+        return _inner.AddMergedWorktree(path, folder, tree, baseCommit, featureCommit);
+    }
+
+    public GitResult RemoveWorktree(string path, string folder)
+    {
+        Writes.Add("worktree remove");
+        return _inner.RemoveWorktree(path, folder);
+    }
 }

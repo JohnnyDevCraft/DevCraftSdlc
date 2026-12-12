@@ -113,7 +113,8 @@ public sealed class TickCoordinator(
     IShellRunner shell,
     Core.Git.ILocalGit localGit,
     Core.Workflow.AutoMerge.IAutoMergeSwitch autoMerge,
-    ReviewFolders reviewFolders) : IEngineGate
+    ReviewFolders reviewFolders,
+    ValidationCommandRunner validations) : IEngineGate
 {
     /// <summary>The fewest minutes between automatic agent rescans when the built-in agent does not resolve (TASK-018).</summary>
     public static readonly TimeSpan RescanInterval = TimeSpan.FromMinutes(10);
@@ -178,7 +179,7 @@ public sealed class TickCoordinator(
     /// Starts the pull request step (WI-145 R13) and does not wait for it: GitHub may take its time, the loop may not. A step
     /// that is still running makes this one do nothing. <see cref="LoopService"/> calls it after each pass.
     /// </summary>
-    public void StartPullRequestStep() => _ = Task.Run(RunPullRequestStepAsync);
+    public Task StartPullRequestStep() => Task.Run(RunPullRequestStepAsync);
 
     private async Task RunPullRequestStepAsync()
     {
@@ -299,7 +300,7 @@ public sealed class TickCoordinator(
     }
 
     private AutomationEngine NewEngine(DevCraftDbContext db) =>
-        new(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log, localGit, autoMerge, reviewFolders);
+        new(db, options, SystemClock.Instance, launcher, sessions, git, pullRequests, new AgentPromptBuilder(options), log, localGit, autoMerge, reviewFolders, validations);
 
     private static string Join(IReadOnlyCollection<string> names) => names.Count == 0 ? "none" : string.Join(", ", names);
 
@@ -383,7 +384,7 @@ public sealed class LoopService(TickCoordinator coordinator, ServiceEnvironment 
         while (!stoppingToken.IsCancellationRequested)
         {
             await coordinator.TickAsync(startup, stoppingToken);
-            coordinator.StartPullRequestStep();
+            _ = coordinator.StartPullRequestStep();
             startup = false;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             timeout.CancelAfter(interval);

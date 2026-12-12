@@ -1,0 +1,97 @@
+{
+  "description": "WI-145 R34, R42: Build & Test evidence as the API returns it and the lines both clients show. Read by validation-evidence.component.spec.ts (UI) and AutoMergeCliTests (CLI).",
+  "rows": [
+    {
+      "name": "Passed",
+      "validation": {
+        "head": "1111111111111111111111111111111111111111",
+        "baseBranch": "main",
+        "baseCommit": "2222222222222222222222222222222222222222",
+        "passed": true,
+        "reason": null,
+        "testsPassed": 12,
+        "testsFailed": 0,
+        "commands": [
+          {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "kind": "build",
+            "command": "make build",
+            "status": "exited",
+            "exitCode": 0,
+            "durationSeconds": 12.3,
+            "logPath": "/data/validation-logs/a.log",
+            "logAvailable": true
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000000002",
+            "kind": "test",
+            "command": "make test",
+            "status": "exited",
+            "exitCode": 0,
+            "durationSeconds": 80,
+            "logPath": "/data/validation-logs/a.log",
+            "logAvailable": true
+          }
+        ]
+      },
+      "lines": [
+        "Build & Test passed.",
+        "Commit 1111111 merged with main 2222222.",
+        "The agent chose these commands. DevCraft ran them and recorded the results.",
+        "build: make build: exit code 0, 12.3 s",
+        "Log: /data/validation-logs/a.log",
+        "test: make test: exit code 0, 80 s",
+        "Log: /data/validation-logs/a.log",
+        "Tests reported by the agent: 12 passed, 0 failed. DevCraft did not check these counts."
+      ]
+    },
+    {
+      "name": "Failed, log removed",
+      "validation": {
+        "head": "1111111111111111111111111111111111111111",
+        "baseBranch": "main",
+        "baseCommit": "2222222222222222222222222222222222222222",
+        "passed": false,
+        "reason": "The Build & Test run reached its time limit.",
+        "testsPassed": null,
+        "testsFailed": null,
+        "commands": [
+          {
+            "id": "00000000-0000-0000-0000-000000000003",
+            "kind": "test",
+            "command": "make test",
+            "status": "timedOut",
+            "exitCode": null,
+            "durationSeconds": 3600,
+            "logPath": "/data/validation-logs/a.log",
+            "logAvailable": false
+          }
+        ]
+      },
+      "lines": [
+        "Build & Test failed: The Build & Test run reached its time limit.",
+        "Commit 1111111 merged with main 2222222.",
+        "The agent chose these commands. DevCraft ran them and recorded the results.",
+        "test: make test: timed out, 3600 s",
+        "Log: removed"
+      ]
+    },
+    {
+      "name": "Running, nothing submitted yet",
+      "validation": {
+        "head": "1111111111111111111111111111111111111111",
+        "baseBranch": "main",
+        "baseCommit": "2222222222222222222222222222222222222222",
+        "passed": null,
+        "reason": null,
+        "testsPassed": null,
+        "testsFailed": null,
+        "commands": []
+      },
+      "lines": [
+        "Build & Test is running.",
+        "Commit 1111111 merged with main 2222222."
+      ]
+    }
+  ]
+}

@@ -44,10 +44,12 @@ internal sealed class EngineHarness : IDisposable
     public Core.Git.ILocalGit LocalGit { get; set; } = new FakeLocalGit();
 
     public AutomationEngine Engine() =>
-        new(Context, Options, Clock, Launcher, Launcher, Git, new PullRequestService(Shell), new AgentPromptBuilder(Options), Log, LocalGit, Switch, Folders);
+        new(Context, Options, Clock, Launcher, Launcher, Git, new PullRequestService(Shell), new AgentPromptBuilder(Options), Log, LocalGit, Switch, Folders, Validations);
 
     /// <summary>The automatic merge master switch; on, because each Project's own switch is off.</summary>
     public AutoMerge.TestSwitch Switch { get; } = new() { Enabled = true };
+
+    public IValidationCommands? Validations { get; set; }
 
     public ReviewFolders Folders { get; } = new();
 

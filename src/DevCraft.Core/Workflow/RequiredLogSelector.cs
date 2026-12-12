@@ -28,7 +28,7 @@ public static class RequiredLogSelector
     /// <summary>The assignment a run, or a request with no run, gets from the Feature's status (R1.9, R3.6).</summary>
     public static Assignment For(AgentRunKind? kind, FeatureStatus status) => kind switch
     {
-        AgentRunKind.Review => Assignment.Review,
+        AgentRunKind.Review or AgentRunKind.BuildTest => Assignment.Review,
         AgentRunKind.Blocked => Assignment.Blocked,
         _ => status switch
         {

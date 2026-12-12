@@ -17,7 +17,8 @@ public sealed partial class AutomationEngine
             // A Feature with no PR has a review target only when its copy is local-only (R8.1); the tip is read every tick.
             // A pull request's head is the one the last read saw: no read, no review.
             var local = feature.PullRequestUrl is null ? LocalReviewOf(feature) : null;
-            if ((local?.Tip ?? PolledHead(feature)) is not { } commit || HasOpenReview(feature.Id))
+            if ((local?.Tip ?? PolledHead(feature)) is not { } commit || HasOpenReview(feature.Id)
+                || db.AgentRuns.Any(r => r.FeatureId == feature.Id && r.Kind == AgentRunKind.BuildTest && r.EndedAt == null))
             {
                 continue;
             }

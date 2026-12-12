@@ -665,6 +665,7 @@ public static class CatalogEndpoints
         MapAgentGroup<Agent>(app, "/api/agents", db => db.Agents, async (db, agent, body) =>
         {
             agent.Status = body.Status ?? agent.Status;
+            agent.Role = body.Role ?? agent.Role; // a client that does not know roles keeps it (WI-145 R32)
             agent.Gated = body.Gated;
             db.AgentSkills.RemoveRange(db.AgentSkills.Where(s => s.AgentId == agent.Id));
             db.AgentGovernance.RemoveRange(db.AgentGovernance.Where(g => g.AgentId == agent.Id));
@@ -788,6 +789,7 @@ public static class CatalogEndpoints
         status = (agent as Agent)?.Status,
         gated = (agent as Agent)?.Gated,
         active = (agent as ReviewAgent)?.Active,
+        role = (agent as Agent)?.Role,
     };
 }
 

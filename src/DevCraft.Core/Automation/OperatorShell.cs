@@ -96,6 +96,71 @@ public sealed class OperatorShell(string? configuredExecutable = null, bool? win
         return new ShellResult(process.ExitCode, await output, await error);
     }
 
+    /// <summary>How long the last output may take to arrive after the command ended.</summary>
+    private static readonly TimeSpan OutputDrain = TimeSpan.FromSeconds(2);
+
+    public async Task<int> RunLoggedAsync(string commandLine, string workingDirectory, string logFile, CancellationToken cancellationToken = default)
+    {
+        await using var log = new FileStream(logFile, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        using var writing = new SemaphoreSlim(1, 1);
+        using var process = Process.Start(CreateStartInfo(commandLine, workingDirectory))
+                            ?? throw new InvalidOperationException($"Could not start {Executable}.");
+        process.StandardInput.Close();
+        using var stopReading = new CancellationTokenSource();
+        var reading = Task.WhenAll(Copy(process.StandardOutput.BaseStream), Copy(process.StandardError.BaseStream));
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // It exited on its own in the meantime.
+            }
+
+            throw;
+        }
+        finally
+        {
+            // A build server left running keeps the pipes open for ever; the command's own output is already here.
+            await Task.WhenAny(reading, Task.Delay(OutputDrain, CancellationToken.None));
+            await stopReading.CancelAsync();
+            await reading;
+        }
+
+        return process.ExitCode;
+
+        async Task Copy(Stream source)
+        {
+            var buffer = new byte[8192];
+            try
+            {
+                while (await source.ReadAsync(buffer, stopReading.Token) is > 0 and var count)
+                {
+                    await writing.WaitAsync(CancellationToken.None);
+                    try
+                    {
+                        await log.WriteAsync(buffer.AsMemory(0, count), CancellationToken.None);
+                        await log.FlushAsync(CancellationToken.None);
+                    }
+                    finally
+                    {
+                        writing.Release();
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException)
+            {
+                // Nothing more to read.
+            }
+        }
+    }
+
     private static bool CommandExists(string name)
     {
         var path = Environment.GetEnvironmentVariable("PATH") ?? "";

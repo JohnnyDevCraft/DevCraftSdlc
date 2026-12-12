@@ -41,7 +41,8 @@ public sealed partial class AutomationEngine(
     IServiceActivityLog? log = null,
     Git.ILocalGit? localGit = null,
     Workflow.AutoMerge.IAutoMergeSwitch? autoMerge = null,
-    ReviewFolders? folders = null)
+    ReviewFolders? folders = null,
+    IValidationCommands? validations = null)
 {
     /// <summary>Copies held for pull request reviews; the service shares one over all its engines (WI-145 R12).</summary>
     private readonly ReviewFolders reviewFolders = folders ?? new ReviewFolders();
@@ -57,6 +58,7 @@ public sealed partial class AutomationEngine(
     {
         var report = new TickReport { At = clock.UtcNow };
         Housekeeping(startup);
+        DecideValidations(startup);
         if (startup)
         {
             MakeAllPollsDue();
@@ -73,6 +75,7 @@ public sealed partial class AutomationEngine(
         {
             StartEligibleRuns(report);
             RecordMergeStates();
+            MergeLocalOnly(report);
         }
 
         return report;
@@ -310,6 +313,7 @@ public sealed partial class AutomationEngine(
         run.EndedAt = clock.UtcNow;
         run.Outcome = outcome;
         options.InputWaitsSeen.TryRemove(run.Id, out _);
+        validations?.Cancel(run.Id, outcome == AgentRunOutcome.TimedOut);
         if (RunSessions.IdentityOf(run) is { } identity)
         {
             try
@@ -535,6 +539,7 @@ public sealed partial class AutomationEngine(
         AddWorkInitCandidates(candidates, report);
         AddFeatureCandidates(candidates, report);
         AddReviewCandidates(candidates);
+        AddValidationCandidates(candidates);
 
         var available = options.MaxConcurrentAgents - OpenRunCount();
         foreach (var candidate in candidates.OrderBy(c => c.Order))
@@ -902,6 +907,7 @@ public sealed partial class AutomationEngine(
         var stage = run.Kind switch
         {
             AgentRunKind.StepAgent => run.Status?.ToString() ?? "Step",
+            AgentRunKind.BuildTest => "Build & Test",
             _ => run.Kind.ToString(),
         };
         return $"DevCraft · {subject} · {stage}";
@@ -1006,9 +1012,7 @@ public sealed partial class AutomationEngine(
         }
 
         var name = choice.System;
-        system = db.AgentSystems.Where(s => s.Active).AsEnumerable()
-            .FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)
-                                 || string.Equals(s.Executable, name, StringComparison.OrdinalIgnoreCase));
+        system = AgentSelector.BuiltInSystem(db, choice);
         if (system is null)
         {
             error = $"The built-in agent system '{name}' is not an active agent system.";

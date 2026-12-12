@@ -17,4 +17,5 @@ public sealed record AgentView(
     string? Project,
     FeatureStatus? Status,
     bool? Gated,
-    bool? Active);
+    bool? Active,
+    AgentRole? Role = null);

@@ -41,8 +41,8 @@ public static class FeatureRunWait
             return false;
         }
 
-        var agent = agents.FirstOrDefault(a => a.Status == feature.Status && a.ProjectId == feature.ProjectId)
-                    ?? agents.FirstOrDefault(a => a.Status == feature.Status && a.ProjectId == null);
+        var agent = agents.FirstOrDefault(a => a.Role == AgentRole.Step && a.Status == feature.Status && a.ProjectId == feature.ProjectId)
+                    ?? agents.FirstOrDefault(a => a.Role == AgentRole.Step && a.Status == feature.Status && a.ProjectId == null);
         if (agent is null)
         {
             return false;

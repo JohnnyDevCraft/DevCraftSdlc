@@ -13,4 +13,5 @@ public sealed record AgentRequest(
     bool Gated,
     bool? Active,
     List<Guid>? SkillIds,
-    List<Guid>? GovernanceIds);
+    List<Guid>? GovernanceIds,
+    AgentRole? Role = null);

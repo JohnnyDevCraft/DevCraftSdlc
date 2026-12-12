@@ -109,6 +109,18 @@ public interface IShellRunner
 {
     Task<ShellResult> RunAsync(string commandLine, string workingDirectory, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Runs a command and writes its output to <paramref name="logFile"/> as it arrives, so it is kept when the command is
+    /// canceled (WI-145 A8). Returns the exit code when the command itself ends, even if a process it left running still
+    /// holds the output open.
+    /// </summary>
+    async Task<int> RunLoggedAsync(string commandLine, string workingDirectory, string logFile, CancellationToken cancellationToken = default)
+    {
+        var result = await RunAsync(commandLine, workingDirectory, cancellationToken);
+        await File.WriteAllTextAsync(logFile, result.Output + result.Error, CancellationToken.None);
+        return result.ExitCode;
+    }
+
     /// <summary>Quotes one value for this shell.</summary>
     string Quote(string value);
 }

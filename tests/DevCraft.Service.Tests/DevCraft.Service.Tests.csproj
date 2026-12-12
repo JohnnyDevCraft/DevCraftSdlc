@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <Compile Include="..\DevCraft.Core.Tests\GitSandbox.cs" Link="GitSandbox.cs" />
+    <Compile Include="..\DevCraft.Core.Tests\AutoMerge\FakeGitHub.cs" Link="AutoMerge\FakeGitHub.cs" />
+    <Compile Include="..\DevCraft.Core.Tests\AutoMerge\PullRequestJson.cs" Link="AutoMerge\PullRequestJson.cs" />
   </ItemGroup>
 
   <ItemGroup>

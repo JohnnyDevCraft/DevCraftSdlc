@@ -69,6 +69,14 @@ public static class FeatureDetailView
             }
         }
 
+        if (detail.Validation is { } validation)
+        {
+            foreach (string line in ValidationLines.Of(validation))
+            {
+                text.AppendLine(line);
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(detail.Description))
         {
             text.AppendLine();

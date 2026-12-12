@@ -23,6 +23,21 @@ public static class ApprovalRun
     }
 
     /// <summary>A refused request, an unknown outcome or a failed validation: DevCraft does not try again by itself.</summary>
-    public static bool MergeStopped(DevCraftDbContext db, Feature feature) => MergeStateStore.Find(db, feature.Id) is
-        { RequestOutcome: MergeRequestOutcome.Refused or MergeRequestOutcome.Unknown };
+    public static bool MergeStopped(DevCraftDbContext db, Feature feature) =>
+        MergeStateStore.Find(db, feature.Id) is { RequestOutcome: MergeRequestOutcome.Refused or MergeRequestOutcome.Unknown }
+        || ValidationRuns.Failed(db, feature) is not null;
+
+    /// <summary>Lets DevCraft try again. The caller saves.</summary>
+    public static void ClearStop(DevCraftDbContext db, Feature feature)
+    {
+        if (MergeStateStore.Find(db, feature.Id) is { } state)
+        {
+            MergeStateStore.ClearStop(state);
+        }
+
+        if (ValidationRuns.Failed(db, feature) is { } failed)
+        {
+            failed.Run.Payload = (failed.Payload with { Retried = true }).ToJson();
+        }
+    }
 }

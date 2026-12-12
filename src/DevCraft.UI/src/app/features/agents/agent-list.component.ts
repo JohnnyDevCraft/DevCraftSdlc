@@ -71,17 +71,26 @@ interface AgentForm extends AgentRequest {
               </label>
             } @else {
               <label class="field">
-                <span class="label">Status</span>
-                <select name="status" [(ngModel)]="f.status">
-                  @for (s of statuses; track s) {
-                    <option [ngValue]="s">{{ s }}</option>
-                  }
+                <span class="label">Role</span>
+                <select name="role" [(ngModel)]="f.role">
+                  <option ngValue="Step">Step</option>
+                  <option ngValue="BuildTest">Build & Test (local-only repositories, after the reviews)</option>
                 </select>
               </label>
-              <label class="field check">
-                <input type="checkbox" name="gated" [(ngModel)]="f.gated" />
-                <span class="label">Gated (waits for Run under Gated automation)</span>
-              </label>
+              @if (f.role !== 'BuildTest') {
+                <label class="field">
+                  <span class="label">Status</span>
+                  <select name="status" [(ngModel)]="f.status">
+                    @for (s of statuses; track s) {
+                      <option [ngValue]="s">{{ s }}</option>
+                    }
+                  </select>
+                </label>
+                <label class="field check">
+                  <input type="checkbox" name="gated" [(ngModel)]="f.gated" />
+                  <span class="label">Gated (waits for Run under Gated automation)</span>
+                </label>
+              }
             }
             <label class="field wide">
               <span class="label">Prompt</span>
@@ -126,7 +135,7 @@ interface AgentForm extends AgentRequest {
               <tr>
                 <td>{{ e.agent.name }}</td>
                 @if (!review()) {
-                  <td><span class="badge">{{ e.agent.status }}</span></td>
+                  <td><span class="badge">{{ e.agent.role === 'BuildTest' ? 'Build & Test' : e.agent.status }}</span></td>
                 }
                 <td>{{ e.agent.system }}</td>
                 <td>{{ e.agent.model }}</td>
@@ -192,6 +201,7 @@ export class AgentListComponent {
       status: 'Discovery',
       gated: false,
       active: true,
+      role: 'Step',
       skillIds: [],
       governanceIds: [],
     });
@@ -211,6 +221,7 @@ export class AgentListComponent {
       status: a.status ?? 'Discovery',
       gated: a.gated ?? false,
       active: a.active ?? true,
+      role: a.role ?? 'Step',
       skillIds: [...entry.links.skillIds],
       governanceIds: [...entry.links.governanceIds],
     });
@@ -242,8 +253,14 @@ export class AgentListComponent {
     if (this.review()) {
       body.status = null;
       body.gated = false;
+      delete body.role;
     } else {
       body.active = null;
+      if (body.role === 'BuildTest') {
+        // It works on no step, so it has no gate.
+        body.status = 'Approval';
+        body.gated = false;
+      }
     }
     this.busy.set(true);
     try {

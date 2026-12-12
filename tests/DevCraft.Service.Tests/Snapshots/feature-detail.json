@@ -101,5 +101,6 @@
       "reviewVerdict": null
     }
   ],
-  "autoMergeReasons": null
+  "autoMergeReasons": null,
+  "validation": null
 }

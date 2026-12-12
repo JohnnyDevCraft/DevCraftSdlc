@@ -196,6 +196,10 @@ public static class AnnouncementComposer
             case AgentRunKind.Review:
                 utterance.Outcome($"A review is complete{about}.");
                 break;
+            case AgentRunKind.BuildTest:
+                // DevCraft decides the result after the run ended, so nothing here says it passed.
+                utterance.Outcome($"Build and test has ended{about}.");
+                break;
             case AgentRunKind.Blocked:
                 utterance.Outcome($"The resolver agent could not unblock it{about}.");
                 utterance.Then(DecisionNeeded);
@@ -216,6 +220,7 @@ public static class AnnouncementComposer
         AgentRunKind.WorkInit => "Work item init",
         AgentRunKind.Import => "Import",
         AgentRunKind.Review => "Review",
+        AgentRunKind.BuildTest => "Build and test",
         AgentRunKind.Blocked => "The resolver",
         _ => "The run",
     };

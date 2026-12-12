@@ -48,6 +48,28 @@ public static class AutoMergeReasons
     public static AutoMergeReason RequestUnknown { get; } = new(AutoMergeStatus.HumanMergeRequired, "merge-outcome-unknown",
         "The outcome of DevCraft's merge request is unknown. Check the pull request, then press Run to let DevCraft try again.", NeedsPerson: true);
 
+    // Build & Test of a local-only repository
+
+    public static AutoMergeReason ValidationWaits { get; } = new(AutoMergeStatus.Validating, "validation-waiting",
+        "Build & Test starts once every reviewer approved this commit and an agent slot is free.");
+
+    public static AutoMergeReason ValidationRunning { get; } =
+        new(AutoMergeStatus.Validating, "validation-running", "Build & Test is running for this commit.");
+
+    public static AutoMergeReason ValidationFailed(string? why) => new(AutoMergeStatus.ValidationFailed, "validation-failed",
+        $"Build & Test failed: {Sentence(why ?? "the result is unknown")} Return the Feature to Implementation, or press Run to try it again.", NeedsPerson: true);
+
+    public static AutoMergeReason NoBuildTestAgent { get; } = new(AutoMergeStatus.HumanMergeRequired, "validation-no-agent",
+        "No Build & Test agent: add one in Agents, or set the built-in agent in Settings.", NeedsPerson: true);
+
+    public static AutoMergeReason LocalConflict(string baseBranch, IEnumerable<string> paths) => new(AutoMergeStatus.ValidationFailed, "validation-conflict",
+        $"The branch conflicts with {baseBranch} in: {Join(paths)}. Return the Feature to Implementation to resolve it.", NeedsPerson: true);
+
+    public static AutoMergeReason LocalMergeUnknown(string why) => new(AutoMergeStatus.ValidationFailed, "validation-unreadable", Sentence(why), NeedsPerson: true);
+
+    public static AutoMergeReason AlreadyOnBase(string baseBranch) => new(AutoMergeStatus.HumanMergeRequired, "already-on-base",
+        $"The reviewed commit is already on {baseBranch}, and DevCraft did not put it there. Confirm the completion of the Feature.", NeedsPerson: true);
+
     // Evidence that is not there
 
     public static AutoMergeReason NotReadYet { get; } =

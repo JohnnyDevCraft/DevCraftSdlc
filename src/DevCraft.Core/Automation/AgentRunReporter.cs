@@ -148,6 +148,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
     /// </summary>
     public WorkflowResult Block(Guid runId, string comment)
     {
+        if (db.AgentRuns.Any(r => r.Id == runId && r.Kind == AgentRunKind.BuildTest))
+        {
+            return CompleteValidation(runId, "blocked", comment, null, null);
+        }
+
         var (run, error) = OpenFeatureRun(runId, AgentRunKind.StepAgent);
         if (run is null)
         {
@@ -175,6 +180,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         if (run is null)
         {
             return WorkflowResult.Fail(error!);
+        }
+
+        if (run.Kind == AgentRunKind.BuildTest)
+        {
+            return WorkflowResult.Fail(WrongValidationCall);
         }
 
         // A review's comment ends its run without a verdict, so it never approves anything (WI-145 R9).
@@ -260,6 +270,44 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
         }
 
         return result;
+    }
+
+    private const string WrongValidationCall = "This call is not valid for a Build & Test run. End it with POST /api/runs/{runId}/validation/complete.";
+
+    /// <summary>
+    /// The end of a Build &amp; Test run (WI-145 R33, R34). It only says that the agent is done or could not do it: DevCraft
+    /// decides from the commands it ran itself. Neither outcome moves the Feature.
+    /// </summary>
+    public WorkflowResult CompleteValidation(Guid runId, string? outcome, string? comment, int? testsPassed, int? testsFailed)
+    {
+        var (run, error) = OpenFeatureRun(runId, AgentRunKind.BuildTest);
+        if (run is null)
+        {
+            return WorkflowResult.Fail(error!);
+        }
+
+        var said = outcome?.Trim().ToLowerInvariant();
+        if (said is not ("finished" or "blocked"))
+        {
+            return WorkflowResult.Fail("outcome must be \"finished\" or \"blocked\".");
+        }
+
+        if (string.IsNullOrWhiteSpace(comment))
+        {
+            return WorkflowResult.Fail("A comment is required.");
+        }
+
+        if (db.ValidationCommands.Any(c => c.RunId == runId && c.EndedAt == null))
+        {
+            return WorkflowResult.Fail("A command of this run is still running. Wait for it, then report.");
+        }
+
+        run.Payload = (Workflow.AutoMerge.ValidationPayload.Of(run)! with
+        {
+            Outcome = said, Comment = comment.Trim(), TestsPassed = testsPassed, TestsFailed = testsFailed,
+        }).ToJson();
+        MarkReported(run, AgentRunOutcome.Completed);
+        return WorkflowResult.Success;
     }
 
     /// <summary>
@@ -581,7 +629,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
 
         if (kind is not null && run.Kind != kind)
         {
-            return (null, $"This call is not valid for a {run.Kind} run.");
+            return (null, run.Kind == AgentRunKind.BuildTest ? WrongValidationCall : $"This call is not valid for a {run.Kind} run.");
         }
 
         return (run, null);
