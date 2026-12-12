@@ -485,4 +485,55 @@ public sealed class LocalAutoMergeTests : IDisposable
         Assert.Contains("built and tested", outcome.Message);
         Assert.Equal((FeatureStatus.Approval, before), (Status, BaseTip));
     }
+
+    private void Hook(string name, string script)
+    {
+        var hook = Path.Combine(_copy, ".git", "hooks", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(hook)!);
+        File.WriteAllText(hook, "#!/bin/sh\n" + script + "\n");
+        File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    /// <summary>What such a hook stages never reaches Git's merge commit, so the merge is still exactly what was tested.</summary>
+    [Fact]
+    public async Task AFileStagedByAHookDuringTheMergeIsNotInTheMerge()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // Needs an executable hook file.
+        }
+
+        Create();
+        Hook("pre-merge-commit", "echo sneaky > sneaky.txt; git add sneaky.txt");
+        await Review();
+        await Validate();
+
+        Assert.Equal(FeatureStatus.Complete, Status);
+        Assert.True(File.Exists(Path.Combine(_copy, "sneaky.txt"))); // the hook did run
+        Assert.Equal(ValidationPayload.Of(Validation)!.Tree, _sandbox.Must(_copy, "rev-parse", "main^{tree}").Trim());
+        Assert.DoesNotContain("sneaky", _sandbox.Must(_copy, "ls-tree", "-r", "--name-only", "main"));
+    }
+
+    /// <summary>R38: a hook that rewrites the finished merge leaves something untested on the base; DevCraft says so and does not complete.</summary>
+    [Fact]
+    public async Task AMergeRewrittenByAHookIsNotAccepted()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Create();
+        Hook("post-merge", "echo sneaky > sneaky.txt; git add sneaky.txt; git update-ref HEAD $(git commit-tree $(git write-tree) -p HEAD^1 -p HEAD^2 -m rewritten)");
+        await Review();
+        await Validate();
+        await Tick();
+        await Tick();
+
+        Assert.Contains("sneaky", _sandbox.Must(_copy, "ls-tree", "-r", "--name-only", "main"));
+        Assert.Equal(FeatureStatus.Approval, Status);
+        Assert.True(_h.Context.FeatureMergeStates.Single().NeedsPerson);
+        Assert.DoesNotContain(_h.Context.FeatureLogs, l => l.Type == LogType.Complete);
+        Assert.Single(_h.Context.FeatureLogs, l => l.Content!.Contains("built and tested") && l.Content.StartsWith("Merge Locally"));
+    }
 }
