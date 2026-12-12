@@ -35,10 +35,13 @@ import { FeatureAction, availableActions, featureActionLabels, isLaunchAction } 
       </dl>
       <div class="badges">
         @if (c.localOnly) {
-          <span class="badge" data-local-only title="This repository has no remote: DevCraft reviews the branch locally and the operator merges it locally.">Local-only — no PR</span>
+          <span class="badge" data-local-only title="This repository has no remote: DevCraft reviews the branch locally and merges it locally.">Local-only — no PR</span>
         }
         @if (c.blockedReason; as reason) {
           <span class="badge warn" data-blocked-reason [attr.title]="reasons[reason].action">{{ reasons[reason].label }}</span>
+        }
+        @if (c.autoMerge; as merge) {
+          <span class="badge" data-auto-merge [attr.data-merge-status]="merge.status" [title]="merge.state">{{ merge.reason }}</span>
         }
         @if (c.isActive) {
           <span class="badge green">Running</span>

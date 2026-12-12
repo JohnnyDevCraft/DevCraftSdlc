@@ -237,7 +237,7 @@ public static class AnnouncementComposer
             NextActionKind.NoCopy => $"{stage} is waiting for a working copy.",
             NextActionKind.Quarantined => $"Its working copy is quarantined, so {stage} will not start automatically. Clean the copy or press Run.",
             NextActionKind.PullRequestPending => "DevCraft is preparing the pull request.",
-            NextActionKind.AwaitingApproval => "The pull request is waiting for review and approval.",
+            NextActionKind.AwaitingApproval => "It is waiting for its reviews and a merge.",
             NextActionKind.ResolverMayStart => slotsFull
                 ? "A resolver agent will try to answer it first, when an agent slot becomes available."
                 : "A resolver agent will try to answer it first.",

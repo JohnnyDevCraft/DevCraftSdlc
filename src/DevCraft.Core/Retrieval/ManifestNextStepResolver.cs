@@ -20,7 +20,11 @@ public static class ManifestNextStepResolver
             case FeatureStatus.Implementation:
                 return Fixed(ManifestNextStepDisposition.AwaitingPullRequest);
             case FeatureStatus.Approval:
-                return Fixed(ManifestNextStepDisposition.AwaitingApproval);
+                // What the Feature waits for, in the merge evaluator's words (WI-145 R6); a local-only one has no pull request.
+                return Fixed(ManifestNextStepDisposition.AwaitingApproval) with
+                {
+                    Note = $"{NextActionEvaluator.ForFeature(db, feature, resolutionLimit: 0).Reason} {ManifestNextStep.InformationalNote}",
+                };
             case FeatureStatus.Blocked:
                 var block = new FeatureWorkflow(db, SystemClock.Instance).LatestBlock(feature.Id);
                 return block is null ? Fixed(ManifestNextStepDisposition.Unknown) : ForStage(db, feature.ProjectId, automation, block.Status);

@@ -1,3 +1,4 @@
+using DevCraft.Core.Api.Contracts;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
 using DevCraft.Core.Logging;

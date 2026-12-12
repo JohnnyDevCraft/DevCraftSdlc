@@ -17,6 +17,7 @@ public sealed class SettingsFormTests
         { "automation.agentTimeoutMinutes", "60" },
         { "automation.maxBlockResolutionAttempts", "3" },
         { "automation.loopIntervalSeconds", "60" },
+        { "automation.autoMergeEnabled", "no" },
         { "builtInAgents.system", "Claude" },
         { "builtInAgents.model", "sonnet" },
         { "builtInAgents.thinkingLevel", "medium" },

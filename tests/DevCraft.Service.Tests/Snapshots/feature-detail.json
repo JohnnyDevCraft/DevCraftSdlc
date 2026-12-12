@@ -32,7 +32,8 @@
     "localOnly": false,
     "canMergeLocally": false,
     "mergeLocallyReason": null,
-    "localMergeStatus": "None"
+    "localMergeStatus": "None",
+    "autoMerge": null
   },
   "waitingForRepoGroup": false,
   "description": "Snapshot description",
@@ -96,7 +97,9 @@
       "iteration": null,
       "manifestRequestedAt": null,
       "completionRefusedAt": null,
-      "reviewedCommit": null
+      "reviewedCommit": null,
+      "reviewVerdict": null
     }
-  ]
+  ],
+  "autoMergeReasons": null
 }

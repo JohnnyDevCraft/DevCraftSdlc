@@ -1,0 +1,26 @@
+{
+  "description": "WI-145 R6, R43: the automatic merge values the API returns and the lines both clients show for them. Read by auto-merge-status.component.spec.ts (UI) and AutoMergeCliTests (CLI). The texts are the server's; no client has its own.",
+  "rows": [
+    {
+      "name": "Waiting for a reviewer, both switches on",
+      "autoMerge": { "status": "WaitingForReviewers", "reason": "Waiting for the review of Security.", "on": true, "state": "Automatic merge is on." },
+      "reasons": [{ "code": "reviews-open", "text": "Waiting for the review of Security." }],
+      "board": "Waiting for the review of Security.",
+      "detail": ["Automatic merge is on.", "Waiting for the review of Security."]
+    },
+    {
+      "name": "Failed check and the Project switch off",
+      "autoMerge": { "status": "ChecksFailed", "reason": "Failed checks: lint.", "on": false, "state": "Automatic merge is off for this Project." },
+      "reasons": [{ "code": "checks-failed", "text": "Failed checks: lint." }, { "code": "switch-project-off", "text": "Automatic merge is off for this Project. A person must merge it." }],
+      "board": "Failed checks: lint.",
+      "detail": ["Automatic merge is off for this Project.", "Failed checks: lint.", "Automatic merge is off for this Project. A person must merge it."]
+    },
+    {
+      "name": "Merged",
+      "autoMerge": { "status": "Merged", "reason": "Merged by DevCraft.", "on": true, "state": "Automatic merge is on." },
+      "reasons": [{ "code": "merged", "text": "Merged by DevCraft." }],
+      "board": "Merged by DevCraft.",
+      "detail": ["Automatic merge is on.", "Merged by DevCraft."]
+    }
+  ]
+}

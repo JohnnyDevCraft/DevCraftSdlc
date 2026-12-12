@@ -22,6 +22,9 @@ async function render() {
   const api = {
     list: vi.fn().mockImplementation((path: string) => Promise.resolve(path === '/api/projects' ? [{ id: 'p1', name: 'Core', remoteRepoUrl: null }] : [])),
     libraryPath: (kind: string) => `/api/library/${kind}`,
+    projectLinks: vi.fn().mockResolvedValue({ standardIds: [], architectureIds: [], governanceIds: [] }),
+    setProjectAutoMerge: vi.fn().mockResolvedValue({ ok: true }),
+    update: vi.fn(),
     importProjectsV1: vi.fn().mockResolvedValue(importResult),
   };
   const dialogs = { confirm: vi.fn().mockResolvedValue(true), info: vi.fn(), error: vi.fn() };
@@ -114,5 +117,33 @@ describe('Projects', () => {
     (element.querySelector('.list-item') as HTMLButtonElement).click();
     await settle(fixture);
     expect(element.querySelector('form h2 [data-ai-assist]')).toBeTruthy();
+  });
+
+  // TEST-113 (WI-145 R1, R6)
+  it('saves the automatic merge switch at once, by its own call, and keeps unsaved edits', async () => {
+    const { fixture, element, api } = await render();
+    (element.querySelector('.list-item') as HTMLButtonElement).click();
+    await settle(fixture);
+    const name = element.querySelector('dc-field-form input[type="text"]') as HTMLInputElement;
+    name.value = 'Renamed';
+    name.dispatchEvent(new Event('input'));
+    const box = element.querySelector('input[name="projectAutoMerge"]') as HTMLInputElement;
+    expect(box.checked).toBe(false);
+
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await settle(fixture);
+
+    expect(api.setProjectAutoMerge).toHaveBeenCalledExactlyOnceWith('p1', true);
+    expect(api.update).not.toHaveBeenCalled();
+    expect((element.querySelector('input[name="projectAutoMerge"]') as HTMLInputElement).checked).toBe(true);
+    expect((element.querySelector('dc-field-form input[type="text"]') as HTMLInputElement).value).toBe('Renamed');
+  });
+
+  it('has no automatic merge switch for a project that is not saved yet', async () => {
+    const { fixture, element } = await render();
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'New Project')!.click();
+    await settle(fixture);
+    expect(element.querySelector('[data-project-auto-merge]')).toBeNull();
   });
 });

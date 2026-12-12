@@ -15,6 +15,7 @@ public static class SettingsGroups
     public const string DefaultTerminal = "terminal.default";
     public const string VsCode = "editor.vsCode.id";
     public const string AnnounceEnabled = "announce.enabled";
+    public const string AutoMergeEnabled = "automation.autoMergeEnabled";
 
     public static readonly IReadOnlyList<SettingsGroup> All =
     [
@@ -35,6 +36,8 @@ public static class SettingsGroups
             new("automation.agentTimeoutMinutes", "Agent timeout (minutes; bounds every managed Feature run and every unattended run)", SettingsFieldKind.Integer, NeedsRestart: true, Minimum: 1),
             new("automation.maxBlockResolutionAttempts", "Max block resolution attempts (0: never automatically; Run or Unblock allows another)", SettingsFieldKind.Integer, NeedsRestart: true, Minimum: 0),
             new("automation.loopIntervalSeconds", "Loop interval (seconds)", SettingsFieldKind.Integer, NeedsRestart: true, Minimum: 5),
+            // Applies live and is saved by its own call, never by the general save (WI-145 R2).
+            new(AutoMergeEnabled, "Automatic merge master switch (yes or no; each Project also has its own)", SettingsFieldKind.YesNo),
         ]),
         new("WorkItem Init agent",
         [

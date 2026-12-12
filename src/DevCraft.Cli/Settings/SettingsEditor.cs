@@ -104,7 +104,25 @@ public sealed class SettingsEditor(CliSession session, Func<IServiceManager?> se
             return SettingsSaveOutcome.None;
         }
 
-        return Save(edits);
+        return SaveAll(edits);
+    }
+
+    /// <summary>The automatic merge switch goes through its own call; the general save never changes it (WI-145 R2).</summary>
+    private SettingsSaveOutcome SaveAll(IReadOnlyList<(SettingsField Field, JsonNode? Value)> edits)
+    {
+        List<(SettingsField Field, JsonNode? Value)> general = [.. edits.Where(e => e.Field.Path != SettingsGroups.AutoMergeEnabled)];
+        SettingsSaveOutcome outcome = general.Count == 0 ? SettingsSaveOutcome.None : Save(general);
+        if (general.Count == edits.Count || (general.Count > 0 && !outcome.Saved))
+        {
+            return outcome;
+        }
+
+        bool enabled = edits.Single(e => e.Field.Path == SettingsGroups.AutoMergeEnabled).Value!.GetValue<bool>();
+        ApiResult<JsonObject> saved = session.Call(ct => session.Client.SetAutoMergeAsync(enabled, ct));
+        session.Report(saved, $"The automatic merge master switch is {(enabled ? "on" : "off")}.");
+        return saved.IsSuccess
+            ? outcome with { Saved = true, EditedPaths = [.. outcome.EditedPaths, SettingsGroups.AutoMergeEnabled] }
+            : outcome;
     }
 
     private SettingsSaveOutcome Save(IReadOnlyList<(SettingsField Field, JsonNode? Value)> edits)

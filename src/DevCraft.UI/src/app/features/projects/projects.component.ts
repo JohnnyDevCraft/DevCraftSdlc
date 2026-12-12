@@ -5,6 +5,7 @@ import { LibraryItem, Project, ProjectImportResult, ProjectLinks } from '../../c
 import { FieldDef, FieldFormComponent } from '../../shared/field-form.component';
 import { LinkPickerComponent } from '../../shared/link-picker.component';
 import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component';
+import { AutoMergeSwitchComponent } from '../../shared/auto-merge-switch.component';
 
 const FIELDS: FieldDef[] = [
   { key: 'name', label: 'Name', type: 'text', required: true },
@@ -41,7 +42,7 @@ const EMPTY_LINKS: ProjectLinks = { standardIds: [], architectureIds: [], govern
 
 @Component({
   selector: 'dc-projects',
-  imports: [FieldFormComponent, LinkPickerComponent, AiAssistButtonComponent],
+  imports: [FieldFormComponent, LinkPickerComponent, AiAssistButtonComponent, AutoMergeSwitchComponent],
   template: `
     <header class="page-head">
       <div>
@@ -112,6 +113,18 @@ const EMPTY_LINKS: ProjectLinks = { standardIds: [], architectureIds: [], govern
               <dc-ai-assist-button targetType="Project" [targetId]="$any(m['id'])" [label]="$any(m['name'])" />
             }
           </h2>
+          @if (m['id']) {
+            <section data-project-auto-merge>
+              <dc-auto-merge-switch
+                name="projectAutoMerge"
+                label="Merge finished Features of this project automatically"
+                [enabled]="m['autoMerge'] === true"
+                [save]="saveAutoMerge"
+                (changed)="autoMergeChanged($event)"
+              />
+              <p class="muted small">Saved at once. The master switch in Settings must be on too.</p>
+            </section>
+          }
           <dc-field-form [fields]="fields" [model]="m" />
           <div class="links-grid">
             <dc-link-picker label="Standards" [items]="standards()" [(selected)]="standardIds" />
@@ -188,6 +201,15 @@ export class ProjectsComponent {
       this.setLinks(EMPTY_LINKS);
       this.dialogs.error(errorMessage(e));
     }
+  }
+
+  protected readonly saveAutoMerge = (enabled: boolean) => this.api.setProjectAutoMerge(String(this.model()?.['id']), enabled);
+
+  /** Keeps unsaved edits in the form: only the switch's value changes, here and in the list. */
+  protected autoMergeChanged(enabled: boolean): void {
+    const id = this.model()?.['id'];
+    this.model.update((m) => (m ? { ...m, autoMerge: enabled } : m));
+    this.projects.update((all) => all.map((p) => (p.id === id ? { ...p, autoMerge: enabled } : p)));
   }
 
   protected async save(): Promise<void> {

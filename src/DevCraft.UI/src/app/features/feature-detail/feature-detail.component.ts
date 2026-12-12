@@ -21,6 +21,7 @@ import {
   READ_ONLY_FILE_TYPES,
 } from '../../core/models';
 import { MarkdownComponent } from '../../shared/markdown';
+import { AutoMergeStatusComponent } from '../../shared/auto-merge-status.component';
 import { FeatureCardComponent } from '../board/feature-card.component';
 import { FeatureAction, FeatureActionsService } from '../board/feature-actions.service';
 import { LogEntryFormComponent } from './log-entry-form.component';
@@ -28,7 +29,7 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
 
 @Component({
   selector: 'dc-feature-detail',
-  imports: [DatePipe, FormsModule, RouterLink, MarkdownComponent, FeatureCardComponent, LogEntryFormComponent, AiAssistButtonComponent],
+  imports: [DatePipe, FormsModule, RouterLink, MarkdownComponent, FeatureCardComponent, LogEntryFormComponent, AiAssistButtonComponent, AutoMergeStatusComponent],
   template: `
     <header class="page-head">
       <div>
@@ -51,6 +52,12 @@ import { AiAssistButtonComponent } from '../../shared/ai-assist-button.component
       <div class="detail-grid">
         <aside class="detail-side">
           <dc-feature-card [card]="d.card" [showAssignment]="false" (action)="act($event)" />
+          @if (d.card.autoMerge; as merge) {
+            <section class="panel pad" data-panel="auto-merge">
+              <h2 class="label">Automatic merge</h2>
+              <dc-auto-merge-status [merge]="merge" [reasons]="d.autoMergeReasons ?? []" />
+            </section>
+          }
           @if (d.card.localOnly && d.card.status === 'Approval') {
             <section class="panel pad" data-local-merge>
               <h2 class="label">Local merge</h2>

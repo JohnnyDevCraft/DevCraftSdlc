@@ -80,6 +80,7 @@ builder.Services.AddSingleton<RunEndpoints.Reporter>();
 builder.Services.AddSingleton<OperationRunner>();
 builder.Services.AddSingleton<FeatureOperations>();
 builder.Services.AddSingleton<WorkItemOperations>();
+builder.Services.AddSingleton<AutoMergeViews>();
 builder.Services.AddHttpClient("trello", client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddManagerSyncApi();
 builder.Services.AddSingleton(_ => DevCraft.Core.Secrets.SecretStores.ForCurrentPlatform());
