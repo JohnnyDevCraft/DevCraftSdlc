@@ -14,6 +14,9 @@ public class FeatureMergeState
     /// <summary>The code of the first reason; a Feature log entry is written only when it changes.</summary>
     public string? ReasonCode { get; set; }
 
+    /// <summary>That reason's text as it was last decided, for readers that do not evaluate, such as the manifest.</summary>
+    public string? ReasonText { get; set; }
+
     /// <summary>The pull request head the last read saw.</summary>
     public string? HeadCommit { get; set; }
 

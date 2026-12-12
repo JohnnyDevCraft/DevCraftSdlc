@@ -39,7 +39,8 @@ public sealed partial class AutomationEngine(
     PullRequestService pullRequests,
     AgentPromptBuilder prompts,
     IServiceActivityLog? log = null,
-    Git.ILocalGit? localGit = null)
+    Git.ILocalGit? localGit = null,
+    Workflow.AutoMerge.IAutoMergeSwitch? autoMerge = null)
 {
     private readonly IServiceActivityLog _log = log ?? NullServiceActivityLog.Instance;
 
@@ -61,6 +62,7 @@ public sealed partial class AutomationEngine(
         if (!options.Stopping)
         {
             StartEligibleRuns(report);
+            RecordMergeStates();
         }
 
         return report;
@@ -839,31 +841,7 @@ public sealed partial class AutomationEngine(
         }
     }
 
-    /// <summary>
-    /// The local review target of a Feature with no pull request (R8.1): its copy has no remote, its branch exists and the
-    /// base resolves. Null otherwise, including when Git cannot be read; nothing is blocked from here.
-    /// </summary>
-    private LocalReview? LocalReviewOf(Feature feature)
-    {
-        if (feature.Repo is null || !BranchNames.IsSafe(feature.Branch))
-        {
-            return null;
-        }
-
-        var path = WorkingCopyAllocator.PathOf(feature.Repo);
-        if (!git.Exists(path) || _local.Remotes(path) is not { Ok: true, LocalOnly: true })
-        {
-            return null;
-        }
-
-        var resolved = _local.ResolveLocalBase(path, options.BaseBranch);
-        if (resolved.Branch is null || _local.Tip(path, feature.Branch) is not { } tip)
-        {
-            return null;
-        }
-
-        return new LocalReview(resolved.Branch, feature.Branch, _local.MergeBase(path, resolved.Branch, feature.Branch), tip);
-    }
+    private LocalReview? LocalReviewOf(Feature feature) => new LocalReviewReader(options, git, _local).Of(feature);
 
     /// <summary>
     /// The commit every current review agrees on, or null while one is missing or the tip moved (R8.5, TASK-049).

@@ -91,6 +91,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         }
 
         AddLog(feature, LogType.Block, feature.Status, comment, author);
+        AutoMerge.MergeStateStore.LeaveApproval(db, feature.Id, merged: false, byDevCraft: false);
         SetStatus(feature, FeatureStatus.Blocked);
         Save(feature);
         return WorkflowResult.Success;
@@ -193,8 +194,11 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
                 : WorkflowResult.NeedsConfirmation($"{PullRequestNotMerged} Complete anyway?", ConfirmationReasons.PullRequestNotMerged);
         }
 
+        var by = author ?? LogAuthor.Operator;
         var unmerged = localOnly ? "Completed with the branch not merged locally." : "Completed with an unmerged pull request.";
-        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : unmerged, author ?? LogAuthor.Operator);
+        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : unmerged, by);
+        // The merge status and its evidence stay readable after a merge (WI-145 R42).
+        AutoMerge.MergeStateStore.LeaveApproval(db, feature.Id, pullRequestMerged, by.Origin == LogAuthor.DevCraftOrigin);
         SetStatus(feature, FeatureStatus.Complete);
         feature.CompleteDate = clock.UtcNow;
         MarkCopyForCleanup(feature);
@@ -296,6 +300,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         }
 
         AddLog(feature, LogType.Comment, FeatureStatus.Approval, comment, author ?? LogAuthor.Operator);
+        AutoMerge.MergeStateStore.LeaveApproval(db, feature.Id, merged: false, byDevCraft: false);
         SetStatus(feature, FeatureStatus.Implementation);
         ResolutionBudget.Reset(feature);
         Save(feature);
@@ -318,6 +323,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
     internal void CancelLoaded(Feature feature)
     {
         AddLog(feature, LogType.Comment, feature.Status, "Canceled by the operator.", LogAuthor.Operator, systemResolved: true);
+        AutoMerge.MergeStateStore.LeaveApproval(db, feature.Id, merged: false, byDevCraft: false);
         SetStatus(feature, FeatureStatus.Canceled);
         feature.IsActive = false;
         feature.RunRequested = false;

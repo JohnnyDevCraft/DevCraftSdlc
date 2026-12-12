@@ -28,7 +28,7 @@ public static class NextActionEvaluator
         if (status == FeatureStatus.Approval)
         {
             var reviewers = AgentSelector.ReviewAgentsFor(db, feature.ProjectId).Select(a => a.Name).ToList();
-            return new NextActionResult(NextActionKind.AwaitingApproval, null, ReviewAgents: reviewers, Reason: "The pull request waits for review and approval.");
+            return new NextActionResult(NextActionKind.AwaitingApproval, null, ReviewAgents: reviewers, Reason: AutoMerge.MergeStateStore.Find(db, feature.Id)?.ReasonText ?? "The Feature waits for its reviews and a merge.");
         }
 
         if (feature.IsActive && !ignoreActiveRun)

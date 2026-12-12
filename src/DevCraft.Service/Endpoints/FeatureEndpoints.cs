@@ -254,7 +254,7 @@ public static class FeatureEndpoints
             l.Content,
             l.LogDate,
             l.AgentProcessId,
-            l.Origin == LogAuthor.ManagerOrigin ? LogAuthor.Manager.DisplayName : l.Agent?.Name ?? l.ReviewAgent?.Name ?? "Operator",
+            LogAuthor.NameOf(l.Origin, l.Agent?.Name, l.ReviewAgent?.Name),
             l.AgentId,
             l.ReviewAgentId,
             l.Origin,
