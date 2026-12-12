@@ -620,6 +620,13 @@ nav.tabs.panel {
   background: rgba(255, 200, 87, 0.1);
   border-color: rgba(255, 200, 87, 0.55);
 }
+/* A whole sentence (the automatic merge reason), so it wraps and keeps its case. */
+.badge.sentence {
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .badge.reserved {
   border-style: dashed;
   background: transparent;

@@ -41,7 +41,7 @@ import { FeatureAction, availableActions, featureActionLabels, isLaunchAction } 
           <span class="badge warn" data-blocked-reason [attr.title]="reasons[reason].action">{{ reasons[reason].label }}</span>
         }
         @if (c.autoMerge; as merge) {
-          <span class="badge" data-auto-merge [attr.data-merge-status]="merge.status" [title]="merge.state">{{ merge.reason }}</span>
+          <span class="badge sentence" data-auto-merge [attr.data-merge-status]="merge.status" [title]="merge.state">{{ merge.reason }}</span>
         }
         @if (c.isActive) {
           <span class="badge green">Running</span>

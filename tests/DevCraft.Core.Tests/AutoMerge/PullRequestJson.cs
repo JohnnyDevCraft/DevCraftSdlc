@@ -11,13 +11,13 @@ internal sealed class PullRequestJson
 
     public string State = "OPEN", Mergeable = "MERGEABLE", MergeState = "CLEAN", HeadRef = "feature/x", BaseRef = "main", DefaultBranch = "main";
     public string HeadCommit = Head;
-    public string? BranchTip = Head, ReviewDecision, Rollup = "SUCCESS", MergeCommit;
-    public bool Draft, Fork, InQueue, AutoMerge;
+    public string? BranchTip = Head, ReviewDecision = null, Rollup = "SUCCESS", MergeCommit = null;
+    public bool Draft = false, Fork = false, InQueue = false, AutoMerge = false;
     public int? BehindBy = 0;
     public bool MergeAllowed = true, SquashAllowed = true, RebaseAllowed = true;
     public List<JsonObject> Checks = [Run("build", "COMPLETED", "SUCCESS")];
-    public string? NextPage;
-    public JsonArray? Errors;
+    public string? NextPage = null;
+    public JsonArray? Errors = null;
 
     public static JsonObject Run(string name, string status, string? conclusion) =>
         new() { ["__typename"] = "CheckRun", ["name"] = name, ["status"] = status, ["conclusion"] = conclusion };
