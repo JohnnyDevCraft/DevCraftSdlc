@@ -262,8 +262,11 @@ public sealed class AutoMergeAcceptanceTests : IDisposable
     {
         var (seeded, run) = await ReviewedLocal();
         await Command(run.Id, "build", "echo built");
-        var test = await Command(run.Id, "test", "echo 'one test failed' && exit 4");
-        Assert.Equal(4, test["exitCode"]!.GetValue<int>());
+        // PowerShell 7 reports 1 for a failing native command, not its own code; any code but 0 is a failure.
+        var test = await Command(run.Id, "test", OperatingSystem.IsWindows() ? "cmd /c \"echo one test failed&& exit 4\"" : "echo 'one test failed' && exit 4");
+        var exitCode = test["exitCode"]!.GetValue<int>();
+        Assert.Equal(OperatingSystem.IsWindows() ? exitCode : 4, exitCode);
+        Assert.NotEqual(0, exitCode);
         Assert.Contains("one test failed", test["logTail"]!.GetValue<string>());
         (await _client.PostAsJsonAsync($"/api/runs/{run.Id}/validation/complete", new { outcome = "finished", comment = "All fine, trust me." })).EnsureSuccessStatusCode();
         _factory.Launcher.Clear();
@@ -274,7 +277,7 @@ public sealed class AutoMergeAcceptanceTests : IDisposable
         Assert.Equal(FeatureStatus.Approval, Status(seeded.FeatureId));
         var detail = await Detail(seeded.FeatureId);
         Assert.False(detail["validation"]!["passed"]!.GetValue<bool>());
-        Assert.Contains("exit code 4", detail["validation"]!["reason"]!.GetValue<string>());
+        Assert.Contains($"exit code {exitCode}", detail["validation"]!["reason"]!.GetValue<string>());
         Assert.Empty(_sandbox.Must(seeded.Copy, "rev-list", "--merges", "main").Trim());
     }
 

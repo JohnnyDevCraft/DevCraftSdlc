@@ -25,5 +25,7 @@ public sealed class ValidationCommandTextTests
     [InlineData("npm ci && npm test")]
     [InlineData("cd src && make test 2>&1")]
     [InlineData("./gradlew build > build.log 2>&1")]
+    [InlineData("& 'C:\\Program Files\\dotnet\\dotnet.exe' test")]
+    [InlineData("cmd /c \"echo hello&& exit 3\"")]
     public void APlainCommandIsAccepted(string command) => Assert.Null(ValidationCommandText.Refusal(command));
 }

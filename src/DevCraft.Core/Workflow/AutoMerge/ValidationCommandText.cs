@@ -22,7 +22,8 @@ public static class ValidationCommandText
                 ';' => "a `;`",
                 '\n' or '\r' => "more than one line",
                 '`' => "a backtick",
-                '&' when IsLoneAmpersand(text, i) => "a background `&`",
+                // At the very start it is PowerShell's call operator (`& 'C:\path with spaces\tool.exe'`), not a background job.
+                '&' when i > 0 && IsLoneAmpersand(text, i) => "a background `&`",
                 _ => null,
             };
             if (what is not null)

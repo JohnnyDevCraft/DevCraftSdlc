@@ -36,16 +36,34 @@ public sealed class ValidationCommandRunnerTests : IDisposable
         return db.ValidationCommands.Single(c => c.Id == started.Id);
     }
 
+    /// <summary>
+    /// PowerShell 7 reports 1 for any failing native command at the end of <c>-Command</c>, not its own code, so on Windows
+    /// only "not zero" is certain; that is all the decision needs.
+    /// </summary>
     [Theory]
-    [InlineData("echo hello", 0)]
-    [InlineData("echo hello && exit 3", 3)]
-    public async Task TheExitCodeAndTheOutputAreRecorded(string command, int exitCode)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheExitCodeAndTheOutputAreRecorded(bool fails)
     {
         var runner = Runner(RealShell());
+        var command = !fails ? "echo hello" : OperatingSystem.IsWindows() ? "cmd /c \"echo hello&& exit 3\"" : "echo hello && exit 3";
 
         var row = await Finish(runner, runner.Start(_run.Id, ValidationCommandKind.Build, command));
 
-        Assert.Equal((exitCode, ValidationCommandResult.Exited), (row.ExitCode, row.Result));
+        Assert.Equal(ValidationCommandResult.Exited, row.Result);
+        if (!fails)
+        {
+            Assert.Equal(0, row.ExitCode);
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            Assert.NotEqual(0, row.ExitCode);
+        }
+        else
+        {
+            Assert.Equal(3, row.ExitCode);
+        }
+
         Assert.Contains("hello", File.ReadAllText(row.LogPath!));
         Assert.False(runner.IsRunning(_run.Id));
     }
