@@ -30,7 +30,9 @@ public sealed class AutoMergeReader(DevCraftDbContext db, AutomationOptions opti
             evidence,
             RequestAt(state, head),
             state?.RequestError,
-            new AutoMergeHolds(db, options, git).For(feature, localOnly: local is not null));
+            new AutoMergeHolds(db, options, git).For(feature, localOnly: local is not null),
+            local is null ? state?.RulesError : null,
+            state?.RulesFailures ?? 0);
     }
 
     private MergeEvidence? EvidenceOf(Feature feature, FeatureMergeState? state, LocalReview? local)

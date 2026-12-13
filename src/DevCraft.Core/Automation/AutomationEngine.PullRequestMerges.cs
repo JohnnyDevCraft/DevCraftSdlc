@@ -12,6 +12,9 @@ public sealed partial class AutomationEngine
     /// <summary>How long an accepted request may stay without a visible result before its outcome counts as unknown.</summary>
     private static readonly TimeSpan RequestGrace = TimeSpan.FromMinutes(2);
 
+    /// <summary>The longest wait between two attempts to read the branch rules.</summary>
+    private static readonly TimeSpan RulesRetryCap = TimeSpan.FromMinutes(15);
+
     /// <summary>The pull requests that are ready by stored data, oldest first; none while another one into the same base is being merged.</summary>
     public IReadOnlyList<MergeCandidate> MergeCandidates()
     {
@@ -29,11 +32,16 @@ public sealed partial class AutomationEngine
             $"{location.Host}/{location.Owner}/{location.Name}".ToLowerInvariant() + ":" + baseRef;
         var merging = waiting.Where(w => w.State.RequestOutcome == MergeRequestOutcome.Requested).Select(w => Key(w.Location!, w.Snapshot.BaseRef)).ToHashSet();
         return waiting
-            .Where(w => !merging.Contains(Key(w.Location!, w.Snapshot.BaseRef)) && _merges.Decide(w.Feature).Status == AutoMergeStatus.Ready)
+            .Where(w => !merging.Contains(Key(w.Location!, w.Snapshot.BaseRef)) && ReadyOrRulesDue(w.State, _merges.Decide(w.Feature)))
             .Select(w => new MergeCandidate(new PullRequestPoll(w.Feature.Id, w.Feature.PullRequestUrl!, w.Location!, w.Feature.Branch!),
                 w.Snapshot.HeadCommit, w.Snapshot.BaseRef, Key(w.Location!, w.Snapshot.BaseRef)))
             .ToList();
     }
+
+    /// <summary>Ready, or held only by rules that could not be read and are due to be tried again (Code Review finding 4).</summary>
+    private bool ReadyOrRulesDue(FeatureMergeState state, AutoMergeDecision decision) =>
+        decision.Status == AutoMergeStatus.Ready
+        || (decision.Reasons.All(r => r.Code == PullRequestReasons.RulesUnreadableCode) && (state.RulesRetryAt ?? DateTime.MinValue) <= clock.UtcNow);
 
     /// <summary>Reads this one again at the next step: another merge into its base just went out (R29).</summary>
     public bool MakePollDue(Guid featureId)
@@ -60,11 +68,6 @@ public sealed partial class AutomationEngine
         }
 
         var (head, baseCommit) = (before.HeadCommit, before.BaseCommit);
-        if (read.Snapshot is not null && rules is null)
-        {
-            read = PullRequestRead.Failed(PullRequestReadFailure.Unreadable, $"the rules of the branch {candidate.BaseRef} could not be read");
-        }
-
         ApplyPoll(candidate.Poll, read);
         var feature = ApprovalFeatures().FirstOrDefault(f => f.Id == candidate.Poll.FeatureId);
         if (feature is null || read.Snapshot is not { } snapshot || snapshot.HeadCommit != candidate.Head
@@ -73,12 +76,24 @@ public sealed partial class AutomationEngine
             return null;
         }
 
-        if (_merges.Decide(feature).Status != AutoMergeStatus.Ready)
+        var state = _mergeStates.StateOf(feature);
+        if (rules is null)
         {
+            // Not a failed read of the pull request: a good read in between must not reset the backoff (Code Review finding 4).
+            state.RulesFailures++;
+            state.RulesError = $"the rules of the branch {candidate.BaseRef} could not be read";
+            state.RulesRetryAt = clock.UtcNow + RulesRetryIn(state.RulesFailures);
+            _mergeStates.Record(feature, _merges.Decide(feature));
             return null;
         }
 
-        var state = _mergeStates.StateOf(feature);
+        ClearRulesFailure(state);
+        if (_merges.Decide(feature).Status != AutoMergeStatus.Ready)
+        {
+            _mergeStates.Record(feature, _merges.Decide(feature));
+            return null;
+        }
+
         state.ExpectedHead = snapshot.HeadCommit;
         if (rules!.Choose(snapshot) is not { } method)
         {
@@ -133,11 +148,13 @@ public sealed partial class AutomationEngine
         }
 
         var state = _mergeStates.StateOf(feature);
-        if (read.Snapshot is { } snapshot && state.RequestOutcome == MergeRequestOutcome.Requested && !sent.Ok)
+        // GitHub's refusal is known whether or not the read after it worked (Code Review finding 6). Only an outcome that is
+        // unknown needs the read, which may show that the request went through after all.
+        if (state.RequestOutcome == MergeRequestOutcome.Requested && !sent.Ok && (sent.Refused || read.Snapshot is not null))
         {
             state.RequestOutcome = sent.Refused ? MergeRequestOutcome.Refused : MergeRequestOutcome.Unknown;
             state.RequestError = sent.Error;
-            _log.Log(LogLevel.Warning, "AutoMerge", "request", $"The merge of {request.Poll.Url} at {snapshot.HeadCommit} did not go through: {sent.Error}");
+            _log.Log(LogLevel.Warning, "AutoMerge", "request", $"The merge of {request.Poll.Url} at {request.Head} did not go through: {sent.Error}");
         }
 
         if (state.RequestOutcome == MergeRequestOutcome.Requested)
@@ -152,8 +169,20 @@ public sealed partial class AutomationEngine
     /// <summary>What a read says about an earlier request for the same head, also after a restart (R25).</summary>
     private void SettleRequest(FeatureMergeState state, PullRequestSnapshot? before, PullRequestSnapshot now)
     {
-        if (state.RequestOutcome is null || now.State == "MERGED")
+        if (state.RequestOutcome is null)
         {
+            return;
+        }
+
+        if (now.State == "MERGED")
+        {
+            // Merged at the head DevCraft named, but the branch moved on: the Feature does not complete, so the request is
+            // settled here and the reason that newer work is not merged shows (Code Review finding 3). The base is free again.
+            if (now.BranchTip is not null && now.BranchTip != now.HeadCommit)
+            {
+                ForgetRequest(state);
+            }
+
             return;
         }
 
@@ -194,4 +223,10 @@ public sealed partial class AutomationEngine
     }
 
     private static void ForgetRequest(FeatureMergeState state) => MergeStateStore.ClearStop(state);
+
+    /// <summary>One minute, doubled for each failure in a row, at most <see cref="RulesRetryCap"/>.</summary>
+    private static TimeSpan RulesRetryIn(int failures) =>
+        TimeSpan.FromMinutes(Math.Min(Math.Pow(2, Math.Min(failures, 10) - 1), RulesRetryCap.TotalMinutes));
+
+    private static void ClearRulesFailure(FeatureMergeState state) => (state.RulesFailures, state.RulesError, state.RulesRetryAt) = (0, null, null);
 }

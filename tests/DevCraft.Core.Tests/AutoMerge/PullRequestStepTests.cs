@@ -289,6 +289,31 @@ public sealed class PullRequestStepTests : IDisposable
         Assert.Contains("merged without the latest commits", State.ReasonText);
     }
 
+    /// <summary>
+    /// Code Review finding 5 (TASK-308): a person merges while a review runs. The Feature completes, and the review run is
+    /// stopped and the run request cleared, as an operator's completion does, so it no longer holds an agent slot.
+    /// </summary>
+    [Fact]
+    public async Task AMergeByAPersonStopsTheOpenRunsBeforeItCompletes()
+    {
+        var review = new AgentRun
+        {
+            Kind = AgentRunKind.Review, FeatureId = _feature.Id, Status = FeatureStatus.Approval, StartedAt = _h.Clock.UtcNow,
+            ReviewedCommit = PullRequestJson.Head,
+        };
+        _h.Context.AgentRuns.Add(review);
+        _feature.RunRequested = true;
+        _h.Context.SaveChanges();
+
+        await Poll(j => { j.State = "MERGED"; j.MergeCommit = NewHead; });
+
+        _h.Context.ChangeTracker.Clear();
+        var run = _h.Context.AgentRuns.Single(r => r.Id == review.Id);
+        Assert.Equal(FeatureStatus.Complete, _h.Context.Features.Single(f => f.Id == _feature.Id).Status);
+        Assert.True(run.StopRequestedAt is not null || run.EndedAt is not null, "The review run was neither stopped nor closed.");
+        Assert.False(_h.Context.Features.Single(f => f.Id == _feature.Id).RunRequested);
+    }
+
     [Fact]
     public async Task AClosedPullRequestStaysWithItsReason()
     {

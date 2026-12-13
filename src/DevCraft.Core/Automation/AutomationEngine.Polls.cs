@@ -98,6 +98,7 @@ public sealed partial class AutomationEngine
             state.HeadCommit = snapshot.HeadCommit;
             state.HeadSeenAt = clock.UtcNow;
             ForgetRequest(state);
+            ClearRulesFailure(state);
         }
         else
         {
@@ -124,6 +125,9 @@ public sealed partial class AutomationEngine
             state.RequestOutcome = MergeRequestOutcome.Merged;
         }
 
+        // As an operator's completion does (TASK-308, Code Review finding 5): no run of a merged Feature keeps an agent slot.
+        StopRuns(feature.Id, null);
+        feature.RunRequested = false;
         var commit = snapshot.MergeCommit is null ? "" : $" as {snapshot.MergeCommit}";
         _features.CompleteFromApproval(feature.Id, pullRequestMerged: true, confirmed: true, LogAuthor.DevCraft, mergedByDevCraft: byDevCraft,
             note: byDevCraft

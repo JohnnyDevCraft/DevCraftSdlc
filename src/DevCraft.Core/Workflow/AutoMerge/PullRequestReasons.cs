@@ -14,6 +14,15 @@ public static class PullRequestReasons
     public static AutoMergeReason ReadFailed(string error, bool needsPerson) => new(AutoMergeStatus.WaitingForChecks, "read-failed",
         $"DevCraft could not read the pull request: {AutoMergeReasons.Sentence(error)}", needsPerson);
 
+    /// <summary>Failed reads of the rules in a row after which a person is asked to look (Code Review finding 4).</summary>
+    public const int RulesFailuresForAPerson = 3;
+
+    public const string RulesUnreadableCode = "rules-unreadable";
+
+    public static AutoMergeReason RulesUnreadable(string error, int failures) => failures >= RulesFailuresForAPerson
+        ? Person(RulesUnreadableCode, $"DevCraft does not merge while {error}. It keeps trying, less often; check that gh may read the rules of this repository.")
+        : Waiting(RulesUnreadableCode, $"DevCraft does not merge while {error}. It tries again shortly.");
+
     public static AutoMergeReason ReviewFolder(string error) => new(AutoMergeStatus.WaitingForReviewers, "review-folder",
         $"No working copy could be put on the commit to review: {AutoMergeReasons.Sentence(error)}", NeedsPerson: true);
 

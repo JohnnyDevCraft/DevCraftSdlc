@@ -428,6 +428,83 @@ public sealed class PullRequestMergeTests : IDisposable
         Assert.Equal("branch-behind", StateOf(second).ReasonCode);
     }
 
+    /// <summary>
+    /// Code Review finding 3: GitHub merged DevCraft's request at the head it named, but the branch has a newer commit by the
+    /// next read. The request is settled, the Feature shows that the newer work is not merged and needs a person, and the
+    /// base is free again for the next pull request.
+    /// </summary>
+    [Fact]
+    public async Task AMergeOfAnOlderHeadSettlesTheRequestAndFreesTheBase()
+    {
+        _gh.PullRequests[8] = new PullRequestJson();
+        var second = Add(8);
+        Approve(second);
+        _gh.OnMerge = pr =>
+        {
+            (pr.State, pr.MergeCommit, pr.BranchTip) = ("MERGED", new string('9', 40), NewHead);
+            return new ShellResult(0, "", "");
+        };
+        await FirstRead();
+
+        await RunStep();
+        await RunStep();
+        await RunStep();
+
+        Assert.Equal(FeatureStatus.Approval, Status());
+        Assert.Equal(("merged-without-latest", true, null), (StateOf().ReasonCode, StateOf().NeedsPerson, StateOf().RequestOutcome));
+        Assert.Contains(_gh.Merges, m => m.Contains("/pull/8"));
+    }
+
+    /// <summary>
+    /// Code Review finding 4: the branch rules cannot be read for a long time. DevCraft backs off, does not go back to ready
+    /// in between, writes a few log entries instead of two per step, and asks for a person; once the rules can be read, it merges.
+    /// </summary>
+    [Fact]
+    public async Task UnreadableRulesBackOffAndAskForAPersonWithoutFillingTheLog()
+    {
+        await FirstRead();
+        _gh.Rules = new ShellResult(1, "", "HTTP 403: Resource not accessible");
+        var logsBefore = _h.Context.FeatureLogs.Count(l => l.FeatureId == _feature.Id);
+
+        for (var i = 0; i < 20; i++)
+        {
+            await RunStep(1);
+        }
+
+        Assert.Empty(_gh.Merges);
+        Assert.True(_gh.Commands.Count(c => c.Contains("/rules/branches/")) <= 6, "The rules were read on almost every step.");
+        Assert.True(_h.Context.FeatureLogs.Count(l => l.FeatureId == _feature.Id) - logsBefore <= 3, "The log fills up.");
+        Assert.True(StateOf().NeedsPerson);
+        Assert.Contains("rules of the branch main", StateOf().ReasonText);
+
+        _gh.Rules = new ShellResult(0, "[]", "");
+        await RunStep(16);
+        await RunStep(1);
+        Assert.Single(_gh.Merges);
+    }
+
+    /// <summary>
+    /// Code Review finding 6: GitHub refused the request and the read after it failed. GitHub's reason is still recorded, so
+    /// the operator sees it; it does not turn into "outcome unknown" two minutes later.
+    /// </summary>
+    [Fact]
+    public async Task ARefusalIsRecordedWhenTheReadAfterItFails()
+    {
+        _gh.OnMerge = pr =>
+        {
+            pr.Errors = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["message"] = "Something went wrong" });
+            return new ShellResult(1, "", "GraphQL: Pull request is not mergeable");
+        };
+        await FirstRead();
+
+        await RunStep();
+        await RunStep(3);
+
+        Assert.Single(_gh.Merges);
+        Assert.Equal(MergeRequestOutcome.Refused, StateOf().RequestOutcome);
+        Assert.Contains("not mergeable", StateOf().RequestError);
+    }
+
     // TEST-409
 
     [Fact]

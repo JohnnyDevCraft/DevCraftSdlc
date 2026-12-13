@@ -34,6 +34,12 @@ public static class AutoMergeEvaluator
             reasons.Insert(0, request);
         }
 
+        // Everything else is fine, but the rules that pick the merge method could not be read: not ready until they are.
+        if (reasons.Count == 0 && input.RulesError is { } rules)
+        {
+            reasons.Add(PullRequestReasons.RulesUnreadable(rules, input.RulesFailures));
+        }
+
         if (AutoMergeReasons.SwitchOff(input.ProjectSwitch, input.ServiceSwitch) is { } off)
         {
             reasons.Add(off);

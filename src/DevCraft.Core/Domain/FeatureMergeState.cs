@@ -48,6 +48,15 @@ public class FeatureMergeState
     /// <summary>The head DevCraft asked GitHub to merge, saved before the request (R23).</summary>
     public string? ExpectedHead { get; set; }
 
+    /// <summary>
+    /// Failed reads of the base branch's rules in a row, why, and when to try again (Code Review finding 4). Apart from the
+    /// pull request's own read failures, so a good read in between does not reset the backoff.
+    /// </summary>
+    public int RulesFailures { get; set; }
+
+    public string? RulesError { get; set; }
+    public DateTime? RulesRetryAt { get; set; }
+
     public DateTime? RequestedAt { get; set; }
     public MergeRequestOutcome? RequestOutcome { get; set; }
     public string? RequestError { get; set; }
