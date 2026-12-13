@@ -284,7 +284,7 @@ public sealed class AutomationEngineTests : IDisposable
         using var _h = h;
         await h.Engine().TickAsync();
         var first = h.Context.AgentRuns.Single(r => r.FeatureId == feature.Id);
-        new AgentRunReporter(h.Context, h.Clock).Comment(first.Id, "Looks fine.");
+        new AgentRunReporter(h.Context, h.Clock).Review(first.Id, "approved", first.ReviewedCommit, "Looks fine.");
         h.Launcher.ExitAll();
         await h.Engine().TickAsync();
         h.Launcher.ExitAll(); // the second reviewer fails
@@ -295,7 +295,7 @@ public sealed class AutomationEngineTests : IDisposable
         var workflow = new FeatureWorkflow(h.Context, h.Clock);
         Assert.True(workflow.CanRun(feature.Id).Ok);
         h.Clock.Advance(TimeSpan.FromMinutes(1));
-        workflow.RequestReviewRetry(h.Context.Features.Single(f => f.Id == feature.Id), LogAuthor.Operator);
+        workflow.RequestApprovalRun(h.Context.Features.Single(f => f.Id == feature.Id), LogAuthor.Operator);
         Assert.Contains(h.Context.FeatureLogs, l => l.FeatureId == feature.Id && l.Content!.StartsWith(IncompleteReviews.RetryPrefix + " Reviewer 1", StringComparison.Ordinal));
         h.Clock.Advance(TimeSpan.FromMinutes(1));
         await h.Engine().TickAsync();
@@ -303,7 +303,7 @@ public sealed class AutomationEngineTests : IDisposable
         var runs = h.Context.AgentRuns.Where(r => r.FeatureId == feature.Id).OrderBy(r => r.StartedAt).ToList();
         Assert.Equal(3, runs.Count);
         Assert.Equal(runs[1].ReviewAgentId, runs[2].ReviewAgentId);
-        new AgentRunReporter(h.Context, h.Clock).Comment(runs[2].Id, "Fine now.");
+        new AgentRunReporter(h.Context, h.Clock).Review(runs[2].Id, "approved", runs[2].ReviewedCommit, "Fine now.");
         h.Launcher.ExitAll();
         await h.Engine().TickAsync();
 
@@ -345,9 +345,12 @@ public sealed class AutomationEngineTests : IDisposable
         Assert.Equal(_sandbox.Head(copy), h.Context.Features.Single(f => f.Id == feature.Id).ReviewedCommit);
     }
 
-    /// <summary>TEST-092: a PR Feature keeps the time rule; nothing is read from Git and no commit is recorded.</summary>
+    /// <summary>
+    /// TEST-092, changed by WI-145 R12: a PR review runs at the polled head and records it. The local merge binding stays
+    /// empty and the local branch tip is never read.
+    /// </summary>
     [Fact]
-    public async Task PrReviewStalenessUnchanged()
+    public async Task PrReviewRunsAtThePolledHead()
     {
         using var h = new Harness();
         var local = new RecordingLocalGit();
@@ -358,6 +361,7 @@ public sealed class AutomationEngineTests : IDisposable
         feature.StatusChangedAt = h.Clock.UtcNow;
         h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
         h.Context.SaveChanges();
+        await h.PollAsync(feature);
         await h.Engine().TickAsync();
         new AgentRunReporter(h.Context, h.Clock).Comment(h.Context.AgentRuns.Single().Id, "ok");
         h.Launcher.ExitAll();
@@ -365,9 +369,9 @@ public sealed class AutomationEngineTests : IDisposable
         await h.Engine().TickAsync();
 
         Assert.Single(h.Context.AgentRuns);
-        Assert.Null(h.Context.AgentRuns.Single().ReviewedCommit);
+        Assert.Equal(AutoMerge.PullRequestJson.Head, h.Context.AgentRuns.Single().ReviewedCommit);
         Assert.Null(h.Context.Features.Single().ReviewedCommit);
-        Assert.Contains("gh pr checkout", File.ReadAllText(h.Launcher.Launches.Single().PromptFile));
+        Assert.DoesNotContain("gh pr checkout", File.ReadAllText(h.Launcher.Launches.Single().PromptFile));
         Assert.DoesNotContain(local.Calls, c => c.StartsWith("Tip", StringComparison.Ordinal));
     }
 

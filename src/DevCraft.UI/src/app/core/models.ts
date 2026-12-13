@@ -29,7 +29,10 @@ export type LogType = 'Start' | 'Block' | 'Complete' | 'Comment';
 export type LogContext = 'Meeting' | 'Project' | 'Task' | 'Interaction' | 'General' | 'Personal';
 export type SummaryType = 'Daily' | 'Weekly' | 'Sprint' | 'Month' | 'Quarterly' | 'Annually';
 export type AutomationLevel = 'None' | 'Gated' | 'Full';
-export type AgentRunKind = 'StepAgent' | 'WorkInit' | 'Import' | 'Review' | 'Blocked';
+export type AgentRunKind = 'StepAgent' | 'WorkInit' | 'Import' | 'Review' | 'Blocked' | 'BuildTest';
+
+/** What an agent under Step agents is for (WI-145 R32). */
+export type AgentRole = 'Step' | 'BuildTest';
 export type AgentRunOutcome = 'Completed' | 'Blocked' | 'Failed' | 'TimedOut' | 'Released' | 'Canceled';
 
 export const WORK_ITEM_SYSTEMS: WorkItemSystem[] = ['AdHoc', 'ADO', 'Jira', 'Trello', 'CustomUrl'];
@@ -120,6 +123,21 @@ export interface FeatureCard {
   canMergeLocally?: boolean;
   mergeLocallyReason?: string | null;
   localMergeStatus?: LocalMergeStatus;
+  /** The automatic merge status in Approval and after a merge (WI-145 R6); older services omit it. */
+  autoMerge?: AutoMerge | null;
+}
+
+/** The server's automatic merge status: `reason` and `state` are shown unchanged. */
+export interface AutoMerge {
+  status: string;
+  reason: string | null;
+  on: boolean;
+  state: string;
+}
+
+export interface AutoMergeReason {
+  code: string;
+  text: string;
 }
 
 export type LocalMergeStatus = 'None' | 'Merged' | 'MergedManually' | 'Failed';
@@ -276,6 +294,35 @@ export interface FeatureDetail {
   docs: FeatureDoc[];
   logs: FeatureLogEntry[];
   runs: AgentRun[];
+  /** Every reason of the automatic merge status, most important first (WI-145 R7). */
+  autoMergeReasons?: AutoMergeReason[] | null;
+  /** The latest Build & Test run of a local-only Feature (WI-145 R34, R42). */
+  validation?: Validation | null;
+}
+
+/** A command a Build & Test agent chose and DevCraft ran. */
+export interface ValidationCommand {
+  id: string;
+  kind: 'build' | 'test';
+  command: string;
+  status: 'running' | 'exited' | 'timedOut' | 'canceled';
+  exitCode: number | null;
+  durationSeconds: number;
+  logPath: string | null;
+  logAvailable: boolean;
+}
+
+export interface Validation {
+  head: string;
+  baseBranch: string;
+  baseCommit: string;
+  /** DevCraft's decision; null while the run is open. */
+  passed: boolean | null;
+  reason: string | null;
+  /** Counts the agent reported; DevCraft did not check them. */
+  testsPassed: number | null;
+  testsFailed: number | null;
+  commands: ValidationCommand[];
 }
 
 export interface ImageUploadResult {
@@ -399,6 +446,8 @@ export interface Project {
   model: string | null;
   governance: string | null;
   remoteRepoUrl: string;
+  /** Changed only by its own call (WI-145 R1); older services omit it. */
+  autoMerge?: boolean;
 }
 
 export interface ProjectLinks {
@@ -603,6 +652,7 @@ export interface AgentDescription {
   status: FeatureStatus | null;
   gated: boolean | null;
   active: boolean | null;
+  role?: AgentRole | null;
 }
 
 export interface AgentListEntry {
@@ -620,6 +670,7 @@ export interface AgentRequest {
   status?: FeatureStatus | null;
   gated: boolean;
   active?: boolean | null;
+  role?: AgentRole | null;
   skillIds: string[];
   governanceIds: string[];
 }
@@ -637,7 +688,7 @@ export interface AppConfig {
   dataFolder: string;
   database: { provider: 'Sqlite' | 'SqlServer' | 'MySql'; connectionString: string };
   api: { port: number };
-  automation: { maxConcurrentAgents: number; agentTimeoutMinutes: number; loopIntervalSeconds: number; maxBlockResolutionAttempts?: number };
+  automation: { maxConcurrentAgents: number; agentTimeoutMinutes: number; loopIntervalSeconds: number; maxBlockResolutionAttempts?: number; autoMergeEnabled?: boolean };
   builtInAgents: AgentChoiceSetting;
   git: { branchTemplate: string; branchVariables: Record<string, string>; baseBranch: string };
   shell: { executable: string };

@@ -44,7 +44,26 @@ internal sealed class EngineHarness : IDisposable
     public Core.Git.ILocalGit LocalGit { get; set; } = new FakeLocalGit();
 
     public AutomationEngine Engine() =>
-        new(Context, Options, Clock, Launcher, Launcher, Git, new PullRequestService(Shell), new AgentPromptBuilder(Options), Log, LocalGit);
+        new(Context, Options, Clock, Launcher, Launcher, Git, new PullRequestService(Shell), new AgentPromptBuilder(Options), Log, LocalGit, Switch, Folders, Validations);
+
+    /// <summary>The automatic merge master switch; on, because each Project's own switch is off.</summary>
+    public AutoMerge.TestSwitch Switch { get; } = new() { Enabled = true };
+
+    public IValidationCommands? Validations { get; set; }
+
+    public ReviewFolders Folders { get; } = new();
+
+    /// <summary>The poll step over this harness, with <see cref="Shell"/> as <c>gh</c>.</summary>
+    public PullRequestStep Step(IEngineGate? gate = null) => new(gate ?? new AutoMerge.HarnessGate(this), new PullRequestMonitor(Shell, Directory.Path), new PullRequestMerger(Shell, Directory.Path), Git, Log);
+
+    /// <summary>Makes a Feature's pull request read and its review copy ready, as the poll step does.</summary>
+    public async Task PollAsync(Feature feature, string branch = "feature/x")
+    {
+        feature.Branch ??= branch;
+        Context.SaveChanges();
+        Shell.Enqueue(0, new AutoMerge.PullRequestJson { HeadRef = feature.Branch }.ToString());
+        await Step().RunAsync();
+    }
 
     public Agent AddAgent(FeatureStatus status, bool gated = false, Project? project = null)
     {

@@ -40,4 +40,12 @@ public sealed class FakeLocalGit : ILocalGit
     public bool HasIdentity(string path) => true;
 
     public bool IsClean(string path) => true;
+
+    public string? TreeOf(string path, string commit) => null;
+
+    public bool HasTrackedChanges(string path) => false;
+
+    public GitResult AddMergedWorktree(string path, string folder, string tree, string baseCommit, string featureCommit) => new(false, "A fake does not write.");
+
+    public GitResult RemoveWorktree(string path, string folder) => new(false, "A fake does not write.");
 }

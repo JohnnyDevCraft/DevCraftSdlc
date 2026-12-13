@@ -504,6 +504,7 @@ public class AutomationEngineTests
         h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Off", System = h.System, Model = h.Model, Active = false });
         h.Context.SaveChanges();
 
+        await h.PollAsync(feature);
         await h.Engine().TickAsync();
         foreach (var run in h.Context.AgentRuns.ToList())
         {
@@ -984,6 +985,7 @@ public class AutomationEngineTests
         h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
         h.Context.SaveChanges();
 
+        await h.PollAsync(feature);
         await h.Engine().TickAsync();
 
         Assert.Equal(WorkingCopyAllocator.PathOf(free), Assert.Single(h.Launcher.Launches).WorkingDirectory);
@@ -1115,6 +1117,7 @@ public class AutomationEngineTests
         h.Context.ReviewAgents.Add(new ReviewAgent { Name = "Security", System = h.System, Model = h.Model, Active = true });
         h.Context.SaveChanges();
 
+        await h.PollAsync(feature);
         await h.Engine().TickAsync();
 
         var own = WorkingCopyAllocator.PathOf(h.Context.Repos.Single(r => r.Id == feature.RepoId));

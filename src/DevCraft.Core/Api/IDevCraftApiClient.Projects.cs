@@ -17,6 +17,9 @@ public partial interface IDevCraftApiClient
     /// <summary>Saves the whole project record (the service replaces every field it reads).</summary>
     Task<ApiResult<Project>> UpdateProjectJsonAsync(Guid id, JsonObject project, CancellationToken cancellationToken = default);
 
+    /// <summary>Turns this Project's automatic merge on or off; the general update never does (WI-145 R1).</summary>
+    Task<ApiResult<JsonObject>> SetProjectAutoMergeAsync(Guid id, bool enabled, CancellationToken cancellationToken = default);
+
     Task<ApiResult<JsonObject>> DeleteProjectAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<ApiResult<ProjectLinks>> GetProjectLinksAsync(Guid id, CancellationToken cancellationToken = default);

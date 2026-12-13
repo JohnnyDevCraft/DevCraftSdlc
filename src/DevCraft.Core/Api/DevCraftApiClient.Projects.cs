@@ -18,6 +18,9 @@ public sealed partial class DevCraftApiClient
     public Task<ApiResult<Project>> UpdateProjectJsonAsync(Guid id, JsonObject project, CancellationToken cancellationToken = default) =>
         SendAsync<Project>(HttpMethod.Put, $"/api/projects/{id}", project, cancellationToken);
 
+    public Task<ApiResult<JsonObject>> SetProjectAutoMergeAsync(Guid id, bool enabled, CancellationToken cancellationToken = default) =>
+        SendAsync<JsonObject>(HttpMethod.Put, $"/api/projects/{id}/auto-merge", new Contracts.AutoMergeSwitchRequest(enabled), cancellationToken);
+
     public Task<ApiResult<JsonObject>> DeleteProjectAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<JsonObject>(HttpMethod.Delete, $"/api/projects/{id}", null, cancellationToken);
 

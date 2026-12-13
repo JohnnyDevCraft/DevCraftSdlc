@@ -148,6 +148,11 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
     /// </summary>
     public WorkflowResult Block(Guid runId, string comment)
     {
+        if (db.AgentRuns.Any(r => r.Id == runId && r.Kind == AgentRunKind.BuildTest))
+        {
+            return CompleteValidation(runId, "blocked", comment, null, null);
+        }
+
         var (run, error) = OpenFeatureRun(runId, AgentRunKind.StepAgent);
         if (run is null)
         {
@@ -177,20 +182,132 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail(error!);
         }
 
-        // A review's comment is its report (D2): refused once while required reading is not acknowledged. A blocked run's
-        // comment is its escalation and is never refused (R4.7).
-        if (run.Kind == AgentRunKind.Review && Validate(run, refuseOnce: true) is { } refusal)
+        if (run.Kind == AgentRunKind.BuildTest)
         {
-            return refusal;
+            return WorkflowResult.Fail(WrongValidationCall);
         }
 
+        // A review's comment ends its run without a verdict, so it never approves anything (WI-145 R9).
+        if (run.Kind == AgentRunKind.Review)
+        {
+            return CloseReview(run, content, verdict: null);
+        }
+
+        // A blocked run's comment is its escalation and is never refused (R4.7).
         var result = _features.Comment(run.FeatureId!.Value, AuthorOf(run), content);
-        if (result.Ok && run.Kind is AgentRunKind.Review or AgentRunKind.Blocked)
+        if (result.Ok && run.Kind == AgentRunKind.Blocked)
         {
             MarkReported(run, AgentRunOutcome.Completed);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// A review agent's report with its verdict (WI-145 R8, R9). A malformed report is refused and the run stays open, so the
+    /// agent can correct it. A verdict for another commit than the run reviewed keeps the comment and counts for nothing.
+    /// </summary>
+    public WorkflowResult Review(Guid runId, string? verdict, string? commit, string? comment)
+    {
+        var (run, error) = OpenFeatureRun(runId, AgentRunKind.Review);
+        if (run is null)
+        {
+            return WorkflowResult.Fail(error!);
+        }
+
+        ReviewVerdict? parsed = verdict?.Trim().ToLowerInvariant() switch
+        {
+            "approved" => ReviewVerdict.Approved,
+            "blocking" => ReviewVerdict.Blocking,
+            _ => null,
+        };
+        if (parsed is null)
+        {
+            return WorkflowResult.Fail("verdict must be \"approved\" or \"blocking\".");
+        }
+
+        if (string.IsNullOrWhiteSpace(comment))
+        {
+            return WorkflowResult.Fail("A comment is required.");
+        }
+
+        var named = commit?.Trim();
+        if (!Git.CommitHash.IsFull(named))
+        {
+            return WorkflowResult.Fail("commit must be the full hash of the commit you reviewed.");
+        }
+
+        var counts = Git.CommitHash.Same(named, run.ReviewedCommit);
+        var result = CloseReview(run, comment, counts ? parsed : null);
+        if (result.Ok && !counts)
+        {
+            var feature = db.Features.Single(f => f.Id == run.FeatureId);
+            _features.AddLog(feature, LogType.Comment, feature.Status,
+                $"The verdict of this review does not count: it names commit {named}, but the run was started for {run.ReviewedCommit ?? "no recorded commit"}.",
+                LogAuthor.DevCraft, systemResolved: true);
+            db.SaveChanges();
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Ends a review run with its comment and, when it gave one that counts, its verdict. Refused once while required reading
+    /// is not acknowledged (D2).
+    /// </summary>
+    private WorkflowResult CloseReview(AgentRun run, string comment, ReviewVerdict? verdict)
+    {
+        if (Validate(run, refuseOnce: true) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var result = _features.Comment(run.FeatureId!.Value, AuthorOf(run), comment);
+        if (result.Ok)
+        {
+            run.ReviewVerdict = verdict;
+            MarkReported(run, AgentRunOutcome.Completed);
+        }
+
+        return result;
+    }
+
+    private const string WrongValidationCall = "This call is not valid for a Build & Test run. End it with POST /api/runs/{runId}/validation/complete.";
+
+    /// <summary>
+    /// The end of a Build &amp; Test run (WI-145 R33, R34). It only says that the agent is done or could not do it: DevCraft
+    /// decides from the commands it ran itself. Neither outcome moves the Feature.
+    /// </summary>
+    public WorkflowResult CompleteValidation(Guid runId, string? outcome, string? comment, int? testsPassed, int? testsFailed)
+    {
+        var (run, error) = OpenFeatureRun(runId, AgentRunKind.BuildTest);
+        if (run is null)
+        {
+            return WorkflowResult.Fail(error!);
+        }
+
+        var said = outcome?.Trim().ToLowerInvariant();
+        if (said is not ("finished" or "blocked"))
+        {
+            return WorkflowResult.Fail("outcome must be \"finished\" or \"blocked\".");
+        }
+
+        if (string.IsNullOrWhiteSpace(comment))
+        {
+            return WorkflowResult.Fail("A comment is required.");
+        }
+
+        if (db.ValidationCommands.Any(c => c.RunId == runId && c.EndedAt == null))
+        {
+            return WorkflowResult.Fail("A command of this run is still running. Wait for it, then report.");
+        }
+
+        run.Payload = (Workflow.AutoMerge.ValidationPayload.Of(run)! with
+        {
+            Outcome = said, Comment = comment.Trim(), TestsPassed = testsPassed, TestsFailed = testsFailed,
+        }).ToJson();
+        MarkReported(run, AgentRunOutcome.Completed);
+        return WorkflowResult.Success;
     }
 
     /// <summary>
@@ -512,7 +629,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
 
         if (kind is not null && run.Kind != kind)
         {
-            return (null, $"This call is not valid for a {run.Kind} run.");
+            return (null, run.Kind == AgentRunKind.BuildTest ? WrongValidationCall : $"This call is not valid for a {run.Kind} run.");
         }
 
         return (run, null);

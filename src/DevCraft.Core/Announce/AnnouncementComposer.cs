@@ -107,6 +107,10 @@ public static class AnnouncementComposer
             utterance.Outcome($"Automatic resolution stopped{about}.");
             utterance.Then(DecisionNeeded);
         }
+        else if (events.Any(e => e.Fact == AnnouncementFact.MergeNeedsPerson))
+        {
+            utterance.Outcome($"The merge{about} needs a person.");
+        }
         else if (events.FirstOrDefault(e => e.Fact == AnnouncementFact.ReportAccepted) is { } report)
         {
             ReportOutcome(report, about, next, input.SlotsFull, utterance);
@@ -192,6 +196,10 @@ public static class AnnouncementComposer
             case AgentRunKind.Review:
                 utterance.Outcome($"A review is complete{about}.");
                 break;
+            case AgentRunKind.BuildTest:
+                // DevCraft decides the result after the run ended, so nothing here says it passed.
+                utterance.Outcome($"Build and test has ended{about}.");
+                break;
             case AgentRunKind.Blocked:
                 utterance.Outcome($"The resolver agent could not unblock it{about}.");
                 utterance.Then(DecisionNeeded);
@@ -212,6 +220,7 @@ public static class AnnouncementComposer
         AgentRunKind.WorkInit => "Work item init",
         AgentRunKind.Import => "Import",
         AgentRunKind.Review => "Review",
+        AgentRunKind.BuildTest => "Build and test",
         AgentRunKind.Blocked => "The resolver",
         _ => "The run",
     };
@@ -237,7 +246,7 @@ public static class AnnouncementComposer
             NextActionKind.NoCopy => $"{stage} is waiting for a working copy.",
             NextActionKind.Quarantined => $"Its working copy is quarantined, so {stage} will not start automatically. Clean the copy or press Run.",
             NextActionKind.PullRequestPending => "DevCraft is preparing the pull request.",
-            NextActionKind.AwaitingApproval => "The pull request is waiting for review and approval.",
+            NextActionKind.AwaitingApproval => "It is waiting for its reviews and a merge.",
             NextActionKind.ResolverMayStart => slotsFull
                 ? "A resolver agent will try to answer it first, when an agent slot becomes available."
                 : "A resolver agent will try to answer it first.",

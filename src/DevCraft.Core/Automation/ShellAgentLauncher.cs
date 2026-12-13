@@ -160,23 +160,13 @@ public sealed class ShellAgentLauncher(
 
     private TimeSpan Wait => windowWait ?? TimeSpan.FromSeconds(30);
 
-    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const UnixFileMode OwnerOnly = PrivateFolder.OwnerOnly;
 
     /// <summary>
     /// The runs folder holds the scripts, prompts and session markers that decide what runs as the operator, so on
     /// macOS and Linux only the operator may read or write it, whatever the umask (security review #2).
     /// </summary>
-    private static void CreatePrivateFolder(string folder)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(folder);
-            return;
-        }
-
-        Directory.CreateDirectory(folder, OwnerOnly);
-        File.SetUnixFileMode(folder, OwnerOnly);
-    }
+    private static void CreatePrivateFolder(string folder) => PrivateFolder.Create(folder);
 
     /// <summary>Creates the script with mode 0700 from its first byte, so it is never writable by others.</summary>
     private static void WriteExecutable(string script, string contents) => WritePrivate(script, contents, OwnerOnly);

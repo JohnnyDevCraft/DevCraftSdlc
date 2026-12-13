@@ -12,9 +12,10 @@ namespace DevCraft.Core.Automation;
 /// and the switch to the base branch goes only through <see cref="IGitInspector.ResetToBase"/>. Interrupted Features are
 /// released and Blocked, keeping their branch, pull request, documents and log, until the operator unblocks them.
 /// </summary>
-public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, string baseBranch, IClock clock, Action<Guid> stopRuns)
+public sealed class WorkingCopyReset(DevCraftDbContext db, IGitInspector git, string baseBranch, IClock clock, Action<Guid> stopRuns,
+    ReviewFolders? reviewFolders = null)
 {
-    private readonly RepoAvailability _availability = new(db, git, baseBranch, clock);
+    private readonly RepoAvailability _availability = new(db, git, baseBranch, clock, reviewFolders);
     private readonly FeatureWorkflow _features = new(db, clock);
 
     /// <summary>Cleanup failures and recoveries from the last command, for the same service-log lines a tick writes (Req 13).</summary>

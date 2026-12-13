@@ -56,4 +56,19 @@ public interface ILocalGit
 
     /// <summary>True when the working tree and index have no changes and no untracked files.</summary>
     bool IsClean(string path);
+
+    /// <summary>The tree of a commit, or null.</summary>
+    string? TreeOf(string path, string commit);
+
+    /// <summary>True when a tracked file differs from the checked-out commit, and when Git cannot say.</summary>
+    bool HasTrackedChanges(string path);
+
+    /// <summary>
+    /// A separate working folder holding <paramref name="tree"/>, detached, as a commit with the two parents a merge would have
+    /// (WI-145 R36). No branch moves and no merge runs.
+    /// </summary>
+    GitResult AddMergedWorktree(string path, string folder, string tree, string baseCommit, string featureCommit);
+
+    /// <summary>Removes a folder <see cref="AddMergedWorktree"/> made, with the build output in it.</summary>
+    GitResult RemoveWorktree(string path, string folder);
 }

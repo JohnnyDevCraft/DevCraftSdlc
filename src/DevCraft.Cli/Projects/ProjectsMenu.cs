@@ -18,6 +18,7 @@ public sealed class ProjectsMenu(CliSession session, ProjectFlowsFactory flows)
     public const string Edit = "Edit";
     public const string Documents = "Documents";
     public const string Links = "Links and Repositories";
+    public const string AutoMerge = "Automatic Merge";
     public const string Delete = "Delete";
     public const string Back = "Back";
 
@@ -93,7 +94,7 @@ public sealed class ProjectsMenu(CliSession session, ProjectFlowsFactory flows)
         }
 
         ProjectAgentFlows agentFlows = new(session, flows);
-        List<string> actions = [Edit, Documents, Links, .. ProjectAgentFlows.Actions, AssistAction.Label, Delete, Back];
+        List<string> actions = [Edit, Documents, Links, AutoMerge, .. ProjectAgentFlows.Actions, AssistAction.Label, Delete, Back];
         string choice = session.Console.Select(project.Name, actions);
         switch (choice)
         {
@@ -109,6 +110,9 @@ public sealed class ProjectsMenu(CliSession session, ProjectFlowsFactory flows)
                 return true;
             case Links:
                 new ProjectLinksScreen(session).Run(project);
+                return true;
+            case AutoMerge:
+                EditAutoMerge(project);
                 return true;
             case AssistAction.Label:
                 new AssistAction(session).Run(AssistTargetType.Project, id);
@@ -130,11 +134,38 @@ public sealed class ProjectsMenu(CliSession session, ProjectFlowsFactory flows)
         }
     }
 
+    /// <summary>The Project's automatic merge switch (WI-145 R1), saved by its own call.</summary>
+    private void EditAutoMerge(Project project)
+    {
+        FieldEditResult result = session.Console.EditFields(new FieldEditOptions($"Automatic Merge - {project.Name}",
+            [new FieldEditField("enabled", "Merge finished Features automatically (yes or no; the master switch in Settings must be on too)", project.AutoMerge ? "yes" : "no")]));
+        if (!result.Saved)
+        {
+            session.Console.WriteStatus("Automatic merge was not changed.");
+            return;
+        }
+
+        bool? enabled = result.Values.GetValueOrDefault("enabled", "").Trim().ToLowerInvariant() switch
+        {
+            "yes" or "y" or "true" => true,
+            "no" or "n" or "false" => false,
+            _ => null,
+        };
+        if (enabled is not { } on || on == project.AutoMerge)
+        {
+            session.Console.WriteStatus(enabled is null ? "Enter yes or no; nothing was saved." : "Automatic merge was not changed.");
+            return;
+        }
+
+        session.Report(session.Call(ct => session.Client.SetProjectAutoMergeAsync(project.Id, on, ct)), $"Automatic merge for {project.Name} is {(on ? "on" : "off")}.");
+    }
+
     private static IEnumerable<string> Lines(Project project)
     {
         yield return $"Project: {project.Name}";
         yield return $"Remote URL: {(project.RemoteRepoUrl.Length == 0 ? "(none)" : project.RemoteRepoUrl)}";
         yield return $"Description: {(string.IsNullOrWhiteSpace(project.Description) ? "(none)" : project.Description)}";
+        yield return $"Automatic merge: {(project.AutoMerge ? "on" : "off")}";
         JsonObject json = new()
         {
             ["architecture"] = project.Architecture, ["discovery"] = project.Discovery, ["theme"] = project.Theme, ["design"] = project.Design,

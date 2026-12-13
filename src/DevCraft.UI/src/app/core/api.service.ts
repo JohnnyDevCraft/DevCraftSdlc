@@ -150,6 +150,16 @@ export class ApiService {
     return this.put('/api/settings', config);
   }
 
+  /** The automatic merge master switch (WI-145 R2); the general settings save never changes it. */
+  setAutoMerge(enabled: boolean): Promise<unknown> {
+    return this.put('/api/settings/auto-merge', { enabled });
+  }
+
+  /** One Project's automatic merge switch (WI-145 R1); the general project save never changes it. */
+  setProjectAutoMerge(id: string, enabled: boolean): Promise<unknown> {
+    return this.put(`/api/projects/${id}/auto-merge`, { enabled });
+  }
+
   /** DevCraft Announce status (WI-140 R9.2). */
   announceStatus(): Promise<AnnounceStatus> {
     return this.get('/api/announce/status');

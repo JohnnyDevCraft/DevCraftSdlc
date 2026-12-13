@@ -71,7 +71,13 @@ builder.Services.AddSingleton<IGitInspector, GitInspector>();
 builder.Services.AddSingleton<DevCraft.Core.Git.ILocalGit, DevCraft.Core.Git.LocalGit>();
 builder.Services.AddSingleton<DevCraft.Core.Library.ILibraryRepoFetcher>(sp => new DevCraft.Core.Library.GitHubLibraryFetcher(sp.GetRequiredService<IShellRunner>()));
 builder.Services.AddSingleton<PullRequestService>();
+builder.Services.AddSingleton<ReviewFolders>();
+builder.Services.AddSingleton(sp => new ValidationCommandRunner(
+    sp.GetRequiredService<IShellRunner>(),
+    sp.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<DevCraftDbContext>>().CreateDbContext,
+    sp.GetRequiredService<AutomationOptions>(), DevCraft.Core.SystemClock.Instance, sp.GetRequiredService<IServiceActivityLog>()));
 builder.Services.AddSingleton<EventHub>();
+builder.Services.AddSingleton<DevCraft.Core.Workflow.AutoMerge.IAutoMergeSwitch>(_ => new ServiceAutoMergeSwitch(environment));
 builder.Services.AddAnnounce(environment);
 builder.Services.AddSingleton<TickCoordinator>();
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = ServiceShutdown.HostTimeout);
@@ -79,6 +85,7 @@ builder.Services.AddSingleton<RunEndpoints.Reporter>();
 builder.Services.AddSingleton<OperationRunner>();
 builder.Services.AddSingleton<FeatureOperations>();
 builder.Services.AddSingleton<WorkItemOperations>();
+builder.Services.AddSingleton<AutoMergeViews>();
 builder.Services.AddHttpClient("trello", client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddManagerSyncApi();
 builder.Services.AddSingleton(_ => DevCraft.Core.Secrets.SecretStores.ForCurrentPlatform());
@@ -201,7 +208,9 @@ app.MapPut("/api/settings", (AppConfig config, ServiceEnvironment env, IServiceA
     }
 
     // The Announce toggle, the editor and the terminal apply live; every other change still needs a restart (WI-140 R9.1, WI-143 D11).
+    // The automatic merge switch has its own endpoint: a general save keeps the stored value (WI-145 R3).
     var before = env.Config;
+    config.Automation.AutoMergeEnabled = before.Automation.AutoMergeEnabled;
     var restartRequired = AppConfigChanges.RestartRequired(before, config);
     var announceChanged = before.Announce.Enabled != config.Announce.Enabled;
     env.SaveConfig(config);
@@ -245,10 +254,12 @@ app.MapPost("/api/service/stop", (HttpContext context, IHostApplicationLifetime 
 app.MapPost("/api/loop/tick", async (TickCoordinator tick) => Results.Ok(await tick.TickAsync(false, CancellationToken.None)));
 
 RunEndpoints.Map(app);
+ValidationEndpoints.Map(app);
 FeatureEndpoints.Map(app);
 RetrievalEndpoints.Map(app);
 WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
+AutoMergeEndpoints.Map(app);
 TrelloEndpoints.Map(app);
 AssistEndpoints.Map(app);
 LaunchEndpoints.Map(app);

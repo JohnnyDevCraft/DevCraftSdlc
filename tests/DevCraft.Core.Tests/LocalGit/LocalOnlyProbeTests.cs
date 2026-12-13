@@ -33,6 +33,14 @@ public sealed class LocalOnlyProbeTests : IDisposable
         public string? SecondParent(string path, string commit) => null;
         public bool HasIdentity(string path) => true;
         public bool IsClean(string path) => true;
+
+        public string? TreeOf(string path, string commit) => null;
+
+        public bool HasTrackedChanges(string path) => false;
+
+        public Core.Automation.GitResult AddMergedWorktree(string path, string folder, string tree, string baseCommit, string featureCommit) => new(false, "");
+
+        public Core.Automation.GitResult RemoveWorktree(string path, string folder) => new(false, "");
     }
 
     private Feature FeatureIn(FeatureStatus status)

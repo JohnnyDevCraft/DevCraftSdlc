@@ -33,6 +33,8 @@ public sealed class GatedGitInspector : IGitInspector
     public void Clone(string remote, string path) => _inner.Clone(remote, path);
     public string? CurrentBranch(string path) => _inner.CurrentBranch(path);
     public string DefaultBranch(string path) => _inner.DefaultBranch(path);
+    public string? HeadCommit(string path) => _inner.HeadCommit(path);
+    public GitPrepareResult PrepareBranch(string path, string branch, string commit) => _inner.PrepareBranch(path, branch, commit);
     public GitStatusSummary Status(string path) => _inner.Status(path);
     public int UnpushedCount(string path) => _inner.UnpushedCount(path);
     public bool HasRemote(string path) => _inner.HasRemote(path);

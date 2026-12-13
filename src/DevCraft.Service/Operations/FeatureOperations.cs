@@ -68,7 +68,9 @@ public sealed class FeatureOperations(
             ? Task.FromResult(new OperationResult(WorkflowResult.Fail(RunMessages.Stopping)))
             : Workflow(featureId, context, (w, db) =>
         {
-            var allowed = w.CanRun(featureId);
+            // A Manager directive relaunches reviews only; it never brings back a stopped merge (WI-145 R40).
+            var reviewsOnly = context.Author.Origin == LogAuthor.ManagerOrigin;
+            var allowed = w.CanRun(featureId, reviewsOnly);
             if (!allowed.Ok)
             {
                 return allowed;
@@ -85,8 +87,7 @@ public sealed class FeatureOperations(
 
             if (feature.Status == FeatureStatus.Approval)
             {
-                // Only reviews that did not complete run again (PR #16 review B1); CanRun allowed nothing else here.
-                w.RequestReviewRetry(feature, context.Author);
+                w.RequestApprovalRun(feature, context.Author, reviewsOnly);
                 return allowed;
             }
 

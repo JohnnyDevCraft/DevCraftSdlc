@@ -11,4 +11,7 @@ public enum AnnouncementFact
 
     /// <summary>The resolver budget was exhausted and the escalation recorded.</summary>
     ResolverEscalated,
+
+    /// <summary>The way to a merge newly needs a person (WI-145 R44).</summary>
+    MergeNeedsPerson,
 }

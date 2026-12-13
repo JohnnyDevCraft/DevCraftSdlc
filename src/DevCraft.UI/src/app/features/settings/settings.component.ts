@@ -22,6 +22,7 @@ import {
 } from '../../core/models';
 import { activeLevels, activeModels, activeSystems } from '../../shared/agent-choice';
 import { FolderInputComponent } from '../../shared/folder-input.component';
+import { AutoMergePanelComponent } from './auto-merge-panel/auto-merge-panel.component';
 import { AnnouncePanelComponent } from './announce-panel/announce-panel.component';
 import { ManagerPanelComponent } from './manager-panel/manager-panel.component';
 import { ServiceLogModalComponent } from './service-log-modal.component';
@@ -29,7 +30,7 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
 
 @Component({
   selector: 'dc-settings',
-  imports: [FormsModule, DatePipe, RouterLink, TrelloWatcherWizardComponent, FolderInputComponent, ServiceLogModalComponent, ManagerPanelComponent, AnnouncePanelComponent],
+  imports: [FormsModule, DatePipe, RouterLink, TrelloWatcherWizardComponent, FolderInputComponent, ServiceLogModalComponent, ManagerPanelComponent, AnnouncePanelComponent, AutoMergePanelComponent],
   template: `
     <header class="page-head">
       <div>
@@ -189,6 +190,8 @@ import { TrelloWatcherWizardComponent } from './trello-watcher-wizard.component'
         }
       </section>
     </div>
+
+    <dc-auto-merge-panel />
 
     <dc-announce-panel />
 

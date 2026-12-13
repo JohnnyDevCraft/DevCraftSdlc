@@ -86,6 +86,12 @@ public sealed class BoardScreen(FeatureTools tools) : ICliSection
             badges.Add(WorkItems.WorkItemDetailText.LocalOnlyLabel);
         }
 
+        // The service's own words (WI-145 R6): the CLI has no text of its own for a merge status.
+        if (card.AutoMerge?.Reason is { } merge)
+        {
+            badges.Add(merge);
+        }
+
         if (card.IsActive)
         {
             badges.Add("Running");

@@ -36,4 +36,12 @@ public sealed class RecordingLocalGit : Core.Git.ILocalGit
     public bool HasIdentity(string path) => true;
 
     public bool IsClean(string path) { Calls.Add("IsClean"); return true; }
+
+    public string? TreeOf(string path, string commit) => null;
+
+    public bool HasTrackedChanges(string path) => false;
+
+    public Core.Automation.GitResult AddMergedWorktree(string path, string folder, string tree, string baseCommit, string featureCommit) => new(false, "A fake does not write.");
+
+    public Core.Automation.GitResult RemoveWorktree(string path, string folder) => new(false, "A fake does not write.");
 }

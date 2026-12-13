@@ -39,6 +39,8 @@ public partial class DevCraftDbContext(DbContextOptions<DevCraftDbContext> optio
     public DbSet<ReviewAgentGovernance> ReviewAgentGovernance => Set<ReviewAgentGovernance>();
     public DbSet<AgentRun> AgentRuns => Set<AgentRun>();
     public DbSet<RunResource> RunResources => Set<RunResource>();
+    public DbSet<FeatureMergeState> FeatureMergeStates => Set<FeatureMergeState>();
+    public DbSet<ValidationCommand> ValidationCommands => Set<ValidationCommand>();
     public DbSet<TrelloWatcher> TrelloWatchers => Set<TrelloWatcher>();
     public DbSet<TrelloCardFailure> TrelloCardFailures => Set<TrelloCardFailure>();
     public DbSet<SchemaInfo> SchemaInfo => Set<SchemaInfo>();
@@ -62,6 +64,12 @@ public partial class DevCraftDbContext(DbContextOptions<DevCraftDbContext> optio
         configurationBuilder.Properties<AgentRunEndReason>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<RepoCleanupStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<LocalMergeStatus>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<AutoMergeStatus>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<MergeRequestOutcome>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ReviewVerdict>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<AgentRole>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ValidationCommandKind>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ValidationCommandResult>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ProjectLinkSource>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ManagerSyncConnectionStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ManagerSyncEntityType>().HaveConversion<string>().HaveMaxLength(32);
@@ -173,6 +181,25 @@ public partial class DevCraftDbContext(DbContextOptions<DevCraftDbContext> optio
             entity.Property(r => r.ResourceId).HasMaxLength(200);
             entity.Property(r => r.Revision).HasMaxLength(64);
             entity.HasIndex(r => new { r.RunId, r.ResourceId, r.Revision }).IsUnique();
+        });
+
+        modelBuilder.Entity<FeatureMergeState>(entity =>
+        {
+            entity.HasKey(s => s.FeatureId);
+            entity.HasOne(s => s.Feature).WithOne().HasForeignKey<FeatureMergeState>(s => s.FeatureId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(s => s.ReasonCode).HasMaxLength(64);
+            entity.Property(s => s.HeadCommit).HasMaxLength(64);
+            entity.Property(s => s.BaseCommit).HasMaxLength(64);
+            entity.Property(s => s.ExpectedHead).HasMaxLength(64);
+            entity.Property(s => s.ValidatedHead).HasMaxLength(64);
+            entity.Property(s => s.ValidatedBase).HasMaxLength(64);
+            entity.Property(s => s.ValidatedTree).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<ValidationCommand>(entity =>
+        {
+            entity.HasOne(c => c.Run).WithMany().HasForeignKey(c => c.RunId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(c => c.RunId);
         });
 
         modelBuilder.Entity<SchemaInfo>().Property(s => s.Id).ValueGeneratedNever();

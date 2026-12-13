@@ -99,6 +99,9 @@ public enum AgentRunKind
 
     /// <summary>A Situation summary at one level (R5, CL-008).</summary>
     Summary,
+
+    /// <summary>Builds and tests a reviewed local-only Feature through DevCraft (WI-145 R32).</summary>
+    BuildTest,
 }
 
 public enum AgentRunOutcome

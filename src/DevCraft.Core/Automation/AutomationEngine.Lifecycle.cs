@@ -453,6 +453,7 @@ public sealed partial class AutomationEngine
     {
         run.StopRequestedAt = clock.UtcNow;
         run.EndReason = reason;
+        validations?.Cancel(run.Id, reason == AgentRunEndReason.Timeout);
     }
 
     private void RequestStop(AgentRun run, SessionIdentity identity, AgentRunEndReason reason)

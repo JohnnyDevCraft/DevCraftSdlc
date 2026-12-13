@@ -56,7 +56,8 @@
           "localOnly": false,
           "canMergeLocally": false,
           "mergeLocallyReason": null,
-          "localMergeStatus": "None"
+          "localMergeStatus": "None",
+          "autoMerge": null
         }
       ]
     },

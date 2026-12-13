@@ -252,6 +252,19 @@ There are no voice, rate, volume, pitch or language controls in either.
 | Announce panel: Test Announcement (disabled while Unavailable; a 409 shows the service's reason and guidance) | `POST /api/announce/test` | DevCraft Announce > Test Announcement: queues the test; while Unavailable shows the guidance and sends nothing | `AnnounceCliTests.TestAction_Available_QueuesTest`, `AnnounceCliTests.TestAction_Unavailable_ShowsGuidanceNoCall` | Parity |
 | Announce panel: read-only status (on/off, backend, Unavailable / Detected / Verified in words, reason, guidance, last error); refreshes on the `announce` event | `GET /api/announce/status` | DevCraft Announce: the same fields as status lines, on or off in the menu title, the same availability wording | `AnnounceCliTests.ShowsStatusGuidanceAndActions`, `AnnounceCliTests.DetectedAndVerified_AreWordedDistinctly` | Parity |
 
+## Automatic merge
+
+Both clients show the service's own sentences for the automatic merge status; `tests/fixtures/auto-merge-display.json` is
+read by both suites.
+
+| UI route or control | API call | CLI equivalent | Test | Status |
+|---|---|---|---|---|
+| Settings > Automatic merge panel (`data-panel="auto-merge"`): the master switch, saved at once, with the reason when the save fails | `GET /api/settings`, `PUT /api/settings/auto-merge` | DevCraft Settings > Edit Settings > Automation: the pre-filled "Automatic merge master switch" yes/no field, saved by its own call | `AutoMergeCliTests.TheMasterSwitchAloneSkipsTheGeneralSave`, `AutoMergeCliTests.AFailedMasterSwitchIsReported` | Parity |
+| Project form: "Merge finished Features of this project automatically", saved at once | `PUT /api/projects/{id}/auto-merge` | Projects > a project > Automatic Merge: a pre-filled yes/no form | `AutoMergeCliTests.TheProjectSwitchIsAPrefilledFormWithItsOwnCall` | Parity |
+| Agents tab: role Step or Build & Test; a Build & Test agent has no status and no gate | `GET /api/agents`, `POST /api/agents`, `PUT /api/agents/{id}` (`role`; omitted keeps it) | Agents > Agents > n / Edit: "Build & Test" beside the statuses | `AgentsScreenTests.ABuildTestAgentSendsItsRoleAndNoGate` | Parity |
+| Feature details > Build & Test (`data-panel="validation"`): the result, the tested commits, each command with its exit code, time and log; also after completion | `GET /api/features/{id}` (`validation`) | Feature details: the same lines, from `tests/fixtures/validation-display.json` | `AutoMergeCliTests.DetailShowsTheBuildAndTestEvidence` | Parity |
+| Board card badge and Feature details panel: the status, the state of the switches and every reason | `GET /api/board`, `GET /api/features/{id}` | Board row badge and Feature details: the same sentences | `AutoMergeCliTests.BoardAndDetailShowTheServersText` | Parity |
+
 ## Disposition of existing CLI commands and menu actions
 
 Confirmed in Clarification C2. Anything not listed defaults to "kept, adapted to the service".

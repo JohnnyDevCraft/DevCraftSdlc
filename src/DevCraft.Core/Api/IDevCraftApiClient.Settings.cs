@@ -12,6 +12,9 @@ public partial interface IDevCraftApiClient
     /// <summary>Replaces the whole config; send the object read from <see cref="GetSettingsJsonAsync"/> so nothing is lost.</summary>
     Task<ApiResult<SettingsSaveResponse>> SaveSettingsAsync(JsonObject settings, CancellationToken cancellationToken = default);
 
+    /// <summary>Turns the automatic merge master switch on or off; the general save never does (WI-145 R2).</summary>
+    Task<ApiResult<JsonObject>> SetAutoMergeAsync(bool enabled, CancellationToken cancellationToken = default);
+
     /// <summary>DevCraft Announce status (<c>GET /api/announce/status</c>, WI-140 R9.2).</summary>
     Task<ApiResult<AnnounceStatusResponse>> GetAnnounceStatusAsync(CancellationToken cancellationToken = default);
 

@@ -26,7 +26,7 @@ public static class FeatureLogQueries
         int ContentLength, string? Head, Guid? AgentId, Guid? ReviewAgentId, DateTime? ResolvedAt, string? ResolvedBy);
 
     public static string AuthorOf(string? origin, string? agentName, string? reviewAgentName) =>
-        LogText.IsRemote(origin) ? LogAuthor.Manager.DisplayName : agentName ?? reviewAgentName ?? "Operator";
+        LogAuthor.NameOf(origin, agentName, reviewAgentName);
 
     public static async Task<IResult> IndexAsync(DevCraftDbContext db, RetrievalUrls urls, IndexFilter filter, Func<string, string> nextUrl, CancellationToken cancellationToken)
     {
@@ -161,12 +161,16 @@ public static class FeatureLogQueries
             var author = filter.Author.Trim();
             if (string.Equals(author, "Operator", StringComparison.OrdinalIgnoreCase))
             {
-                query = query.Where(l => l.AgentId == null && l.ReviewAgentId == null && (l.Origin == null || l.Origin != LogAuthor.ManagerOrigin));
+                query = query.Where(l => l.AgentId == null && l.ReviewAgentId == null && (l.Origin == null || (l.Origin != LogAuthor.ManagerOrigin && l.Origin != LogAuthor.DevCraftOrigin)));
             }
             else if (string.Equals(author, LogAuthor.ManagerOrigin, StringComparison.OrdinalIgnoreCase)
                      || string.Equals(author, LogAuthor.Manager.DisplayName, StringComparison.OrdinalIgnoreCase))
             {
                 query = query.Where(l => l.Origin == LogAuthor.ManagerOrigin);
+            }
+            else if (string.Equals(author, LogAuthor.DevCraft.DisplayName, StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(l => l.Origin == LogAuthor.DevCraftOrigin);
             }
             else
             {

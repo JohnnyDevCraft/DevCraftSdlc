@@ -14,11 +14,7 @@ public static class FeatureRunWait
     {
         if (feature.Status == FeatureStatus.Approval)
         {
-            // Run in Approval relaunches local reviews that ended without completing (PR #16 review B1).
-            var retry = !feature.IsActive && !feature.RunRequested
-                        && !db.AgentRuns.Any(r => r.FeatureId == feature.Id && r.EndedAt == null)
-                        && IncompleteReviews.Names(db, feature).Count > 0;
-            return (retry, null);
+            return (ApprovalRun.Offered(db, feature), null);
         }
 
         if (feature.Status != FeatureStatus.Blocked)
@@ -45,8 +41,8 @@ public static class FeatureRunWait
             return false;
         }
 
-        var agent = agents.FirstOrDefault(a => a.Status == feature.Status && a.ProjectId == feature.ProjectId)
-                    ?? agents.FirstOrDefault(a => a.Status == feature.Status && a.ProjectId == null);
+        var agent = agents.FirstOrDefault(a => a.Role == AgentRole.Step && a.Status == feature.Status && a.ProjectId == feature.ProjectId)
+                    ?? agents.FirstOrDefault(a => a.Role == AgentRole.Step && a.Status == feature.Status && a.ProjectId == null);
         if (agent is null)
         {
             return false;

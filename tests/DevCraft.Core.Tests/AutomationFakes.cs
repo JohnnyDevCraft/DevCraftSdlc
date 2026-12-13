@@ -344,6 +344,32 @@ internal sealed class FakeGitInspector : IGitInspector
             : new GitFastForwardResult(GitFastForwardOutcome.UpToDate, CurrentBranch(path), "Already up to date.");
     }
 
+    /// <summary>The commit each copy stands on; <see cref="PrepareBranch"/> sets it.</summary>
+    public Dictionary<string, string> Heads { get; } = new(StringComparer.Ordinal);
+
+    public string? HeadCommit(string path) => Heads.GetValueOrDefault(path);
+
+    public List<(string Path, string Branch, string Commit)> Prepared { get; } = [];
+
+    /// <summary>Copies that cannot be prepared.</summary>
+    public HashSet<string> FailPrepare { get; } = new(StringComparer.Ordinal);
+
+    public Action<string>? OnPrepare { get; set; }
+
+    public GitPrepareResult PrepareBranch(string path, string branch, string commit)
+    {
+        Prepared.Add((path, branch, commit));
+        OnPrepare?.Invoke(path);
+        if (FailPrepare.Contains(path) || Missing.Contains(path) || Dirty.Contains(path))
+        {
+            return new GitPrepareResult(false, $"{path}: fake refusal");
+        }
+
+        Branches[path] = branch;
+        Heads[path] = commit;
+        return new GitPrepareResult(true, "");
+    }
+
     public GitStatusSummary Status(string path)
     {
         if (BrokenStatus.Contains(path))

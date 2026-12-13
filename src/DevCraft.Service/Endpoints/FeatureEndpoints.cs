@@ -38,7 +38,7 @@ public static class FeatureEndpoints
             return Results.Ok((await query.ToListAsync()).Select(f => Local(Card(f, null, false), f, localGit)));
         });
 
-        features.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, DevCraft.Core.Git.ILocalGit localGit) =>
+        features.MapGet("/{id:guid}", async (Guid id, IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, DevCraft.Core.Git.ILocalGit localGit, AutoMergeViews merges) =>
         {
             await using var db = await factory.CreateDbContextAsync();
             var feature = await LoadFull(db, id);
@@ -49,13 +49,16 @@ public static class FeatureEndpoints
 
             // The same Run rule and tick report as the board, so detail offers Run exactly when the board does (WI-4 R3.9).
             var agents = await db.Agents.AsNoTracking().ToListAsync();
+            var merge = merges.For(db, feature);
             return Results.Ok(new FeatureDetailResponse(
-                Card(feature, coordinator.LastReport, agents, db, options, localGit),
+                Card(feature, coordinator.LastReport, agents, db, options, localGit) with { AutoMerge = merge?.View },
                 feature.RepoId is null && feature.WorkItem.InitPlan != null,
                 feature.Description,
                 feature.Docs.OrderBy(d => d.Type).ThenBy(d => d.FileName).Select(d => new FeatureDocView(d.Id, d.Type, d.FileName, d.Contents)).ToList(),
                 AgentLogs(feature),
-                await db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == id).OrderByDescending(r => r.StartedAt).ToListAsync()));
+                await db.AgentRuns.AsNoTracking().Where(r => r.FeatureId == id).OrderByDescending(r => r.StartedAt).ToListAsync(),
+                merge?.Reasons,
+                ValidationView.Of(db, feature, DateTime.UtcNow)));
         });
 
         features.MapGet("/{id:guid}/export", async (Guid id, IDbContextFactory<DevCraftDbContext> factory) =>
@@ -177,7 +180,7 @@ public static class FeatureEndpoints
         return ApiResults.From(result);
     }
 
-    private static async Task<IResult> Board(IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, DevCraft.Core.Git.ILocalGit localGit, bool? includeClosed)
+    private static async Task<IResult> Board(IDbContextFactory<DevCraftDbContext> factory, TickCoordinator coordinator, AutomationOptions options, DevCraft.Core.Git.ILocalGit localGit, AutoMergeViews merges, bool? includeClosed)
     {
         await using var db = await factory.CreateDbContextAsync();
         var features = await db.Features.AsNoTracking()
@@ -190,7 +193,7 @@ public static class FeatureEndpoints
             .Select(status => new BoardColumn(
                 status,
                 features.Where(f => f.Status == status).OrderBy(f => f.StatusChangedAt)
-                    .Select(f => Card(f, report, agents, db, options, localGit)).ToList()))
+                    .Select(f => Card(f, report, agents, db, options, localGit) with { AutoMerge = merges.For(db, f)?.View }).ToList()))
             .ToList();
         return Results.Ok(new BoardResponse(
             columns,
@@ -254,7 +257,7 @@ public static class FeatureEndpoints
             l.Content,
             l.LogDate,
             l.AgentProcessId,
-            l.Origin == LogAuthor.ManagerOrigin ? LogAuthor.Manager.DisplayName : l.Agent?.Name ?? l.ReviewAgent?.Name ?? "Operator",
+            LogAuthor.NameOf(l.Origin, l.Agent?.Name, l.ReviewAgent?.Name),
             l.AgentId,
             l.ReviewAgentId,
             l.Origin,

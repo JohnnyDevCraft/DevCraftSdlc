@@ -108,7 +108,7 @@ public sealed partial class LocalGit : ILocalGit
         var (exit, output) = Read(path, "merge-tree", "--write-tree", "--name-only", "--no-messages", baseRef, feature);
         if (exit == 0)
         {
-            return new MergePreviewResult(true, [], null);
+            return new MergePreviewResult(true, [], null, Lines(output).FirstOrDefault());
         }
 
         if (exit == 1)
@@ -155,6 +155,34 @@ public sealed partial class LocalGit : ILocalGit
     {
         var (exit, output) = Read(path, "status", "--porcelain");
         return exit == 0 && output.Trim().Length == 0;
+    }
+
+    public string? TreeOf(string path, string commit)
+    {
+        var (exit, output) = Read(path, "rev-parse", "--verify", "--quiet", commit + "^{tree}");
+        return exit == 0 ? output.Trim() : null;
+    }
+
+    public bool HasTrackedChanges(string path)
+    {
+        var (exit, output) = Read(path, "status", "--porcelain", "--untracked-files=no");
+        return exit != 0 || output.Trim().Length > 0;
+    }
+
+    public GitResult AddMergedWorktree(string path, string folder, string tree, string baseCommit, string featureCommit)
+    {
+        // Plumbing only: no branch moves and no merge hook runs, so the commit holds exactly the given tree (WI-145 A16).
+        var commit = Write(path, "-c", "user.name=DevCraft", "-c", "user.email=devcraft@localhost", "-c", "commit.gpgSign=false",
+            "commit-tree", tree, "-p", baseCommit, "-p", featureCommit, "-m", "DevCraft validation of a merge");
+        return commit.Ok ? Write(path, "worktree", "add", "--detach", folder, Lines(commit.Output).First()) : commit;
+    }
+
+    public GitResult RemoveWorktree(string path, string folder)
+    {
+        // Forced only because build output is left in it; the folder is DevCraft's own and holds no branch.
+        var removed = Write(path, "worktree", "remove", "--force", folder);
+        Write(path, "worktree", "prune");
+        return removed;
     }
 
     private bool BranchExists(string path, string branch) => Read(path, "show-ref", "--verify", "--quiet", "refs/heads/" + branch).ExitCode == 0;

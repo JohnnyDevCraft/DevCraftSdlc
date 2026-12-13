@@ -62,6 +62,12 @@ public class AutomationSettings
 
     /// <summary>How long a stopping agent session gets to end by itself before DevCraft forces it (Spec R4.2).</summary>
     public int StopGraceSeconds { get; set; } = 10;
+
+    /// <summary>
+    /// DevCraft may merge finished Features of the Projects whose own switch is on (WI-145 R2). Off by default; only
+    /// <c>PUT /api/settings/auto-merge</c> changes it, and it applies without a restart.
+    /// </summary>
+    public bool AutoMergeEnabled { get; set; }
 }
 
 /// <summary>System, model and thinking level used by Work Init and the tracker import (AG-7).</summary>

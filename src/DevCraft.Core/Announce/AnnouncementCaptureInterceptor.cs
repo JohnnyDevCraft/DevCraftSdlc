@@ -216,6 +216,15 @@ public sealed class AnnouncementCaptureInterceptor(IAnnouncementSink sink, IServ
             }
         }
 
+        foreach (var entry in db.ChangeTracker.Entries<FeatureMergeState>().Where(e => e.State is EntityState.Added or EntityState.Modified))
+        {
+            var newly = entry.Entity.NeedsPerson && (entry.State == EntityState.Added || !entry.Property(s => s.NeedsPerson).OriginalValue);
+            if (newly && WorkItemOf(db, entry.Entity.FeatureId) is { } workItemId)
+            {
+                facts.Add(New(AnnouncementFact.MergeNeedsPerson, workItemId, entry.Entity.FeatureId, origin));
+            }
+        }
+
         foreach (var entry in db.ChangeTracker.Entries<WorkItem>())
         {
             var item = entry.Entity;

@@ -74,6 +74,14 @@ public sealed class AutomationOptions
     public string RunLogFolder => Path.Combine(DataFolder, "runs");
     public string WorkFolder => Path.Combine(DataFolder, "work");
 
+    /// <summary>Temporary folders of Build &amp; Test runs, one per run, named by the run (WI-145 R36).</summary>
+    public string ValidationFolder => Path.Combine(DataFolder, "validation");
+
+    /// <summary>The output of the commands DevCraft ran for Build &amp; Test runs, kept for <see cref="LogRetentionDays"/>.</summary>
+    public string ValidationLogFolder => Path.Combine(DataFolder, "validation-logs");
+
+    public int LogRetentionDays { get; set; } = 14;
+
     public static AutomationOptions From(AppConfig config, string dataFolder, string apiToken, string soul) => new()
     {
         DataFolder = dataFolder,
@@ -93,6 +101,7 @@ public sealed class AutomationOptions
         BranchVariables = new Dictionary<string, string>(config.Git.BranchVariables),
         BaseBranch = config.Git.BaseBranch,
         Soul = soul,
+        LogRetentionDays = Math.Max(1, config.Logging.RetentionDays),
     };
 }
 

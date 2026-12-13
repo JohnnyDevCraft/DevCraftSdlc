@@ -74,6 +74,12 @@ public static class LocalMergeText
     public static string Unverified(LocalMergeTarget target, string? head) =>
         $"The merge commit {Short(head)} on {target.BaseBranch} does not have {Short(target.Tip)} as its second parent; check {target.Path}, then Recheck.";
 
+    public static string NotValidated(LocalMergeTarget target) =>
+        $"Merging {target.FeatureBranch} into {target.BaseBranch} would not give the files that were built and tested. Nothing was changed.";
+
+    public static string OtherTree(LocalMergeTarget target, string? head) =>
+        $"The merge commit {Short(head)} on {target.BaseBranch} does not hold the files that were built and tested; a Git hook may have changed them. Check {target.Path}.";
+
     public static string Merged(LocalMergeTarget target, string? commit) =>
         $"Merged {target.FeatureBranch} ({Short(target.Tip)}) into {target.BaseBranch} locally with merge commit {Short(commit)}; the branch is kept.";
 

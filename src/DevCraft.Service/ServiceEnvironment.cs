@@ -31,10 +31,41 @@ public sealed class ServiceEnvironment
 
     public string Soul => File.Exists(SoulPath) ? File.ReadAllText(SoulPath) : "";
 
+    private readonly Lock _configGate = new();
+
+    /// <summary>Saves the settings; the automatic merge switch keeps its stored value whatever <paramref name="config"/> holds (WI-145 R3).</summary>
     public void SaveConfig(AppConfig config)
     {
-        AppConfigStore.Save(AppConfigPath, config);
-        Config = config;
+        lock (_configGate)
+        {
+            config.Automation.AutoMergeEnabled = Config.Automation.AutoMergeEnabled;
+            AppConfigStore.Save(AppConfigPath, config);
+            Config = config;
+        }
+    }
+
+    /// <summary>The only writer of the service-wide automatic merge switch (WI-145 R2); returns whether it changed.</summary>
+    public bool SetAutoMerge(bool enabled)
+    {
+        lock (_configGate)
+        {
+            if (Config.Automation.AutoMergeEnabled == enabled)
+            {
+                return false;
+            }
+
+            Config.Automation.AutoMergeEnabled = enabled;
+            try
+            {
+                AppConfigStore.Save(AppConfigPath, Config);
+                return true;
+            }
+            catch
+            {
+                Config.Automation.AutoMergeEnabled = !enabled;
+                throw;
+            }
+        }
     }
 
     public static string ResolveDataFolder(AppConfig config) => DataFolders.Resolve(config);

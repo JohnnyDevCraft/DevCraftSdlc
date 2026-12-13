@@ -119,6 +119,12 @@ public class Project
     public string? Governance { get; set; }
     public string RemoteRepoUrl { get; set; } = "";
 
+    /// <summary>
+    /// DevCraft may merge this Project's finished Features when the service switch is also on (WI-145 R1). Off by default;
+    /// only <c>PUT /api/projects/{id}/auto-merge</c> changes it.
+    /// </summary>
+    public bool AutoMerge { get; set; }
+
     public List<Repo> Repos { get; set; } = [];
     public List<ProjectStandard> LinkedStandards { get; set; } = [];
     public List<ProjectArchitecture> LinkedArchitectures { get; set; } = [];
@@ -458,6 +464,10 @@ public class Agent : AgentBase
 {
     public FeatureStatus Status { get; set; }
     public bool Gated { get; set; }
+
+    /// <summary>Step agent or Build &amp; Test agent (WI-145 R31); a Build &amp; Test agent ignores <see cref="Status"/>.</summary>
+    public AgentRole Role { get; set; }
+
     public List<AgentSkill> Skills { get; set; } = [];
     public List<AgentGovernance> GovernanceItems { get; set; } = [];
 }
@@ -585,6 +595,9 @@ public class AgentRun
 
     /// <summary>The feature-branch tip a review run reviewed, recorded when it started (WI-143 D14).</summary>
     public string? ReviewedCommit { get; set; }
+
+    /// <summary>The verdict a review run reported for <see cref="ReviewedCommit"/> (WI-145 R6); null is never an approval.</summary>
+    public ReviewVerdict? ReviewVerdict { get; set; }
 }
 
 /// <summary>

@@ -70,7 +70,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         }
 
         AddLog(feature, LogType.Complete, FeatureStatus.Implementation,
-            $"{Automation.LocalOnlyText.PrNotRequired}. Branch {branch} is reviewed against {baseBranch} and merged locally by the operator.", author);
+            $"{Automation.LocalOnlyText.PrNotRequired}. Branch {branch} is reviewed against {baseBranch} and merged locally.", author);
         SetStatus(feature, FeatureStatus.Approval);
         ResolutionBudget.Reset(feature);
         Save(feature);
@@ -91,6 +91,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         }
 
         AddLog(feature, LogType.Block, feature.Status, comment, author);
+        AutoMerge.MergeStateStore.LeaveApproval(db, feature.Id, merged: false, byDevCraft: false);
         SetStatus(feature, FeatureStatus.Blocked);
         Save(feature);
         return WorkflowResult.Success;
@@ -144,7 +145,8 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
     /// The Run rule (UI-9, UI-16): only an idle, open Feature outside Approval waits for the operator's Run. Changes
     /// nothing; the caller sets the run request.
     /// </summary>
-    public WorkflowResult CanRun(Guid featureId)
+    /// <param name="reviewsOnly">A Manager directive: in Approval it may only relaunch reviews (WI-145 R40).</param>
+    public WorkflowResult CanRun(Guid featureId, bool reviewsOnly = false)
     {
         var feature = Load(featureId);
         if (feature is null)
@@ -152,23 +154,36 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             return WorkflowResult.Fail("Feature not found.");
         }
 
-        // In Approval, Run only relaunches local reviews that ended without completing (PR #16 review B1).
-        var approvalRetry = feature.Status == FeatureStatus.Approval && !feature.RunRequested
-                            && !db.AgentRuns.Any(r => r.FeatureId == featureId && r.EndedAt == null)
-                            && IncompleteReviews.Names(db, feature).Count > 0;
-        return feature.IsActive || !FeatureLifecycle.IsOpen(feature.Status) || (feature.Status == FeatureStatus.Approval && !approvalRetry)
+        return feature.IsActive || !FeatureLifecycle.IsOpen(feature.Status)
+                                || (feature.Status == FeatureStatus.Approval && !ApprovalRun.Offered(db, feature, reviewsOnly))
             ? WorkflowResult.Fail("This Feature is not waiting for the operator.")
             : WorkflowResult.Success;
     }
 
     /// <summary>
-    /// The operator's Run on a Feature in Approval (PR #16 review B1): records which reviews run again and asks the loop to
-    /// relaunch them. The caller checked <see cref="CanRun"/>.
+    /// Run on a Feature in Approval (WI-145 R49): records which reviews run again and asks the loop to relaunch them, clears a
+    /// stopped merge unless <paramref name="reviewsOnly"/>, and has the current state read again at once. The caller checked
+    /// <see cref="CanRun"/>.
     /// </summary>
-    public void RequestReviewRetry(Feature feature, LogAuthor author)
+    public void RequestApprovalRun(Feature feature, LogAuthor author, bool reviewsOnly = false)
     {
-        AddLog(feature, LogType.Comment, FeatureStatus.Approval, IncompleteReviews.RetryText(IncompleteReviews.Names(db, feature)), author);
-        feature.RunRequested = true;
+        if (ApprovalRun.Reviewers(db, feature) is { Count: > 0 } names)
+        {
+            AddLog(feature, LogType.Comment, FeatureStatus.Approval, IncompleteReviews.RetryText(names), author);
+            feature.RunRequested = true;
+        }
+
+        if (!reviewsOnly && ApprovalRun.MergeStopped(db, feature))
+        {
+            AddLog(feature, LogType.Comment, FeatureStatus.Approval, "The operator asked DevCraft to try the automatic merge again.", author, systemResolved: true);
+            ApprovalRun.ClearStop(db, feature);
+        }
+
+        if (AutoMerge.MergeStateStore.Find(db, feature.Id) is { } state)
+        {
+            state.NextPollAt = null;
+        }
+
         db.SaveChanges();
     }
 
@@ -178,7 +193,10 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
             .FirstOrDefault();
 
     /// <param name="localOnly">The Feature takes the local-only path: "merged" means its branch is on the base (WI-143 TASK-059).</param>
-    public WorkflowResult CompleteFromApproval(Guid featureId, bool pullRequestMerged, bool confirmed, LogAuthor? author = null, bool localOnly = false)
+    /// <param name="mergedByDevCraft">DevCraft asked for this merge itself (WI-145 R42).</param>
+    /// <param name="note">What the log entry of a merged Feature says.</param>
+    public WorkflowResult CompleteFromApproval(Guid featureId, bool pullRequestMerged, bool confirmed, LogAuthor? author = null, bool localOnly = false,
+        bool mergedByDevCraft = false, string? note = null)
     {
         var feature = Load(featureId);
         if (feature is null || feature.Status != FeatureStatus.Approval)
@@ -193,8 +211,11 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
                 : WorkflowResult.NeedsConfirmation($"{PullRequestNotMerged} Complete anyway?", ConfirmationReasons.PullRequestNotMerged);
         }
 
+        var by = author ?? LogAuthor.Operator;
         var unmerged = localOnly ? "Completed with the branch not merged locally." : "Completed with an unmerged pull request.";
-        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? null : unmerged, author ?? LogAuthor.Operator);
+        AddLog(feature, LogType.Complete, FeatureStatus.Approval, pullRequestMerged ? note : unmerged, by);
+        // The merge status and its evidence stay readable after a merge (WI-145 R42).
+        AutoMerge.MergeStateStore.LeaveApproval(db, feature.Id, pullRequestMerged, mergedByDevCraft);
         SetStatus(feature, FeatureStatus.Complete);
         feature.CompleteDate = clock.UtcNow;
         MarkCopyForCleanup(feature);
@@ -296,6 +317,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
         }
 
         AddLog(feature, LogType.Comment, FeatureStatus.Approval, comment, author ?? LogAuthor.Operator);
+        AutoMerge.MergeStateStore.LeaveApproval(db, feature.Id, merged: false, byDevCraft: false);
         SetStatus(feature, FeatureStatus.Implementation);
         ResolutionBudget.Reset(feature);
         Save(feature);
@@ -318,6 +340,7 @@ public sealed class FeatureWorkflow(DevCraftDbContext db, IClock clock)
     internal void CancelLoaded(Feature feature)
     {
         AddLog(feature, LogType.Comment, feature.Status, "Canceled by the operator.", LogAuthor.Operator, systemResolved: true);
+        AutoMerge.MergeStateStore.LeaveApproval(db, feature.Id, merged: false, byDevCraft: false);
         SetStatus(feature, FeatureStatus.Canceled);
         feature.IsActive = false;
         feature.RunRequested = false;

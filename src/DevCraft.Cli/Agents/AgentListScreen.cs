@@ -14,6 +14,9 @@ public sealed class AgentListScreen(CliSession session, AgentListKind kind)
 {
     public const string DefaultLevel = "(default)";
     public const string AllProjects = "(all projects)";
+    /// <summary>The choice beside the statuses that makes a Build & Test agent (WI-145 R32).</summary>
+    public const string BuildTest = "Build & Test (local-only repositories, after the reviews)";
+
     public const string GatedTitle = "Gated (waits for Run under Gated automation)";
 
     /// <summary>Statuses a step agent can work on (UI <c>AGENT_STATUSES</c>).</summary>
@@ -61,16 +64,18 @@ public sealed class AgentListScreen(CliSession session, AgentListKind kind)
 
     private string Row(AgentView agent)
     {
-        string flag = Review ? (agent.Active == true ? "active" : "inactive") : $"{agent.Status}{(agent.Gated == true ? ", gated" : "")}";
+        string flag = Review ? (agent.Active == true ? "active" : "inactive") : Builds(agent) ? "Build & Test" : $"{agent.Status}{(agent.Gated == true ? ", gated" : "")}";
         return $"{agent.Name} - {flag} - {agent.System} {agent.Model}{(agent.ThinkingLevel is null ? "" : " " + agent.ThinkingLevel)} - {agent.Project ?? "All projects"}";
     }
+
+    private static bool Builds(AgentView? agent) => agent?.Role == AgentRole.BuildTest;
 
     private void Open(AgentListEntry entry)
     {
         AgentView agent = entry.Agent;
         Console.WriteStatus($"{agent.Name} ({Singular})");
         Console.WriteStatus($"System: {agent.System}; model: {agent.Model}; thinking level: {agent.ThinkingLevel ?? "default"}; project: {agent.Project ?? "All"}");
-        Console.WriteStatus(Review ? $"Active: {(agent.Active == true ? "Yes" : "No")}" : $"Status: {agent.Status}; gated: {(agent.Gated == true ? "Yes" : "No")}");
+        Console.WriteStatus(Review ? $"Active: {(agent.Active == true ? "Yes" : "No")}" : Builds(agent) ? "Role: Build & Test" : $"Status: {agent.Status}; gated: {(agent.Gated == true ? "Yes" : "No")}");
         Console.WriteStatus($"Skills: {entry.Links?.SkillIds?.Count ?? 0}; governance: {entry.Links?.GovernanceIds?.Count ?? 0}");
         switch (Console.Select(agent.Name, ["Edit", "Delete", "Back"]))
         {
@@ -149,14 +154,19 @@ public sealed class AgentListScreen(CliSession session, AgentListKind kind)
         FeatureStatus? status = null;
         bool gated = false;
         bool? active = null;
+        AgentRole? role = null;
         if (Review)
         {
             active = ChoicePicker.Pick(Console, "Active", ChoicePicker.CurrentFirst(new[] { ("Yes", true), ("No", false) }, current?.Active ?? true));
         }
         else
         {
-            status = ChoicePicker.Pick(Console, "Status", ChoicePicker.CurrentFirst(Statuses.Select(s => (s.ToString(), s)), current?.Status ?? FeatureStatus.Discovery));
-            gated = ChoicePicker.Pick(Console, GatedTitle, ChoicePicker.CurrentFirst(new[] { ("No", false), ("Yes", true) }, current?.Gated ?? false));
+            // No status means the Build & Test role; that agent works on no step, so it has no gate either.
+            FeatureStatus? chosen = ChoicePicker.Pick(Console, "Status", ChoicePicker.CurrentFirst(
+                Statuses.Select(s => (s.ToString(), (FeatureStatus?)s)).Append((BuildTest, null)), Builds(current) ? null : current?.Status ?? FeatureStatus.Discovery));
+            role = chosen is null ? AgentRole.BuildTest : AgentRole.Step;
+            status = chosen ?? FeatureStatus.Approval;
+            gated = chosen is not null && ChoicePicker.Pick(Console, GatedTitle, ChoicePicker.CurrentFirst(new[] { ("No", false), ("Yes", true) }, current?.Gated ?? false));
         }
 
         TextEditResult prompt = Console.EditText(new TextEditOptions("Prompt", current?.PersonaPrompt ?? ""));
@@ -169,7 +179,7 @@ public sealed class AgentListScreen(CliSession session, AgentListKind kind)
         List<Guid> skillIds = Links("Skills", skills.Value ?? [], entry?.Links?.SkillIds, current is not null);
         List<Guid> governanceIds = Links("Governance", governance.Value ?? [], entry?.Links?.GovernanceIds, current is not null);
 
-        AgentRequest request = new(name, system.Id, modelId, levelId, prompt.Text, projectId, status, gated, active, skillIds, governanceIds);
+        AgentRequest request = new(name, system.Id, modelId, levelId, prompt.Text, projectId, status, gated, active, skillIds, governanceIds, role);
         var result = current is null
             ? session.Call(ct => session.Client.CreateAgentAsync(kind, request, ct))
             : session.Call(ct => session.Client.UpdateAgentAsync(kind, current.Id, request, ct));

@@ -12,7 +12,7 @@ public sealed record GroupChoice(RepoGroup Group, IReadOnlyDictionary<Guid, Repo
 /// copy that no other Work Item holds, that is on the base branch and whose working tree is clean. Repositories the
 /// Work Item does not use may be busy. Also returns released copies to the base branch (RG-17).
 /// </summary>
-public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, string configuredBaseBranch, IClock? clock = null)
+public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, string configuredBaseBranch, IClock? clock = null, ReviewFolders? reviewFolders = null)
 {
     private readonly IClock _clock = clock ?? SystemClock.Instance;
 
@@ -434,6 +434,19 @@ public sealed class RepoAvailability(DevCraftDbContext db, IGitInspector git, st
 
                 holders.Add(new CopyHolder(repo.Id, CopyHolderKind.Review, feature.WorkItemId, feature.Number, feature.Title, feature.Id,
                     feature.Name, feature.Status, feature.Branch, true, review.Id));
+            }
+        }
+
+        // A copy being prepared for a review, or between two reviews, has no open run yet (WI-145 R12).
+        foreach (var folder in reviewFolders?.All().Where(f => !holders.Any(h => h.RepoId == f.RepoId && h.FeatureId == f.FeatureId)).ToList() ?? [])
+        {
+            var feature = db.Features.Where(f => f.Id == folder.FeatureId && f.WorkItemId != exceptWorkItemId)
+                .Select(f => new { f.Id, f.WorkItemId, f.WorkItem.Number, Title = f.WorkItem.Name, f.Name, f.Status, f.Branch })
+                .FirstOrDefault();
+            if (feature is not null)
+            {
+                holders.Add(new CopyHolder(folder.RepoId, CopyHolderKind.Review, feature.WorkItemId, feature.Number, feature.Title, feature.Id,
+                    feature.Name, feature.Status, feature.Branch, true, null));
             }
         }
 

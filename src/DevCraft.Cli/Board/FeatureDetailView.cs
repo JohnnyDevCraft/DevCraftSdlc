@@ -60,6 +60,23 @@ public static class FeatureDetailView
             text.AppendLine($"Next: {BlockedState.Action(reason)}");
         }
 
+        if (card.AutoMerge is { } merge)
+        {
+            text.AppendLine($"Automatic merge: {merge.State}");
+            foreach (AutoMergeReasonView mergeReason in detail.AutoMergeReasons ?? [])
+            {
+                text.AppendLine($"  - {mergeReason.Text}");
+            }
+        }
+
+        if (detail.Validation is { } validation)
+        {
+            foreach (string line in ValidationLines.Of(validation))
+            {
+                text.AppendLine(line);
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(detail.Description))
         {
             text.AppendLine();
