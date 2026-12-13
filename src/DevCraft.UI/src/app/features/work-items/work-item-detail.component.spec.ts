@@ -505,8 +505,8 @@ describe('WorkItemDetail Feature row menu', () => {
     runRequested: false,
   };
 
-  async function renderMenu(overrides: Partial<typeof row> = {}) {
-    const api = { workItem: vi.fn().mockResolvedValue(item({ features: [{ ...row, ...overrides }] })), list: vi.fn().mockResolvedValue([]) };
+  async function renderMenu(overrides: Partial<typeof row> = {}, features: (typeof row)[] = [{ ...row, ...overrides }]) {
+    const api = { workItem: vi.fn().mockResolvedValue(item({ features })), list: vi.fn().mockResolvedValue([]) };
     const actions = { perform: vi.fn().mockResolvedValue(true), release: vi.fn().mockResolvedValue(true) };
     await TestBed.configureTestingModule({
       imports: [WorkItemDetailComponent],
@@ -530,10 +530,11 @@ describe('WorkItemDetail Feature row menu', () => {
     fixture.detectChanges();
     await settle();
     const element = fixture.nativeElement as HTMLElement;
-    const open = async () => {
-      (element.querySelector('[data-feature-menu] button[aria-haspopup="menu"]') as HTMLButtonElement).click();
+    const open = async (index = 0) => {
+      (element.querySelectorAll('[data-feature-menu] button[aria-haspopup="menu"]')[index] as HTMLButtonElement).click();
       await settle();
-      return Array.from(element.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[];
+      // the list is portaled into the app-level overlay, so its items are queried from the document (WI-150)
+      return Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[];
     };
     return { element, api, actions, open, settle, component: fixture.componentInstance };
   }
@@ -579,6 +580,32 @@ describe('WorkItemDetail Feature row menu', () => {
 
     expect(actions.perform).toHaveBeenCalledWith('run', expect.objectContaining({ id: 'f1', status: 'Blocked' }));
     expect(api.workItem).toHaveBeenCalledTimes(2);
+  });
+
+  it('TEST-029 first and last row menus (the last opens with up) dispatch each action once for their own feature', async () => {
+    const features = [
+      { ...row, id: 'f1', name: 'Login API' },
+      { ...row, id: 'f2', name: 'Billing API' },
+      { ...row, id: 'f3', name: 'Search API' },
+    ];
+    const { element, actions, open, settle } = await renderMenu({}, features);
+    expect(element.querySelectorAll('[data-feature-menu] dc-action-menu').length).toBe(3);
+    for (const [index, id] of [[0, 'f1'], [2, 'f3']] as const) {
+      const labels = (await open(index)).map((b) => b.textContent?.trim());
+      expect(labels.length).toBeGreaterThan(0);
+      document.querySelector('[role="menuitem"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle();
+      for (let i = 0; i < labels.length; i++) {
+        const items = await open(index);
+        expect(document.querySelectorAll('[role="menu"]').length).toBe(1);
+        const before = actions.perform.mock.calls.length;
+        items[i].click();
+        await settle();
+        expect(actions.perform.mock.calls.length, `${labels[i]} on ${id}`).toBe(before + 1);
+        expect(actions.perform.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({ id }));
+        expect(document.querySelector('[role="menu"]')).toBeNull();
+      }
+    }
   });
 
   it('layout smoke: row keeps one-line structure and menu cell is right-aligned; feature link still navigates', async () => {

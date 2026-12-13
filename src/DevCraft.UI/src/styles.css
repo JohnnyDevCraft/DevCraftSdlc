@@ -30,6 +30,12 @@
   --font: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
   --mono: 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
 
+  /* the one layering policy (WI-150 R2): menus above modals, notices above everything */
+  --layer-sticky: 5;
+  --layer-modal: 50;
+  --layer-menu: 55;
+  --layer-notice: 60;
+
   color-scheme: dark;
 }
 
@@ -983,7 +989,7 @@ nav.tabs.panel {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: var(--layer-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1034,7 +1040,7 @@ tr.clickable {
   position: fixed;
   right: 18px;
   bottom: 18px;
-  z-index: 60;
+  z-index: var(--layer-notice);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1141,7 +1147,7 @@ details.collapsible[open] > summary {
 .sticky-head {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: var(--layer-sticky);
   background: var(--bg, inherit);
 }
 pre.instructions {
@@ -1162,15 +1168,24 @@ pre.instructions {
   position: relative;
   display: inline-block;
 }
-/* Fixed to the trigger by the component (top/bottom/right inline), so .table-wrap's overflow cannot clip it. */
+/* Rendered in the overlay root and placed by the component (left, top, max-height inline), so no clipped panel or
+   scrolling table can hide it (WI-150). */
 .action-menu-list {
   position: fixed;
-  z-index: 50;
+  z-index: var(--layer-menu);
   display: flex;
   flex-direction: column;
   min-width: 200px;
+  margin: 0;
   padding: 4px;
   text-align: left;
+}
+/* Items scroll inside this wrapper, so the list's clipped corners and edge lines stay put. */
+.action-menu-scroll {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
 }
 .action-menu-item {
   padding: 6px 10px;
