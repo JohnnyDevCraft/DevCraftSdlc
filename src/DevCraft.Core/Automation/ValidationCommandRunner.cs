@@ -68,7 +68,8 @@ public sealed class ValidationCommandRunner(IShellRunner shell, Func<DevCraftDbC
             var folder = ValidationPayload.Of(run!)!.Folder;
             var row = new ValidationCommand { RunId = runId, Kind = kind, Command = command.Trim(), StartedAt = clock.UtcNow };
             var logs = Path.Combine(options.ValidationLogFolder, runId.ToString("N"));
-            Directory.CreateDirectory(logs);
+            PrivateFolder.Create(options.ValidationLogFolder);
+            PrivateFolder.Create(logs);
             row.LogPath = Path.Combine(logs, $"{row.Id:N}.log");
             db.ValidationCommands.Add(row);
             db.SaveChanges();

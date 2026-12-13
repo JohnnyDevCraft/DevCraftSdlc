@@ -101,7 +101,8 @@ public sealed class OperatorShell(string? configuredExecutable = null, bool? win
 
     public async Task<int> RunLoggedAsync(string commandLine, string workingDirectory, string logFile, CancellationToken cancellationToken = default)
     {
-        await using var log = new FileStream(logFile, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        // What a failing test prints may hold a secret: the log is the operator's only (Security Review finding 3).
+        await using var log = PrivateFolder.CreateFile(logFile);
         using var writing = new SemaphoreSlim(1, 1);
         using var process = Process.Start(CreateStartInfo(commandLine, workingDirectory))
                             ?? throw new InvalidOperationException($"Could not start {Executable}.");

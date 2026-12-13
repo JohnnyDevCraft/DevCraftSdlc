@@ -55,7 +55,7 @@ public sealed partial class AutomationEngine
         if (!_local.IsAncestor(copy, baseTip, local.Tip) || _local.Tip(copy, "HEAD") != local.Tip || !_local.IsClean(copy))
         {
             var folder = Path.Combine(Path.GetFullPath(options.ValidationFolder), run.Id.ToString("N"));
-            Directory.CreateDirectory(options.ValidationFolder);
+            PrivateFolder.Create(options.ValidationFolder);
             var added = _local.AddMergedWorktree(copy, folder, tree, baseTip, local.Tip);
             payload = payload with { Folder = folder, FolderHead = _local.Tip(folder, "HEAD") ?? "" };
             if (!added.Ok || payload.FolderHead.Length == 0)

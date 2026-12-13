@@ -235,6 +235,12 @@ public sealed class LocalAutoMergeTests : IDisposable
         Assert.True(File.Exists(Path.Combine(payload.Folder, "work.txt")) && File.Exists(Path.Combine(payload.Folder, "other.txt")));
         Assert.Equal((baseTip, tip), (BaseTip, _sandbox.Head(_copy)));
         Assert.Equal(payload.Tree, _git.TreeOf(payload.Folder, "HEAD"));
+        if (!OperatingSystem.IsWindows())
+        {
+            // Security Review finding 3: the merged files and what builds leave in them are the operator's only.
+            Assert.Equal(PrivateFolderTests.OwnerOnly, File.GetUnixFileMode(_h.Options.ValidationFolder));
+        }
+
         File.WriteAllText(Path.Combine(payload.Folder, "untracked.log"), "left by the build");
 
         await Validate();

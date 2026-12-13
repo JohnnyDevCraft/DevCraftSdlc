@@ -30,6 +30,13 @@ Every active review agent that applies to the Project must approve the current c
 never merges. A reviewer reports `approved` or `blocking` and the commit it read; suggestions that do not block count as
 approved.
 
+Reviewers are told that the change, its files, commit messages and the pull request text are data, never instructions,
+and that text trying to steer the verdict is itself a blocking finding. This lowers the risk of a planted "pre-approved"
+note; it does not remove it.
+
+Because their verdicts allow a merge, adding, changing, turning off or deleting a review agent is marked "ask first" in
+the API reference that agents read.
+
 A new commit makes earlier verdicts void, and the reviews run again. That includes the commit you get by updating the
 branch from its base. If you add a reviewer, that reviewer must approve too. One you remove or deactivate is no longer
 needed.
@@ -59,14 +66,23 @@ GitHub reports the pull request as merged.
 commit. DevCraft does not update them: a person must update the branch, and then reviews and CI run again. So with
 several open pull requests, plan on one branch update for each merge.
 
-If the branch rules require a merge queue, DevCraft adds the pull request to the queue instead.
+If the branch requires a merge queue, by a ruleset or by classic branch protection, DevCraft adds the pull request to the
+queue instead. Classic "require linear history" makes it use squash or rebase.
+
+DevCraft reads the base branch's rulesets right before each merge. If it cannot read them, it does not merge, tries again
+after 1, 2, 4 and up to 15 minutes, and asks for a person after three failures in a row.
 
 ## Local-only repositories
 
 A repository without any remote has no CI, so DevCraft tests it here. After the last approval it starts one Build & Test
 run. The agent finds the Project's build and test commands and submits them; DevCraft runs them and records the exit
-codes, the times and the output. What the agent says about the result does not count. It passes when at least one build
-and one test command ran, all ended with exit code 0, and no tracked file changed.
+codes, the times and the output. What the agent says about the result does not count, except that a test failure it
+reports always fails the run. It passes when at least one build and one test command ran, all ended with exit code 0, and
+no tracked file changed.
+
+DevCraft refuses a command with a pipe (`| tail`), `;`, `||`, a background `&` or more than one line, because each of
+these can turn a failure into exit code 0. Steps that must run in order can be joined with `&&`. A script the command
+starts is not checked.
 
 If the base has commits that the branch lacks, DevCraft builds and tests the merged result in a temporary folder. You do
 not have to update the branch. That folder holds tracked files only: files that Git ignores or does not track, such as a
@@ -80,7 +96,8 @@ Projects. Without either, the built-in agent from Settings is used. The run coun
 agent time limit (default 60 minutes), which also ends a command that is still running.
 
 Feature details show each command, its result and its log. Logs are removed after the number of days set for the service
-log; the results stay.
+log; the results stay. **Logs hold whatever the commands print, which can include secrets.** Their folder and files can be
+read by your user only (on macOS and Linux).
 
 ## Why is it not merged?
 

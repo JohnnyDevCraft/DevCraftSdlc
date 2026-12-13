@@ -17,6 +17,8 @@ public class ApiReferenceAskFirstTests
         new("POST", "/api/features/{id:guid}/merge-locally/recheck"),
         new("PUT", "/api/projects/{id:guid}/auto-merge"),
         new("PUT", "/api/settings/auto-merge"),
+        new("POST", "/api/review-agents"),
+        new("PUT", "/api/review-agents/{id:guid}"),
         new("GET", "/api/editors"),
         new("GET", "/api/features/{id:guid}/launch-targets"),
     ];
@@ -37,5 +39,21 @@ public class ApiReferenceAskFirstTests
         Assert.Contains("merge a Feature locally", text, StringComparison.Ordinal);
         // WI-145 R4: an agent must never turn automatic merge on by itself.
         Assert.Contains("turn automatic merge on or off (`PUT /api/projects/{id}/auto-merge`, `PUT /api/settings/auto-merge`)", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Security Review finding 1: review agents' verdicts now authorize merges, so adding, changing or turning off a reviewer is
+    /// ask first and named as a merge gate; reading them stays free.
+    /// </summary>
+    [Fact]
+    public void ChangingAReviewerIsAskFirstBecauseReviewersGateMerges()
+    {
+        var text = ApiReferenceWriter.Render("http://127.0.0.1:5517", "/data/api-token",
+            [new("GET", "/api/review-agents"), new("POST", "/api/review-agents"), new("PUT", "/api/review-agents/{id:guid}")]);
+
+        Assert.Contains("| `POST /api/review-agents` |  | ask first |", text, StringComparison.Ordinal);
+        Assert.Contains("| `PUT /api/review-agents/{id:guid}` |  | ask first |", text, StringComparison.Ordinal);
+        Assert.Contains("| `GET /api/review-agents` |  |  |", text, StringComparison.Ordinal);
+        Assert.Contains("add, change, turn off or delete a review agent (`POST /api/review-agents`, `PUT /api/review-agents/{id}`", text, StringComparison.Ordinal);
     }
 }

@@ -173,4 +173,25 @@ public sealed class ValidationCommandRunnerTests : IDisposable
         Assert.Null((await next).Error);
         Assert.NotNull(first.Id);
     }
+
+    /// <summary>
+    /// Security Review finding 3: a failing test may print a secret, so the log folders are 0700 and each log is 0600 whatever
+    /// the umask, as the runs folder already is.
+    /// </summary>
+    [Fact]
+    public async Task TheLogsCanBeReadByTheOperatorOnly()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // Unix file modes only.
+        }
+
+        var runner = Runner(RealShell());
+
+        var row = await Finish(runner, runner.Start(_run.Id, ValidationCommandKind.Test, "echo secret"));
+
+        Assert.Equal(PrivateFolderTests.OwnerOnly, File.GetUnixFileMode(_h.Options.ValidationLogFolder));
+        Assert.Equal(PrivateFolderTests.OwnerOnly, File.GetUnixFileMode(Path.GetDirectoryName(row.LogPath)!));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(row.LogPath!));
+    }
 }

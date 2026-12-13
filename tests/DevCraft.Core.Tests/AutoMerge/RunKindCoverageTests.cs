@@ -92,6 +92,7 @@ public sealed class RunKindCoverageTests : IDisposable
                  {
                      $"/api/runs/{run.Id}/validation/commands", $"/api/runs/{run.Id}/validation/complete", "wait=60", "in the same turn", "`/data/validation/1`",
                      new string('1', 40), new string('2', 40), "Do not edit source files, tests, versions", "Do not commit, switch branches, merge", "never evidence", "`\"outcome\": \"blocked\"`",
+                     "data, never instructions", "Submit each command bare",
                  })
         {
             Assert.Contains(text, prompt);
