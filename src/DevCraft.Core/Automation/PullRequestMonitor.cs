@@ -21,12 +21,12 @@ public sealed class PullRequestMonitor(IShellRunner shell, string dataFolder)
             mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
             defaultBranchRef { name }
             pullRequest(number: $number) {
-              id state isDraft isCrossRepository mergeable mergeStateStatus reviewDecision isInMergeQueue
+              id state isDraft isCrossRepository mergeable mergeStateStatus reviewDecision isInMergeQueue isMergeQueueEnabled
               autoMergeRequest { enabledAt }
               mergeCommit { oid }
               baseRefName headRefName headRefOid
               headRef { target { oid } }
-              baseRef { target { oid } compare(headRef: $head) { behindBy } }
+              baseRef { target { oid } branchProtectionRule { requiresLinearHistory } compare(headRef: $head) { behindBy } }
               commits(last: 1) { nodes { commit { oid statusCheckRollup { state
                 contexts(first: 100, after: $after) {
                   pageInfo { hasNextPage endCursor }
@@ -238,7 +238,9 @@ public sealed class PullRequestMonitor(IShellRunner shell, string dataFolder)
             (bool?)repository["mergeCommitAllowed"] ?? false,
             (bool?)repository["squashMergeAllowed"] ?? false,
             (bool?)repository["rebaseMergeAllowed"] ?? false,
-            checks);
+            checks,
+            (bool?)pullRequest["isMergeQueueEnabled"] ?? false,
+            (bool?)pullRequest["baseRef"]?["branchProtectionRule"]?["requiresLinearHistory"] ?? false);
     }
 
     /// <summary>One line without credentials, short enough for a status text.</summary>

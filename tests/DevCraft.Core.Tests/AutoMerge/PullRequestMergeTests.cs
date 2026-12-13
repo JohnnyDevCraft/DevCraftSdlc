@@ -213,6 +213,37 @@ public sealed class PullRequestMergeTests : IDisposable
         Assert.Equal(method, PullRequestMerger.ParseRules(rules)!.Choose(pr));
     }
 
+    /// <summary>
+    /// Code Review finding 2: classic branch protection is not in the rules endpoint, which lists rulesets only. A queue or
+    /// linear history set there comes from the pull request's own fields, so <c>gh pr merge</c> is never sent to a queue
+    /// branch (where it would turn on GitHub's deferred merge) and a merge commit is not chosen for a linear branch.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null, MergeMethod.Queue)]
+    [InlineData(false, true, MergeMethod.Squash)]
+    [InlineData(false, false, MergeMethod.Merge)]
+    public void ClassicBranchProtectionIsSeenWithEmptyRules(bool queueEnabled, bool? linearHistory, MergeMethod method)
+    {
+        var pr = PullRequestMonitor.Parse(new PullRequestJson { QueueEnabled = queueEnabled, LinearHistory = linearHistory }.ToString())!;
+
+        Assert.Equal(method, PullRequestMerger.ParseRules("[]")!.Choose(pr));
+    }
+
+    [Fact]
+    public async Task AClassicMergeQueueIsJoinedAndNeverSentToGhPrMerge()
+    {
+        _gh.Rules = new ShellResult(0, "[]", "");
+        Pr.QueueEnabled = true;
+        _gh.OnMerge = pr => { pr.InQueue = true; return new ShellResult(0, "{\"data\":{\"enqueuePullRequest\":{\"mergeQueueEntry\":{\"id\":\"E\"}}}}", ""); };
+        await FirstRead();
+
+        await RunStep();
+
+        var sent = Assert.Single(_gh.Merges);
+        Assert.Contains("enqueue-pull-request.graphql", sent);
+        Assert.DoesNotContain("gh pr merge", sent);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{}")]

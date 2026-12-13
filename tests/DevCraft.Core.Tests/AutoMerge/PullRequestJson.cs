@@ -13,7 +13,8 @@ internal sealed class PullRequestJson
     public string HeadCommit = Head;
     public string BaseCommit = Base;
     public string? BranchTip = Head, ReviewDecision = null, Rollup = "SUCCESS", MergeCommit = null;
-    public bool Draft = false, Fork = false, InQueue = false, AutoMerge = false;
+    public bool Draft = false, Fork = false, InQueue = false, AutoMerge = false, QueueEnabled = false;
+    public bool? LinearHistory = null;
     public int? BehindBy = 0;
     public bool MergeAllowed = true, SquashAllowed = true, RebaseAllowed = true;
     public List<JsonObject> Checks = [Run("build", "COMPLETED", "SUCCESS")];
@@ -48,13 +49,14 @@ internal sealed class PullRequestJson
                     {
                         ["id"] = "PR_1", ["state"] = State, ["isDraft"] = Draft, ["isCrossRepository"] = Fork,
                         ["mergeable"] = Mergeable, ["mergeStateStatus"] = MergeState, ["reviewDecision"] = ReviewDecision,
-                        ["isInMergeQueue"] = InQueue, ["autoMergeRequest"] = AutoMerge ? new JsonObject { ["enabledAt"] = "2026-12-01T00:00:00Z" } : null,
+                        ["isInMergeQueue"] = InQueue, ["isMergeQueueEnabled"] = QueueEnabled, ["autoMergeRequest"] = AutoMerge ? new JsonObject { ["enabledAt"] = "2026-12-01T00:00:00Z" } : null,
                         ["mergeCommit"] = MergeCommit is null ? null : new JsonObject { ["oid"] = MergeCommit },
                         ["baseRefName"] = BaseRef, ["headRefName"] = HeadRef, ["headRefOid"] = HeadCommit,
                         ["headRef"] = BranchTip is null ? null : new JsonObject { ["target"] = new JsonObject { ["oid"] = BranchTip } },
                         ["baseRef"] = new JsonObject
                         {
                             ["target"] = new JsonObject { ["oid"] = BaseCommit },
+                            ["branchProtectionRule"] = LinearHistory is null ? null : new JsonObject { ["requiresLinearHistory"] = LinearHistory },
                             ["compare"] = BehindBy is null ? null : new JsonObject { ["behindBy"] = BehindBy },
                         },
                         ["commits"] = new JsonObject

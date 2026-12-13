@@ -28,7 +28,9 @@ public sealed record PullRequestSnapshot(
     bool MergeAllowed,
     bool SquashAllowed,
     bool RebaseAllowed,
-    IReadOnlyList<PullRequestCheck> Checks)
+    IReadOnlyList<PullRequestCheck> Checks,
+    bool MergeQueueEnabled = false,
+    bool LinearHistory = false)
 {
     /// <summary>The checks by name, to see that two reads saw the same set (R19).</summary>
     public string CheckNames() => JsonSerializer.Serialize(Checks.Select(c => c.Name).Order(StringComparer.Ordinal));
