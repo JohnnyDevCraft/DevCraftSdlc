@@ -73,7 +73,24 @@
           "defaultConfiguration": "development"
         },
         "test": {
-          "builder": "@angular/build:unit-test"
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "exclude": [
+              "**/*.browser.spec.ts"
+            ]
+          },
+          "configurations": {
+            "browser": {
+              "include": [
+                "**/*.browser.spec.ts"
+              ],
+              "exclude": [],
+              "browsers": [
+                "chromiumHeadless"
+              ],
+              "browserViewport": "960x600"
+            }
+          }
         }
       }
     }

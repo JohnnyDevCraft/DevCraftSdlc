@@ -51,3 +51,6 @@ release/
 
 # Generated from Directory.Build.props by scripts/product-version.mjs (WI-138)
 /src/app/version.generated.ts
+
+# Vitest browser-mode failure screenshots (WI-150)
+.vitest/
