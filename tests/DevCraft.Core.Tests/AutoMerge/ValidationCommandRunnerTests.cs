@@ -38,7 +38,7 @@ public sealed class ValidationCommandRunnerTests : IDisposable
 
     [Theory]
     [InlineData("echo hello", 0)]
-    [InlineData("echo hello; exit 3", 3)]
+    [InlineData("echo hello && exit 3", 3)]
     public async Task TheExitCodeAndTheOutputAreRecorded(string command, int exitCode)
     {
         var runner = Runner(RealShell());
@@ -54,7 +54,7 @@ public sealed class ValidationCommandRunnerTests : IDisposable
     public async Task ACanceledCommandKeepsItsOutput()
     {
         var runner = Runner(RealShell());
-        var started = runner.Start(_run.Id, ValidationCommandKind.Test, OperatingSystem.IsWindows() ? "echo before; Start-Sleep 60" : "echo before; sleep 60");
+        var started = runner.Start(_run.Id, ValidationCommandKind.Test, OperatingSystem.IsWindows() ? "echo before && Start-Sleep 60" : "echo before && sleep 60");
         var log = Path.Combine(_h.Options.ValidationLogFolder, _run.Id.ToString("N"), $"{started.Id:N}.log");
         for (var i = 0; i < 300 && !(File.Exists(log) && new FileInfo(log).Length > 0 && Read(log).Contains("before")); i++)
         {
@@ -85,7 +85,8 @@ public sealed class ValidationCommandRunnerTests : IDisposable
         var runner = Runner(RealShell());
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
-        var row = await Finish(runner, runner.Start(_run.Id, ValidationCommandKind.Build, "sleep 25 & echo done"));
+        File.WriteAllText(Path.Combine(_h.Directory.Path, "leave-running.sh"), "sleep 25 &\necho done\n");
+        var row = await Finish(runner, runner.Start(_run.Id, ValidationCommandKind.Build, "sh ./leave-running.sh"));
 
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"It took {watch.Elapsed}.");
         Assert.Equal(0, row.ExitCode);
@@ -130,5 +131,46 @@ public sealed class ValidationCommandRunnerTests : IDisposable
         Assert.NotNull(runner.Start(Guid.NewGuid(), ValidationCommandKind.Build, "x").Error);
         Assert.Empty(shell.Ran);
         Assert.False(runner.IsRunning(_run.Id));
+    }
+
+    /// <summary>
+    /// Code Review finding 1, with a real shell: the piped command recorded exit code 0 although its tests failed. It is now
+    /// refused before it runs, and the run stays open so the agent can submit it bare.
+    /// </summary>
+    [Fact]
+    public void APipedCommandIsRefusedBeforeItRuns()
+    {
+        var runner = Runner(RealShell());
+
+        var started = runner.Start(_run.Id, ValidationCommandKind.Test, "(echo '3 tests failed'; exit 1) 2>&1 | tail -20");
+
+        Assert.Null(started.Id);
+        Assert.Contains("exit code", started.Error);
+        Assert.False(runner.IsRunning(_run.Id));
+        using var db = _h.Directory.CreateContext();
+        Assert.Empty(db.ValidationCommands.Where(c => c.RunId == _run.Id));
+        Assert.Null(db.AgentRuns.Single(r => r.Id == _run.Id).EndedAt);
+    }
+
+    /// <summary>
+    /// Code Review nit 7: the end is saved a moment before the run leaves the running list. A next command submitted right
+    /// after the first one was seen ending is accepted, not refused as "still running".
+    /// </summary>
+    [Fact]
+    public async Task TheNextCommandIsAcceptedRightAfterTheFirstEnded()
+    {
+        var saved = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        var runner = Runner(new ScriptedCommands());
+        runner.AfterSave = async () => { saved.TrySetResult(); await release.Task; };
+        var first = runner.Start(_run.Id, ValidationCommandKind.Build, "a");
+        await saved.Task;
+
+        var next = Task.Run(() => runner.Start(_run.Id, ValidationCommandKind.Test, "b"));
+        await Task.Delay(200);
+        release.SetResult();
+
+        Assert.Null((await next).Error);
+        Assert.NotNull(first.Id);
     }
 }

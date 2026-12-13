@@ -228,12 +228,16 @@ public sealed class AgentPromptBuilder(AutomationOptions options)
                `{ "kind": "build", "command": "..." }` or `{ "kind": "test", "command": "..." }`. DevCraft runs it in the validation
                folder with the operator's shell and records the exit code and the log. The answer holds the command's `id`.
                You need at least one build and one test command, and every command you submit must end with exit code 0.
+               Submit each command bare: no pipe (`| tail`, `| Select-Object`), no `;`, no `||`, no `&` and no `echo` after it.
+               These hide the exit code, and DevCraft refuses them. DevCraft keeps the whole log, so there is nothing to trim.
+               Join steps that must run in order with `&&`.
             3. Wait for it with `GET /api/runs/{{run.Id}}/validation/commands/{id}?wait=60`. The call returns when the command ends or
                after 60 seconds; while `status` is `running`, call it again at once, in the same turn. Never end your turn to wait: a
                run that goes idle is stopped.
             4. End with `POST /api/runs/{{run.Id}}/validation/complete`:
                `{ "outcome": "finished", "comment": "...", "testsPassed": 0, "testsFailed": 0, "announce": "..." }`.
-               Leave the counts out when you do not know them. Use `"outcome": "blocked"` when a needed command or tool is missing.
+               Leave the counts out when you do not know them. Report every failed test you saw in `testsFailed`: a failure you
+               report always fails the validation. Use `"outcome": "blocked"` when a needed command or tool is missing.
 
             Commands you run yourself are never evidence; only commands submitted to DevCraft count. A command that fails is a result:
             do not repeat it until it passes, and do not submit a weaker one instead. Say what failed in the comment.

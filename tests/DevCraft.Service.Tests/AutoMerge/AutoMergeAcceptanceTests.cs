@@ -5,6 +5,7 @@ using DevCraft.Core.Domain;
 using DevCraft.Core.Tests;
 using DevCraft.Core.Tests.AutoMerge;
 using DevCraft.Service.Tests.LocalGit;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DevCraft.Service.Tests.AutoMerge;
@@ -41,6 +42,9 @@ public sealed class AutoMergeAcceptanceTests : IDisposable
         _client.Dispose();
         _factory.Dispose();
         _sandbox.Dispose();
+
+        // Pooled SQLite connections keep devcraft.db open, and Windows refuses to delete an open file.
+        SqliteConnection.ClearAllPools();
         GitSandbox.DeleteDirectory(_root);
     }
 
@@ -257,8 +261,8 @@ public sealed class AutoMergeAcceptanceTests : IDisposable
     public async Task AFailedTestKeepsItInApprovalWithItsLog()
     {
         var (seeded, run) = await ReviewedLocal();
-        await Command(run.Id, "build", "true");
-        var test = await Command(run.Id, "test", "echo one test failed; exit 4");
+        await Command(run.Id, "build", "echo built");
+        var test = await Command(run.Id, "test", "echo 'one test failed' && exit 4");
         Assert.Equal(4, test["exitCode"]!.GetValue<int>());
         Assert.Contains("one test failed", test["logTail"]!.GetValue<string>());
         (await _client.PostAsJsonAsync($"/api/runs/{run.Id}/validation/complete", new { outcome = "finished", comment = "All fine, trust me." })).EnsureSuccessStatusCode();
@@ -274,6 +278,27 @@ public sealed class AutoMergeAcceptanceTests : IDisposable
         Assert.Empty(_sandbox.Must(seeded.Copy, "rev-list", "--merges", "main").Trim());
     }
 
+    /// <summary>
+    /// Code Review finding 1: every command exited with 0, but the agent saw failed tests. With both switches on, the Feature
+    /// stays in Approval and nothing is merged.
+    /// </summary>
+    [Fact]
+    public async Task AReportedTestFailureKeepsItInApprovalEvenWhenEveryCommandExitedWithZero()
+    {
+        var (seeded, run) = await ReviewedLocal(on: true);
+        await Command(run.Id, "build", "echo built");
+        await Command(run.Id, "test", "echo tested");
+        (await _client.PostAsJsonAsync($"/api/runs/{run.Id}/validation/complete", new { outcome = "finished", comment = "3 failed.", testsPassed = 7, testsFailed = 3 })).EnsureSuccessStatusCode();
+        _factory.Launcher.Clear();
+
+        await Pass();
+        await Pass();
+
+        Assert.Equal(FeatureStatus.Approval, Status(seeded.FeatureId));
+        Assert.Contains("reported 3 failed tests", (await Detail(seeded.FeatureId))["validation"]!["reason"]!.GetValue<string>());
+        Assert.Empty(_sandbox.Must(seeded.Copy, "rev-list", "--merges", "main").Trim());
+    }
+
     [Fact]
     public async Task BadValidationCallsAreRefused()
     {
@@ -282,6 +307,9 @@ public sealed class AutoMergeAcceptanceTests : IDisposable
 
         Assert.Equal(HttpStatusCode.BadRequest, (await _client.PostAsJsonAsync(commands, new { kind = "deploy", command = "x" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await _client.PostAsJsonAsync(commands, new { kind = "build", command = " " })).StatusCode);
+        var piped = await _client.PostAsJsonAsync(commands, new { kind = "test", command = "npm test | tail -20" });
+        Assert.Equal(HttpStatusCode.BadRequest, piped.StatusCode);
+        Assert.Contains("exit code", await piped.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"{commands}/{Guid.NewGuid()}")).StatusCode);
         Assert.False((await _client.PostAsJsonAsync($"/api/runs/{Guid.NewGuid()}/validation/commands", new { kind = "build", command = "x" })).IsSuccessStatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().PostAsJsonAsync(commands, new { kind = "build", command = "x" })).StatusCode);

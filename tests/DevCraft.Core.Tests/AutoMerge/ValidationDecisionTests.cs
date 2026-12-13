@@ -17,6 +17,11 @@ public sealed class ValidationDecisionTests
     [Fact]
     public void OneBuildAndOneTestAtExitCodeZeroPass() => Assert.Null(ValidationDecision.Failure(Good));
 
+    /// <summary>Code Review finding 1: the agent's counts never help, but a failure it reports always counts.</summary>
+    [Fact]
+    public void ReportedPassesNeverHelp() =>
+        Assert.Contains("ran no test", ValidationDecision.Failure(Good with { Commands = [Build], ReportedTestsFailed = 0 }));
+
     public static TheoryData<string, ValidationFacts> Failures => new()
     {
         { "ran no test", Good with { Commands = [Build] } },
@@ -37,6 +42,7 @@ public sealed class ValidationDecisionTests
         { "could not find or run", Good with { AgentOutcome = "blocked" } },
         { "without a report", Good with { AgentOutcome = null, RunOutcome = AgentRunOutcome.Failed, EndReason = AgentRunEndReason.Exit } },
         { "without a report", Good with { RunOutcome = null } },
+        { "reported 3 failed tests", Good with { ReportedTestsFailed = 3 } },
     };
 
     [Theory]

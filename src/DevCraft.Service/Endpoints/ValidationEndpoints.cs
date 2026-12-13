@@ -28,6 +28,11 @@ public static class ValidationEndpoints
                 return ApiResults.Bad("A command is required.");
             }
 
+            if (Core.Workflow.AutoMerge.ValidationCommandText.Refusal(body.Command) is { } hidden)
+            {
+                return ApiResults.Bad(hidden);
+            }
+
             var started = runner.Start(id, kind, body.Command);
             return started.Id is { } command ? Results.Ok(new { id = command, status = "running" }) : ApiResults.From(Core.Workflow.WorkflowResult.Fail(started.Error!));
         });

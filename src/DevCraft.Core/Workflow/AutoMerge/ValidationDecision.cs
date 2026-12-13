@@ -5,7 +5,7 @@ namespace DevCraft.Core.Workflow.AutoMerge;
 /// <summary>
 /// Decides whether a Build &amp; Test run proved the change (WI-145 R34, R35). Pure. Success needs a finished run with at least
 /// one build and one test command, every one at exit code 0, on files nothing changed. The agent's words and counts never
-/// help; whatever is missing or unknown fails.
+/// help, but a test failure it reports always fails (Code Review finding 1); whatever is missing or unknown fails.
 /// </summary>
 public static class ValidationDecision
 {
@@ -45,6 +45,11 @@ public static class ValidationDecision
         if (facts.Commands.FirstOrDefault(c => c.ExitCode != 0) is { } failed)
         {
             return $"The {failed.Kind.ToString().ToLowerInvariant()} command `{failed.Command}` failed with exit code {failed.ExitCode}.";
+        }
+
+        if (facts.ReportedTestsFailed is > 0 and var failedTests)
+        {
+            return $"The Build & Test agent reported {failedTests} failed tests, although every command exited with 0.";
         }
 
         if (facts.Commands.All(c => c.Kind != ValidationCommandKind.Build))

@@ -100,7 +100,8 @@ public sealed partial class AutomationEngine
                     TrackedChanges: _local.HasTrackedChanges(payload.Folder),
                     FolderMoved: _local.Tip(payload.Folder, "HEAD") != payload.FolderHead,
                     HeadChanged: _local.Tip(payload.Copy, payload.Branch) != payload.Head,
-                    BaseChanged: _local.Tip(payload.Copy, payload.BaseBranch) != payload.BaseCommit));
+                    BaseChanged: _local.Tip(payload.Copy, payload.BaseBranch) != payload.BaseCommit,
+                    ReportedTestsFailed: payload.TestsFailed));
             run.Payload = (payload with { Passed = failure is null, Reason = failure }).ToJson();
             RecordValidation(run, payload, commands, failure);
             db.SaveChanges();
