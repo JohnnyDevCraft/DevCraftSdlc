@@ -218,6 +218,21 @@ describe('popup overlay in a real browser (WI-150)', () => {
     expect(f.componentInstance.picked).toEqual(['details']);
   });
 
+  it('TEST-014 opening AI Assistance closes the open menu, and nothing of it shows over the modal', async () => {
+    const { fixture: f } = await render(RepoGroupsShapeHost);
+    await userEvent.click(trigger('Actions for Group 1'));
+    await settle(f);
+    const menu = document.querySelector('[role="menu"]') as HTMLElement;
+    const rect = menu.getBoundingClientRect();
+    const ai = document.querySelectorAll('button[data-ai-assist]')[0] as HTMLButtonElement;
+    expect(ai.getBoundingClientRect().bottom, "the menu does not cover the AI button").toBeLessThanOrEqual(rect.top);
+    await userEvent.click(ai);
+    await settle(f);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    expect(hit?.closest('.modal-backdrop')).not.toBeNull();
+  });
+
   it('TEST-004 AI Assistance opened from a clipped table row covers the viewport and Cancel works', async () => {
     const { fixture: f, stub } = await render(RepoGroupsShapeHost);
     const button = document.querySelectorAll('button[data-ai-assist]')[0] as HTMLButtonElement;

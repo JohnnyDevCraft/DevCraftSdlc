@@ -39,6 +39,7 @@ async function render() {
     rescanRepoGroup: vi.fn().mockResolvedValue(scan),
     lockRepoGroup: vi.fn().mockResolvedValue({}),
     unlockRepoGroup: vi.fn().mockResolvedValue({}),
+    remove: vi.fn().mockResolvedValue(undefined),
   };
   const dialogs = { confirm: vi.fn().mockResolvedValue(true), info: vi.fn(), error: vi.fn(), prompt: vi.fn().mockResolvedValue('release freeze') };
   await TestBed.configureTestingModule({
@@ -60,7 +61,8 @@ async function groupMenuItem(fixture: { detectChanges(): void; whenStable(): Pro
   const page = element.querySelectorAll('dc-crud-page')[0] as HTMLElement;
   (page.querySelector('tbody button[aria-haspopup="menu"]') as HTMLButtonElement).click();
   await settle(fixture);
-  const found = Array.from(page.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent?.trim() === text);
+  // the list is portaled into the app-level overlay, so its items are queried from the document (WI-150)
+  const found = Array.from(document.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent?.trim() === text);
   expect(found, text).toBeTruthy();
   return found as HTMLButtonElement;
 }
@@ -128,13 +130,42 @@ describe('RepoGroups', () => {
     expect(navigate).toHaveBeenCalledWith(['/repo-groups', 'g1']);
   });
 
+  it('TEST-028 Edit from the group menu opens the edit form for that group, once', async () => {
+    const { fixture, element } = await render();
+    (await groupMenuItem(fixture, element, 'Edit')).click();
+    await settle(fixture);
+    const page = element.querySelectorAll('dc-crud-page')[0] as HTMLElement;
+    expect(page.querySelectorAll('form.editor').length).toBe(1);
+    expect(page.querySelector('form.editor h3')?.textContent).toContain('Edit');
+    expect((page.querySelector('form.editor input') as HTMLInputElement).value).toBe('Main');
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('TEST-028 Delete from the group menu asks for confirmation once, with the menu already closed', async () => {
+    const { fixture, element, api, dialogs } = await render();
+    let menuOpenAtConfirm: boolean | null = null;
+    dialogs.confirm.mockImplementation(() => {
+      // the confirm dialog renders in the next change detection; by then the menu must be gone
+      fixture.detectChanges();
+      menuOpenAtConfirm = document.querySelector('[role="menu"]') !== null;
+      return Promise.resolve(true);
+    });
+    (await groupMenuItem(fixture, element, 'Delete')).click();
+    await settle(fixture);
+    expect(dialogs.confirm).toHaveBeenCalledTimes(1);
+    expect(dialogs.confirm.mock.calls[0][0]).toBe('Delete Main?');
+    expect(menuOpenAtConfirm).toBe(false);
+    expect(api.remove).toHaveBeenCalledTimes(1);
+    expect(api.remove).toHaveBeenCalledWith('/api/repo-groups', 'g1');
+  });
+
   it('group menu holds Details, Rescan Repos, Edit, Delete and Lock; locked group shows Unlock and a Locked badge', async () => {
     const { fixture, element, api, dialogs } = await render();
     const page = element.querySelectorAll('dc-crud-page')[0] as HTMLElement;
     expect(page.querySelector('tbody tr')?.querySelectorAll(':scope > td:last-child > button:not([aria-haspopup])').length).toBe(0);
     (await groupMenuItem(fixture, element, 'Lock Repo Group')).click();
     await settle(fixture);
-    const labels = Array.from(page.querySelectorAll('[role="menuitem"]')).map((b) => b.textContent?.trim());
+    const labels = Array.from(document.querySelectorAll('[role="menuitem"]')).map((b) => b.textContent?.trim());
     expect(labels).toEqual([]);
     expect(dialogs.prompt).toHaveBeenCalled();
     expect(api.lockRepoGroup).toHaveBeenCalledWith('g1', 'release freeze');
@@ -146,14 +177,14 @@ describe('RepoGroups', () => {
     expect(lockedPage.querySelector('tbody tr .badge')?.textContent?.trim()).toBe('Locked');
     (lockedPage.querySelector('tbody button[aria-haspopup="menu"]') as HTMLButtonElement).click();
     await settle(locked.fixture);
-    expect(Array.from(lockedPage.querySelectorAll('[role="menuitem"]')).map((b) => b.textContent?.trim())).toEqual([
+    expect(Array.from(document.querySelectorAll('[role="menuitem"]')).map((b) => b.textContent?.trim())).toEqual([
       'Details',
       'Rescan Repos',
       'Edit',
       'Delete',
       'Unlock Repo Group',
     ]);
-    (Array.from(lockedPage.querySelectorAll('[role="menuitem"]')).at(-1) as HTMLButtonElement).click();
+    (Array.from(document.querySelectorAll('[role="menuitem"]')).at(-1) as HTMLButtonElement).click();
     await settle(locked.fixture);
     expect(locked.dialogs.confirm).toHaveBeenCalled();
     expect(locked.api.unlockRepoGroup).toHaveBeenCalledWith('g1');

@@ -1168,15 +1168,24 @@ pre.instructions {
   position: relative;
   display: inline-block;
 }
-/* Fixed to the trigger by the component (top/bottom/right inline), so .table-wrap's overflow cannot clip it. */
+/* Rendered in the overlay root and placed by the component (left, top, max-height inline), so no clipped panel or
+   scrolling table can hide it (WI-150). */
 .action-menu-list {
   position: fixed;
   z-index: var(--layer-menu);
   display: flex;
   flex-direction: column;
   min-width: 200px;
+  margin: 0;
   padding: 4px;
   text-align: left;
+}
+/* Items scroll inside this wrapper, so the list's clipped corners and edge lines stay put. */
+.action-menu-scroll {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
 }
 .action-menu-item {
   padding: 6px 10px;
