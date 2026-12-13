@@ -78,6 +78,28 @@ class EdgesHost {
   readonly items = ITEMS;
 }
 
+/** A notice in the corner with a menu that opens over it, and a modal whose own content holds a menu. */
+@Component({
+  imports: [ActionMenuComponent],
+  template: `
+    <span style="position: fixed; right: 20px; bottom: 200px"><dc-action-menu [items]="items" label="Actions near the notice" /></span>
+    <div class="notices" aria-live="polite"><div class="notice error" style="width: 320px; height: 70px">Something failed</div></div>
+    @if (modal()) {
+      <div class="modal-backdrop">
+        <div class="modal panel" role="dialog" aria-modal="true" aria-label="Modal with a menu">
+          <h2>Modal</h2>
+          <dc-action-menu [items]="items" label="Actions in the modal" (picked)="picked.push($event)" />
+        </div>
+      </div>
+    }
+  `,
+})
+class LayersHost {
+  readonly items = ITEMS;
+  readonly modal = signal(false);
+  readonly picked: string[] = [];
+}
+
 let fixture: ComponentFixture<unknown>;
 
 async function render<T>(host: new () => T): Promise<{ fixture: ComponentFixture<T>; stub: AssistApiStub }> {
@@ -155,6 +177,46 @@ describe('popup overlay in a real browser (WI-150)', () => {
       for (const item of menuItems()) expectTopmost(item);
     });
   }
+
+  it('TEST-007 layers are defined once on :root and ordered sticky < modal < menu < notice', () => {
+    const root = getComputedStyle(document.documentElement);
+    const token = (name: string) => Number(root.getPropertyValue(`--layer-${name}`).trim());
+    const [sticky, modal, menu, notice] = ['sticky', 'modal', 'menu', 'notice'].map(token);
+    expect([sticky, modal, menu, notice].every((n) => Number.isFinite(n) && n > 0)).toBe(true);
+    expect(sticky < modal && modal < menu && menu < notice).toBe(true);
+    const expected: Record<string, number> = { 'sticky-head': sticky, 'modal-backdrop': modal, 'action-menu-list': menu, notices: notice };
+    for (const [cls, layer] of Object.entries(expected)) {
+      const el = document.createElement('div');
+      el.className = cls;
+      document.body.appendChild(el);
+      expect(Number(getComputedStyle(el).zIndex), cls).toBe(layer);
+    }
+  });
+
+  it('TEST-008 notices stay above an open menu, and a menu inside a modal is above that modal', async () => {
+    const { fixture: f } = await render(LayersHost);
+    await userEvent.click(trigger('Actions near the notice'));
+    await settle(f);
+    const list = (document.querySelector('[role="menu"]') as HTMLElement).getBoundingClientRect();
+    const notice = (document.querySelector('.notice') as HTMLElement).getBoundingClientRect();
+    const x = (Math.max(list.left, notice.left) + Math.min(list.right, notice.right)) / 2;
+    const y = (Math.max(list.top, notice.top) + Math.min(list.bottom, notice.bottom)) / 2;
+    expect(list.bottom > notice.top && list.right > notice.left, 'the menu overlaps the notice').toBe(true);
+    expect(document.elementFromPoint(x, y)?.closest('.notice')).not.toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await settle(f);
+
+    f.componentInstance.modal.set(true);
+    await settle(f);
+    await userEvent.click(trigger('Actions in the modal'));
+    await settle(f);
+    const items = menuItems();
+    expect(items.length).toBe(5);
+    for (const item of items) expectTopmost(item);
+    await userEvent.click(items[0]);
+    await settle(f);
+    expect(f.componentInstance.picked).toEqual(['details']);
+  });
 
   it('TEST-004 AI Assistance opened from a clipped table row covers the viewport and Cancel works', async () => {
     const { fixture: f, stub } = await render(RepoGroupsShapeHost);
