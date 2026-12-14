@@ -13,7 +13,9 @@ namespace DevCraft.Core.ManagerSync;
 /// that a 5xx on both halves of a split stops the session with nothing held, because it is not one record's fault. A probe
 /// (a record held for a 5xx whose retry window ended, sent alone after the rest of its type) that gets a 5xx on a healthy
 /// cycle is held again at once and the session goes on: its siblings already passed (PR #8 review 3, item 1). Any other
-/// failure stops the session. It completes as <c>Completed</c> only when every batch was processed. Nothing is resumed:
+/// failure stops the session. It completes as <c>Completed</c> only when every batch was processed and nothing was left out
+/// of the plan; a Completed Full or Reconciliation session declares <c>coverage_complete</c> only when the plan's coverage
+/// check proves it (WI-151 TASK-091, TASK-093). Nothing is resumed:
 /// an interrupted session is simply replaced by the next one, which sends whatever is still unacknowledged.
 /// </summary>
 public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilder builder, ManagerSyncRecordStore store, ManagerBatchFailureTracker tracker)
@@ -55,7 +57,10 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
             : run.AllProcessed || run.Processed > 0 || run.Held > 0 ? ManagerSyncSessionStatus.Partial
             : ManagerSyncSessionStatus.Failed;
         var message = run.Error?.Message ?? (status == ManagerSyncSessionStatus.Completed ? null : "Some records were not processed.");
-        var completion = await api.CompleteSessionAsync(plan.Context, run.SessionId, new ManagerSyncSessionCompletion(status, message), cancellationToken);
+        var coverage = status == ManagerSyncSessionStatus.Completed && plan.SyncType != ManagerSyncType.Incremental && plan.Coverage is { } check
+            ? await check(run.ProcessedRefs, cancellationToken) == true ? true : (bool?)null
+            : null;
+        var completion = await api.CompleteSessionAsync(plan.Context, run.SessionId, new ManagerSyncSessionCompletion(status, message, coverage), cancellationToken);
         return new ManagerSessionOutcome(run.SessionId, status, run.Processed, run.Held, run.Error ?? completion.Error, run.Conflicts, failed);
     }
 
@@ -128,6 +133,7 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         if (result.Succeeded && result.Value!.IsProcessed)
         {
             run.Processed += await store.MarkAcknowledgedAsync([.. batch.Records.Select(r => (r.Ref, r.Revision))], cancellationToken);
+            run.ProcessedRefs.UnionWith(batch.Records.Select(r => r.Ref));
             return null;
         }
 
@@ -324,6 +330,9 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         public bool AllProcessed { get; set; } = true;
 
         public int Processed { get; set; }
+
+        /// <summary>Records Manager processed in this session, for the coverage check.</summary>
+        public HashSet<ManagerSyncRef> ProcessedRefs { get; } = [];
 
         public int Held { get; set; }
 

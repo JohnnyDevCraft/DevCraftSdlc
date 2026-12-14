@@ -70,6 +70,7 @@ public static class ManagerSyncServiceCollectionExtensions
         services.AddSingleton(_ => new ManagerBatchBuilder());
         services.AddSingleton<ManagerBatchFailureTracker>();
         services.AddSingleton<ManagerSessionRunner>();
+        services.AddSingleton<ManagerCoverageCheck>();
         services.AddSingleton<ManagerSyncPusher>();
         services.AddSingleton(sp => new ManagerEpochGuard(
             sp.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<DevCraft.Core.Data.DevCraftDbContext>>(),

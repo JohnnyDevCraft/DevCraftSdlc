@@ -22,6 +22,9 @@ public sealed class ManagerSyncEligibility
 
     public int Count => _excluded.Count;
 
+    /// <summary>Every excluded record.</summary>
+    public IEnumerable<ManagerSyncRef> Excluded => _excluded.Keys;
+
     public bool IsExcluded(ManagerSyncRef record) => _excluded.ContainsKey(record);
 
     /// <summary>The excluded Project that excludes <paramref name="record"/>, or null when it is eligible.</summary>
