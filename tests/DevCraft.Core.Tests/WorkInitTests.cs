@@ -437,7 +437,7 @@ public class WorkInitTests
 
     /// <summary>TEST-066 (WI-151 TASK-066, R14): a link the Init plan adds back reuses the ID it had before its removal.</summary>
     [Fact]
-    public void PlannedLinkReusesRemovedLinkId()
+    public async Task PlannedLinkReusesRemovedLinkId()
     {
         using var w = new World();
         var docs = new Project { Name = "Docs", RemoteRepoUrl = "https://example.test/docs" };
@@ -452,7 +452,7 @@ public class WorkInitTests
         var original = w.Db.WorkItemProjects.Single(l => l.ProjectId == docs.Id).Id;
         Assert.True(links.Remove(item.Id, docs.Id).Ok);
         Assert.True(workflow.MarkReady(item.Id).Ok);
-        w.Engine().TickAsync().GetAwaiter().GetResult();
+        await w.Engine().TickAsync();
         var run = w.Db.AgentRuns.Single(r => r.Kind == AgentRunKind.WorkInit);
 
         var plan = w.Plan() with { Projects = [new WorkInitProject(w.Api.Id, true), new WorkInitProject(docs.Id, false)] };

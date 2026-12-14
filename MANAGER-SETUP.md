@@ -18,7 +18,8 @@ The integration is **off until you connect**. Nothing leaves your machine before
   - Windows: Credential Manager (used automatically).
   - Linux: a Secret Service keyring (`secret-tool`, for example GNOME Keyring or KWallet). Without one, Connect
     refuses with a reason; DevCraft never falls back to a plain-text file.
-- Projects need a remote repository URL before Manager accepts them (see [What is sent](#what-is-sent)).
+- A Project with no remote repository URL stays on this computer unless you turn on **Sync without a remote** for it
+  (see [Local-only Projects](#local-only-projects)).
 
 ### Mac steps
 
@@ -85,15 +86,47 @@ loopback redirect. It never returns secrets, users, installations or other clien
   Today's Manager can delete unchanged records during a full snapshot (WI-129 problem 1), so DevCraft never sends
   one until the server says it is safe. DevCraft checks the server's capabilities about once an hour.
 
+### Local-only Projects
+
+DevCraft fills a Project's remote URL from the working copy's `origin` when you rescan a Repo Group, run Work Init or
+link a Repo, so most Projects get one without any typing.
+
+A Project that still has no remote URL is **local-only**. It stays on this computer with its repositories, links,
+Features, documents and comments, and a Work Item linked only to local-only Projects stays too. These records are not
+held and not counted as missing; the status shows them as **Kept on this computer**. Nothing is ever sent with a
+placeholder URL.
+
+To send a local-only Project anyway, turn on **Sync without a remote** on the Project (desktop app: the Project form;
+CLI: Projects > a project > Edit; API: `PUT /api/projects/{id}/sync-without-remote` with `{"enabled": true}`). It needs a
+Manager that offers the `local-only-projects` capability; until then the Project is held with "Manager must be upgraded
+to accept local-only projects". Turning the switch off again keeps the copy Manager already has and stops sending changes.
+
 ### Held records
 
-Some records cannot be sent yet. They are listed under **Held records** with the reason, and they are sent
-automatically as soon as the reason goes away. The most common one is:
+Some records cannot be sent yet. Each hold has a kind and a reason:
 
-> Manager requires a remote repo URL (WI-129)
+- **Validator**: a field Manager would refuse (for example a name or URL that is too long). Fix the field.
+- **Dependency**: Manager said a parent record is missing. DevCraft resends the parent and retries the record
+  automatically, at most three times (after 1, 5 and 15 minutes).
+- **Rejected** and **TooLarge**: Manager refused the record or the batch was too large. They are retried when Manager's
+  capabilities change, or when you retry them.
+- **ServerError**: a Manager defect on this record; it is retried alone about once an hour.
+- **NeedsManagerUpgrade**: the record needs a newer Manager (for example a local-only Project).
 
-A Project with no remote repository URL is held, and so are its repositories, links, Features, documents and
-comments. DevCraft never invents a placeholder URL. Add the remote URL to the Project to release them.
+The desktop app's Manager panel and the CLI's **Held records** list every held record a page at a time, with search and
+filters (type, kind, reason, text), the Project it belongs to and its retry state. **Retry** sends one record, a
+Project's records or all held records again in the next sync; each is confirmed first.
+
+### Partial syncs, completeness and resend
+
+The status shows the **Last sync** as Complete, Partial or Failed. Partial means the connection is fine but something was
+held, paused or not processed; the reason says what. **Completeness** counts, per type and per Project, the records on
+Manager, pending, held and kept on this computer.
+
+A Full or Reconciliation session tells Manager it covered everything (`coverage_complete`) only when Manager offers the
+`sync-inventory` capability and its inventory proves it. With that capability, **Check Manager's inventory** (CLI:
+**Resend records**) lists records DevCraft sent but Manager no longer has, and **Resend** sends them again. Checking the
+inventory reads Manager's data, so agents ask you first.
 
 ## What is sent
 
@@ -194,7 +227,7 @@ The first real connection to `https://manage.xelseor.com` needs two things on th
 | **Reconnect required** | The sign-in was revoked or expired on Manager. Press **Connect** again. |
 | **Disconnected by Manager** or **Disabled by Manager** | The installation was disconnected or disabled on the Manager website. Re-enable it there, then press **Connect**. |
 | "A full sync is needed; this Manager does not support it yet (WI-129)" | Manager lost track of this installation's data (for example after a server restore). Affected types pause until the Manager publishes `safe-full-sync`. |
-| A record stays under **Held records** | Read the reason. Remote URL missing: add it to the Project. A Manager validation message: fix the field it names. "Manager server error on this record (WI-129)": a Manager defect; the rest of the sync continues. About once an hour DevCraft sends that record alone, after the others, and releases it when Manager accepts it. |
+| A record stays under **Held records** | Read the reason and the kind (see [Held records](#held-records)); retry it from the held list once the cause is fixed. A Manager validation message: fix the field it names. "Manager server error on this record (WI-129)": a Manager defect; the rest of the sync continues. About once an hour DevCraft sends that record alone, after the others, and releases it when Manager accepts it. |
 | The status page says "This service does not support Manager" | The desktop app is newer than the service. Upgrade the service to beta.14. |
 
 ## Testing against a local Manager
