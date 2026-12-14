@@ -21,6 +21,8 @@ public class ApiReferenceApprovalTests
         new("GET", "/api/manager/resend-candidates"),
         new("GET", "/api/manager/settings"),
         new("GET", "/api/manager/status"),
+        new("GET", "/api/manager/held"),
+        new("GET", "/api/manager/completeness"),
     ];
 
     [Fact]
@@ -34,6 +36,8 @@ public class ApiReferenceApprovalTests
         }
 
         Assert.Contains("| `GET /api/manager/status` |  |  |", text, StringComparison.Ordinal);
+        Assert.Contains("| `GET /api/manager/held` |  |  |", text, StringComparison.Ordinal);
+        Assert.Contains("| `GET /api/manager/completeness` |  |  |", text, StringComparison.Ordinal);
         Assert.Contains("`/api/manager`", text, StringComparison.Ordinal);
     }
 }

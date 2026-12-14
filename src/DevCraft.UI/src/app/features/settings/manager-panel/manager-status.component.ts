@@ -35,6 +35,23 @@ export function managerStatusLabel(status: ManagerConnectionStatus): string {
       <dd class="mono break">{{ s.effectiveOrigin }}@if (s.useDefaultOrigin) { <span class="muted"> (default)</span> }</dd>
       <dt class="label">Installation</dt>
       <dd>{{ s.installationName }} <span class="mono muted small">{{ s.installationKey }}</span></dd>
+      @if (s.lastCycleOutcome && s.lastCycleOutcome !== 'None') {
+        <div class="kv-pair">
+          <dt class="label">Last sync</dt>
+          <dd data-cycle-outcome [class.accent]="s.lastCycleOutcome === 'Complete'" [class.warn-text]="s.lastCycleOutcome === 'Partial'" [class.error-text]="s.lastCycleOutcome === 'Failed'">
+            {{ s.lastCycleOutcome }}@if (s.lastCycleReason) { <span>: {{ s.lastCycleReason }}</span> }
+            @if (s.lastCycleAt) {
+              <span class="muted small">({{ s.lastCycleAt | date: 'medium' }})</span>
+            }
+          </dd>
+        </div>
+      }
+      @if ((s.excludedRecordCount ?? 0) > 0) {
+        <div class="kv-pair">
+          <dt class="label">Kept on this computer</dt>
+          <dd data-excluded-count>{{ s.excludedRecordCount }} records of local-only Projects</dd>
+        </div>
+      }
       <dt class="label">Last push</dt>
       <dd data-last-push>{{ s.lastPushAt ? (s.lastPushAt | date: 'medium') : 'Never' }}</dd>
       <dt class="label">Last pull</dt>

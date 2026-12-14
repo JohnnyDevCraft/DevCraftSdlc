@@ -226,7 +226,8 @@ Operator-approval actions for agents (R9): **Connect**, **Disconnect**, **a Mana
 directives opt-in** are operator-approval actions. `/api/manager` is in the API reference's approval list
 (`ApiReferenceWriter.ApprovalPrefixes`), which marks its write routes (`PUT`, `POST`, `DELETE`) ask-first, so an
 agent asks the operator before calling any of them. The read routes (`GET /api/manager/settings` and
-`GET /api/manager/status`) need no approval.
+`GET /api/manager/status`, and WI-151's `GET /api/manager/held` and `GET /api/manager/completeness`) need no approval;
+`GET /api/manager/resend-candidates` reads Manager's own data, so agents ask first.
 
 | UI route or control | API call | CLI equivalent | Test | Status |
 |---|---|---|---|---|
@@ -239,6 +240,10 @@ agent asks the operator before calling any of them. The read routes (`GET /api/m
 | Manager panel: Sync Now | `POST /api/manager/sync` | DevCraft Manager > Sync now | `ManagerScreenTests.SyncNowPostsSync` | Parity |
 | Manager panel: Reconcile (disabled with a reason until Manager publishes `safe-full-sync`) | `POST /api/manager/reconcile` | DevCraft Manager > Reconcile: without the capability prints the UI's reason and sends nothing; with it, posts and prints any refusal | `ManagerScreenTests.ReconcileWithoutCapabilityExplainsAndSendsNothing`, `ManagerScreenTests.ReconcileWithCapabilityPostsAndShowsARefusal` | Parity |
 | Manager panel: live refresh | `GET /api/events` (kind `manager`) | Refreshed on entry and after every action, as elsewhere in the CLI (AN-24) | `ManagerScreenTests.StatusInTitleAndLines` | CLI differs |
+| Manager panel: "Last sync" Complete, Partial (with the reason) or Failed, apart from the connection status; records kept on this computer (WI-151 R19) | `GET /api/manager/status` (`lastCycleOutcome`, `lastCycleReason`, `excludedRecordCount`) | DevCraft Manager status lines "Last sync: Partial - ..." and "Kept on this computer (local-only): n" | `ManagerDiagnosticsCliTests.CliShowsPartialDistinctFromConnectedAndFailure` | Parity |
+| Manager panel: completeness table per type and per Project (WI-151 R21) | `GET /api/manager/completeness` | DevCraft Manager > Completeness: one line per type and per Project | `ManagerDiagnosticsCliTests.CompletenessIsShownPerTypeAndProject` | Parity |
+| Manager panel: held list, searchable, paged, with Retry, Retry Project and Retry all, each confirmed (WI-151 R19, R20) | `GET /api/manager/held`, `POST /api/manager/held/retry` | DevCraft Manager > Held records: pages with Next and First page, a pre-filled filter form (type, kind, reason, text), Retry one record, a Project's or all, each confirmed once | `ManagerDiagnosticsCliTests.CliShowsPartialAndPagesHeldList`, `ManagerDiagnosticsCliTests.CliRetryAndResendConfirmAndCallApi`, `ManagerDiagnosticsCliTests.DecliningSendsNothing` | Parity |
+| Manager panel: "Records Manager is missing": Check Manager's inventory only when asked, then Resend, confirmed (WI-151 R11) | `GET /api/manager/resend-candidates` (ask first for agents), `POST /api/manager/resend` | DevCraft Manager > Resend records: records Manager is missing, or every record of a Project, each confirmed once | `ManagerDiagnosticsCliTests.CliRetryAndResendConfirmAndCallApi`, `ManagerDiagnosticsCliTests.DecliningSendsNothing` | CLI differs |
 | (agents) operator approval before any Manager change | every `/api/manager` write route (`PUT`, `POST`, `DELETE`); reads need none | The API reference marks the `/api/manager` write routes ask-first | `ApiReferenceApprovalTests.ManagerRoutesAskFirst` | Parity |
 
 ## DevCraft Announce

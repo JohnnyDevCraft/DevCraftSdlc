@@ -27,6 +27,13 @@ import {
   ManagerSettingsRequest,
   ManagerSettingsSaveResponse,
   ManagerStatus,
+  ManagerActionCount,
+  ManagerCompleteness,
+  ManagerHeldPage,
+  ManagerHeldQuery,
+  ManagerHeldRetryRequest,
+  ManagerResendCandidates,
+  ManagerResendRequest,
   ProjectImportResult,
   ProjectLinks,
   FeatureMoveTarget,
@@ -247,6 +254,31 @@ export class ApiService {
   /** Requests a reconciliation; 409 until Manager publishes the safe-full-sync capability. */
   reconcileManager(): Promise<{ ok: boolean }> {
     return this.post('/api/manager/reconcile');
+  }
+
+  /** One page of the held list (WI-151 TASK-104); stored values only. */
+  managerHeld(query: ManagerHeldQuery = {}): Promise<ManagerHeldPage> {
+    const params = Object.entries(query)
+      .filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '')
+      .map(([key, value]) => `${key}=${encodeURIComponent(String(value).trim())}`);
+    return this.get('/api/manager/held' + (params.length ? '?' + params.join('&') : ''));
+  }
+
+  managerCompleteness(): Promise<ManagerCompleteness> {
+    return this.get('/api/manager/completeness');
+  }
+
+  retryManagerHeld(body: ManagerHeldRetryRequest): Promise<ManagerActionCount> {
+    return this.post('/api/manager/held/retry', body);
+  }
+
+  resendManager(body: ManagerResendRequest): Promise<ManagerActionCount> {
+    return this.post('/api/manager/resend', body);
+  }
+
+  /** Reads DevCraft Manager's inventory: only when the operator asks for it. */
+  managerResendCandidates(): Promise<ManagerResendCandidates> {
+    return this.get('/api/manager/resend-candidates');
   }
 
   // ---- board & features ------------------------------------------------------------------------------------------

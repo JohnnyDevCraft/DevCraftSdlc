@@ -1101,6 +1101,89 @@ export interface ManagerStatus {
   serverDirectivesEnabled: boolean;
   /** True when the effective origin is not the default DevCraft Manager (security review finding 2). */
   isCustomOrigin: boolean;
+  /** WI-151 TASK-101: the last cycle's outcome; Partial means connected but something was held, paused or unprocessed. Older services omit these. */
+  lastCycleOutcome?: ManagerCycleOutcome;
+  lastCycleAt?: string | null;
+  lastCycleReason?: string | null;
+  excludedRecordCount?: number;
+}
+
+export type ManagerCycleOutcome = 'None' | 'Complete' | 'Partial' | 'Failed';
+
+export type ManagerHoldKind = 'None' | 'Validator' | 'Dependency' | 'Rejected' | 'TooLarge' | 'ServerError' | 'NeedsManagerUpgrade';
+
+/** One record of GET /api/manager/held (WI-151 TASK-104); the reason is redacted and names never carry content. */
+export interface ManagerHeldItem {
+  entityType: string;
+  sourceId: string;
+  displayName: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  reason: string;
+  holdKind: ManagerHoldKind;
+  holdAttempts: number;
+  nextAttemptAt: string | null;
+}
+
+export interface ManagerHeldPage {
+  items: ManagerHeldItem[];
+  nextCursor: string | null;
+  /** Null when a Project, reason or text filter is used. */
+  total: number | null;
+}
+
+export interface ManagerHeldQuery {
+  type?: string;
+  projectId?: string;
+  reason?: string;
+  kind?: ManagerHoldKind;
+  text?: string;
+  cursor?: string;
+  pageSize?: number;
+}
+
+export interface ManagerCompletenessRow {
+  entityType: string | null;
+  projectId: string | null;
+  name: string | null;
+  acknowledged: number;
+  pending: number;
+  held: number;
+  excluded: number;
+}
+
+export interface ManagerCompleteness {
+  types: ManagerCompletenessRow[];
+  projects: ManagerCompletenessRow[];
+}
+
+export interface ManagerRecordRef {
+  entityType: string;
+  sourceId: string;
+}
+
+export interface ManagerHeldRetryRequest {
+  scope: 'Record' | 'Project' | 'All';
+  entityType?: string;
+  sourceId?: string;
+  projectId?: string;
+}
+
+export interface ManagerResendRequest {
+  records?: ManagerRecordRef[];
+  projectId?: string;
+  entityType?: string;
+}
+
+export interface ManagerActionCount {
+  ok: boolean;
+  changed: number;
+}
+
+export interface ManagerResendCandidates {
+  available: boolean;
+  reason: string | null;
+  candidates: ManagerRecordRef[];
 }
 
 export interface ManagerDisconnectResponse {
