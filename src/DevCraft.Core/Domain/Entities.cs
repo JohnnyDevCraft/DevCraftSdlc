@@ -125,6 +125,12 @@ public class Project
     /// </summary>
     public bool AutoMerge { get; set; }
 
+    /// <summary>
+    /// A Project with no remote is sent to Manager only when this is on (WI-151 R15). Off by default; only
+    /// <c>PUT /api/projects/{id}/sync-without-remote</c> changes it.
+    /// </summary>
+    public bool SyncWithoutRemote { get; set; }
+
     public List<Repo> Repos { get; set; } = [];
     public List<ProjectStandard> LinkedStandards { get; set; } = [];
     public List<ProjectArchitecture> LinkedArchitectures { get; set; } = [];

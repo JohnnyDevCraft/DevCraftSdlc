@@ -29,5 +29,25 @@ public class ManagerSyncRecord
     /// <summary>Why the record is not sent (R22, R25a); null when it can be sent.</summary>
     public string? HeldReason { get; set; }
 
+    /// <summary>What kind of hold <see cref="HeldReason"/> is (WI-151 R9); <see cref="ManagerHoldKind.None"/> when not held.</summary>
+    public ManagerHoldKind HoldKind { get; set; }
+
+    /// <summary>For a dependency hold: the parent Manager said it lacks.</summary>
+    public ManagerSyncEntityType? HeldParentType { get; set; }
+
+    public Guid? HeldParentSourceId { get; set; }
+
+    /// <summary>Automatic retries of this hold so far; capped (WI-151 R9).</summary>
+    public int HoldAttempts { get; set; }
+
+    /// <summary>The earliest time an automatic retry may send the record again.</summary>
+    public DateTime? NextAttemptAt { get; set; }
+
+    /// <summary>
+    /// The record belongs to a local-only Project that is not opted in, or a Work Item linked only to such Projects (WI-151
+    /// R16, R17). It is never sent, never tombstoned and its hash and revision stay frozen until it is eligible again.
+    /// </summary>
+    public bool Excluded { get; set; }
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

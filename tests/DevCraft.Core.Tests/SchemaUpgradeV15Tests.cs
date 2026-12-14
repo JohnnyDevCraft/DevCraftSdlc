@@ -39,7 +39,7 @@ public class SchemaUpgradeV15Tests
 
         using (var context = directory.CreateContext())
         {
-            Assert.Equal(15, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
             Assert.False(context.Projects.Single().AutoMerge);
             Assert.Equal(AgentRole.Step, context.Agents.Single().Role);
             // A review finished before the upgrade has no verdict, so it never counts as an approval (R6).
@@ -81,7 +81,7 @@ public class SchemaUpgradeV15Tests
         using (var context = directory.CreateContext())
         {
             SchemaUpgrader.Upgrade(context, 14);
-            Assert.Equal(15, context.SchemaInfo.Single().Version);
+            Assert.Equal(DatabaseInitializer.CurrentSchemaVersion, context.SchemaInfo.Single().Version);
         }
     }
 
@@ -142,7 +142,7 @@ public class SchemaUpgradeV15Tests
             Assert.Equal(0, DatabaseStartup.Initialize(context, new StringWriter(), new RecordingServiceLog(), new FakeClock()));
         }
 
-        var backup = Assert.Single(Directory.GetFiles(directory.Path, "devcraft.db.pre-v15-*"));
+        var backup = Assert.Single(Directory.GetFiles(directory.Path, $"devcraft.db.pre-v{DatabaseInitializer.CurrentSchemaVersion}-*"));
         using var connection = new SqliteConnection($"Data Source={backup};Mode=ReadOnly;Pooling=False");
         connection.Open();
         using var command = connection.CreateCommand();

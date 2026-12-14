@@ -114,6 +114,8 @@ public static class SchemaUpgrader
         9 => context => context.AgentRuns.ExecuteUpdate(s => s.SetProperty(r => r.Attended, r => r.Interactive)),
         // Version 13 (WI-132): log sequences, served lengths and proven iterations (TASK-045).
         12 => UpgradeData.BackfillLogs,
+        // Version 16 (WI-151): existing holds get their kind from their reason text, once (TASK-043).
+        15 => SchemaV16.ClassifyHolds,
         _ => _ => { },
     };
 
@@ -178,6 +180,8 @@ public static class SchemaUpgrader
         13 => SchemaV14.Columns.Select(c => (c.Table, c.Name, c.Add(provider, c.Table, c.Name))),
         // Version 15 (WI-145): automatic merge switch, review verdicts and agent roles. No data step: defaults suffice.
         14 => SchemaV15.Columns.Select(c => (c.Table, c.Name, c.Add(provider, c.Table, c.Name))),
+        // Version 16 (WI-151): local-only switch, typed holds, exclusion and the cycle outcome.
+        15 => SchemaV16.Columns.Select(c => (c.Table, c.Name, c.Add(provider, c.Table, c.Name))),
         _ => [],
     };
 
@@ -198,6 +202,8 @@ public static class SchemaUpgrader
         12 => [SchemaV13.RunResourcesTable],
         // Version 15 (WI-145): the merge state of each Feature and the commands of Build & Test runs.
         14 => SchemaV15.Tables,
+        // Version 16 (WI-151): the source IDs of removed Work Item and Project links (R14).
+        15 => SchemaV16.Tables,
         _ => [],
     };
 

@@ -47,6 +47,7 @@ public partial class DevCraftDbContext(DbContextOptions<DevCraftDbContext> optio
     public DbSet<ManagerSyncSettings> ManagerSyncSettings => Set<ManagerSyncSettings>();
     public DbSet<ManagerSyncState> ManagerSyncStates => Set<ManagerSyncState>();
     public DbSet<ManagerSyncRecord> ManagerSyncRecords => Set<ManagerSyncRecord>();
+    public DbSet<RemovedWorkItemProjectLink> RemovedWorkItemProjectLinks => Set<RemovedWorkItemProjectLink>();
     public DbSet<ManagerDirectiveJournalEntry> ManagerDirectiveJournal => Set<ManagerDirectiveJournalEntry>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -73,6 +74,8 @@ public partial class DevCraftDbContext(DbContextOptions<DevCraftDbContext> optio
         configurationBuilder.Properties<ProjectLinkSource>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ManagerSyncConnectionStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ManagerSyncEntityType>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ManagerHoldKind>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ManagerCycleOutcome>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ManagerDirectiveState>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ManagerDirectiveOutcome>().HaveConversion<string>().HaveMaxLength(32);
     }
@@ -194,6 +197,15 @@ public partial class DevCraftDbContext(DbContextOptions<DevCraftDbContext> optio
             entity.Property(s => s.ValidatedHead).HasMaxLength(64);
             entity.Property(s => s.ValidatedBase).HasMaxLength(64);
             entity.Property(s => s.ValidatedTree).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<RemovedWorkItemProjectLink>(entity =>
+        {
+            entity.HasKey(l => l.LinkId);
+            entity.Property(l => l.LinkId).ValueGeneratedNever();
+            entity.HasIndex(l => new { l.WorkItemId, l.ProjectId }).IsUnique();
+            entity.HasOne<WorkItem>().WithMany().HasForeignKey(l => l.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Project>().WithMany().HasForeignKey(l => l.ProjectId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ValidationCommand>(entity =>
