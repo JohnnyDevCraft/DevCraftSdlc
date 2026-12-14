@@ -33,7 +33,8 @@ public sealed class ManagerSyncCycle(
     ManagerErrorRedactor redactor,
     IManagerSyncNotifier notifier,
     IServiceActivityLog log,
-    IClock clock) : IManagerSyncCycle
+    IClock clock,
+    ManagerSyncRecordStore? records = null) : IManagerSyncCycle
 {
     private const string Category = "Manager";
 
@@ -143,6 +144,9 @@ public sealed class ManagerSyncCycle(
         var now = clock.UtcNow;
         var push = facts.Push;
         var error = facts.Error is null ? null : redactor.Redact(facts.Error.Message) ?? "";
+        var (outcome, outcomeReason) = error is not null
+            ? (ManagerCycleOutcome.Failed, error)
+            : await PartialOrCompleteAsync(push, cancellationToken);
         var changed = false;
         await stateStore.UpdateAsync(s =>
         {
@@ -152,6 +156,9 @@ public sealed class ManagerSyncCycle(
             }
 
             var before = Visible(s);
+            s.LastCycleOutcome = outcome;
+            s.LastCycleAt = now;
+            s.LastCycleReason = outcomeReason;
             if (facts.Offset is { } offset)
             {
                 s.ClockOffsetMilliseconds = (long)Math.Round(offset.TotalMilliseconds);
@@ -217,6 +224,34 @@ public sealed class ManagerSyncCycle(
         return ManagerSyncCycleResult.Succeeded();
     }
 
+    /// <summary>
+    /// Partial when a session was Partial, a standing condition such as a paused type remains, or records are still held
+    /// (not excluded); otherwise Complete (WI-151 TASK-100, R19). The connection status is not affected.
+    /// </summary>
+    private async Task<(ManagerCycleOutcome Outcome, string? Reason)> PartialOrCompleteAsync(ManagerPushOutcome push, CancellationToken cancellationToken)
+    {
+        if (push.Reason is { } standing)
+        {
+            return (ManagerCycleOutcome.Partial, standing);
+        }
+
+        var held = records is null ? push.Held : await records.CountHeldAsync(cancellationToken);
+        if (held > 0)
+        {
+            return (ManagerCycleOutcome.Partial, held == 1 ? HeldOne : string.Format(System.Globalization.CultureInfo.InvariantCulture, HeldMany, held));
+        }
+
+        return push.Sessions.Any(s => s.CompletedAs == ManagerSyncSessionStatus.Partial)
+            ? (ManagerCycleOutcome.Partial, NotAllProcessed)
+            : (ManagerCycleOutcome.Complete, null);
+    }
+
+    public const string HeldOne = "1 record is held and was not sent; see the held list.";
+
+    public const string HeldMany = "{0} records are held and were not sent; see the held list.";
+
+    public const string NotAllProcessed = "Manager did not process every record in the last session.";
+
     private async Task<ManagerSyncCycleResult> FailAsync(string origin, string message, CancellationToken cancellationToken)
     {
         var reason = redactor.Redact(message) ?? "";
@@ -249,6 +284,9 @@ public sealed class ManagerSyncCycle(
             s.ConnectionStatus = status;
             s.LastError = reason;
             s.LastErrorAt = clock.UtcNow;
+            s.LastCycleOutcome = ManagerCycleOutcome.Failed;
+            s.LastCycleAt = clock.UtcNow;
+            s.LastCycleReason = reason;
             if (stopping)
             {
                 s.NextAttemptAt = null;
@@ -325,8 +363,8 @@ public sealed class ManagerSyncCycle(
         && state.ConnectionStatus is ManagerSyncConnectionStatus.Connected or ManagerSyncConnectionStatus.Error
             or ManagerSyncConnectionStatus.Disconnected or ManagerSyncConnectionStatus.Disabled;
 
-    private static (ManagerSyncConnectionStatus, string?, int, bool) Visible(ManagerSyncState state) =>
-        (state.ConnectionStatus, state.LastError, state.PendingDirectiveCount, state.ServerDirectivesEnabled);
+    private static (ManagerSyncConnectionStatus, string?, int, bool, ManagerCycleOutcome, string?) Visible(ManagerSyncState state) =>
+        (state.ConnectionStatus, state.LastError, state.PendingDirectiveCount, state.ServerDirectivesEnabled, state.LastCycleOutcome, state.LastCycleReason);
 
     private sealed record CycleFacts(
         ManagerSyncHeartbeatResult? Heartbeat,

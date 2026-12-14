@@ -27,4 +27,19 @@ public partial interface IDevCraftApiClient
     /// capability (D4, R25).
     /// </summary>
     Task<ApiResult> ReconcileManagerAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>One page of the held list with its filters (WI-151 TASK-104); stored values only.</summary>
+    Task<ApiResult<ManagerHeldPageView>> GetManagerHeldAsync(ManagerHeldQueryRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Acknowledged, pending, held and excluded counts per entity type and per Project (WI-151 TASK-104).</summary>
+    Task<ApiResult<ManagerCompletenessView>> GetManagerCompletenessAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Retries held records: one, a Project's or all (WI-151 TASK-057).</summary>
+    Task<ApiResult<ManagerActionCountResponse>> RetryManagerHeldAsync(ManagerHeldRetryRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Marks acknowledged records to be sent again (WI-151 TASK-057).</summary>
+    Task<ApiResult<ManagerActionCountResponse>> ResendManagerRecordsAsync(ManagerResendApiRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Records Manager lacks per its inventory; reads Manager's data, so ask the operator first.</summary>
+    Task<ApiResult<ManagerResendCandidatesView>> GetManagerResendCandidatesAsync(CancellationToken cancellationToken = default);
 }

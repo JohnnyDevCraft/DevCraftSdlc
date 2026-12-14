@@ -112,4 +112,11 @@ public sealed class ManagerSyncRecordStore(IDbContextFactory<DevCraftDbContext> 
         await db.SaveChangesAsync(cancellationToken);
         return rows.Count;
     }
+
+    /// <summary>Held records that are not excluded: what keeps a cycle from being complete (WI-151 TASK-100).</summary>
+    public async Task<int> CountHeldAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        return await db.ManagerSyncRecords.CountAsync(r => r.HeldReason != null && !r.Excluded, cancellationToken);
+    }
 }

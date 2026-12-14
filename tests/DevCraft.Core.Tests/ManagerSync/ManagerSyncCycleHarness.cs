@@ -33,7 +33,8 @@ internal sealed class ManagerSyncCycleHarness
             new ManagerErrorRedactor(ManagerSyncGraph.HomeFolder, ManagerSyncGraph.DataFolder),
             Notifier,
             Log,
-            db.Clock);
+            db.Clock,
+            Engine.Store);
     }
 
     public ManagerSyncDb Db { get; }

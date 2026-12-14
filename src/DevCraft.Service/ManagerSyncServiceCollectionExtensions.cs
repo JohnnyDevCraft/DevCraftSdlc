@@ -81,6 +81,8 @@ public static class ManagerSyncServiceCollectionExtensions
         services.AddSingleton<ManagerHoldRetry>();
         services.AddSingleton<ManagerResend>();
         services.AddSingleton<ManagerInventoryReader>();
+        services.AddSingleton<ManagerHeldRecordQuery>();
+        services.AddSingleton<ManagerCompletenessReader>();
         services.TryAddSingleton<IManagerDirectiveProcessor, NoOpManagerDirectiveProcessor>();
         services.AddSingleton<IManagerSyncCycle, ManagerSyncCycle>();
         services.AddSingleton<ManagerSyncWakeup>();

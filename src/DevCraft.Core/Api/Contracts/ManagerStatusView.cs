@@ -9,7 +9,10 @@ namespace DevCraft.Core.Api.Contracts;
 /// <see cref="LastError"/> is redacted (R18). Remote directives run only when both <see cref="DirectivesEnabled"/>
 /// (local opt-in) and <see cref="ServerDirectivesEnabled"/> (Manager's flag) are on (R7, R26).
 /// <see cref="IsCustomOrigin"/> is true when the effective origin is not the default DevCraft Manager, so clients can
-/// always show where the data goes (security review finding 2).
+/// always show where the data goes (security review finding 2). <see cref="LastCycleOutcome"/> tells a Partial cycle
+/// (something held, paused or unprocessed) from a Complete one and from a failure, with a short redacted reason;
+/// <see cref="ExcludedRecordCount"/> counts records kept on this machine (WI-151 TASK-101). The full held list is
+/// <c>GET /api/manager/held</c>.
 /// </summary>
 public sealed record ManagerStatusView(
     ManagerSyncConnectionStatus Status,
@@ -30,4 +33,8 @@ public sealed record ManagerStatusView(
     string? CapabilityWarning,
     bool DirectivesEnabled,
     bool ServerDirectivesEnabled,
-    bool IsCustomOrigin = false);
+    bool IsCustomOrigin = false,
+    ManagerCycleOutcome LastCycleOutcome = ManagerCycleOutcome.None,
+    DateTime? LastCycleAt = null,
+    string? LastCycleReason = null,
+    int ExcludedRecordCount = 0);

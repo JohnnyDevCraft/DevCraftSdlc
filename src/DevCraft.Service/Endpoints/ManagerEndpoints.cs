@@ -114,6 +114,53 @@ public static class ManagerEndpoints
         });
 
         MapHeldActions(manager);
+        MapDiagnostics(manager);
+    }
+
+    /// <summary>
+    /// The diagnostics reads (WI-151 TASK-104): the paged, filtered held list and completeness counts, from stored values
+    /// only. Neither calls Manager, so neither needs the operator's approval.
+    /// </summary>
+    private static void MapDiagnostics(RouteGroupBuilder manager)
+    {
+        manager.MapGet("/held", async (string? type, Guid? projectId, string? reason, string? kind, string? text, string? cursor, int? pageSize, ManagerHeldRecordQuery query, CancellationToken cancellationToken) =>
+        {
+            ManagerSyncEntityType? entityType = null;
+            if (!string.IsNullOrWhiteSpace(type))
+            {
+                if (!Enum.TryParse<ManagerSyncEntityType>(type, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed))
+                {
+                    return ApiResults.Bad($"type must be one of {string.Join(", ", Enum.GetNames<ManagerSyncEntityType>())}.");
+                }
+
+                entityType = parsed;
+            }
+
+            ManagerHoldKind? holdKind = null;
+            if (!string.IsNullOrWhiteSpace(kind))
+            {
+                if (!Enum.TryParse<ManagerHoldKind>(kind, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed))
+                {
+                    return ApiResults.Bad($"kind must be one of {string.Join(", ", Enum.GetNames<ManagerHoldKind>())}.");
+                }
+
+                holdKind = parsed;
+            }
+
+            try
+            {
+                return Results.Ok(await query.ReadAsync(
+                    new ManagerHeldFilter(entityType, projectId, reason, holdKind, text, cursor, pageSize ?? ManagerHeldFilter.DefaultPageSize),
+                    cancellationToken));
+            }
+            catch (ArgumentException)
+            {
+                return ApiResults.Bad(ManagerHeldRecordQuery.BadCursor);
+            }
+        });
+
+        manager.MapGet("/completeness", async (ManagerCompletenessReader reader, CancellationToken cancellationToken) =>
+            Results.Ok(await reader.ReadAsync(cancellationToken)));
     }
 
     /// <summary>

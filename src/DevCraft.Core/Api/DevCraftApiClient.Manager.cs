@@ -33,4 +33,10 @@ public sealed partial class DevCraftApiClient
 
     public Task<ApiResult<ManagerResendCandidatesView>> GetManagerResendCandidatesAsync(CancellationToken cancellationToken = default) =>
         GetAsync<ManagerResendCandidatesView>("/api/manager/resend-candidates", cancellationToken);
+
+    public Task<ApiResult<ManagerHeldPageView>> GetManagerHeldAsync(ManagerHeldQueryRequest request, CancellationToken cancellationToken = default) =>
+        GetAsync<ManagerHeldPageView>("/api/manager/held" + request.ToQueryString(), cancellationToken);
+
+    public Task<ApiResult<ManagerCompletenessView>> GetManagerCompletenessAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<ManagerCompletenessView>("/api/manager/completeness", cancellationToken);
 }

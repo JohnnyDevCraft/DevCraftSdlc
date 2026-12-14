@@ -56,6 +56,47 @@ public class ManagerScanBudgetTests(ITestOutputHelper output)
         Assert.True(oneChange.ElapsedMilliseconds < BudgetMilliseconds, $"Scan with one change took {oneChange.ElapsedMilliseconds} ms.");
     }
 
+    /// <summary>
+    /// TEST-103 (WI-151 TASK-102): with 5,000 held logs, the first held page and a text search that reads every held record
+    /// chunk by chunk both stay within the scan budget.
+    /// </summary>
+    [Fact]
+    public async Task HeldQueryStaysWithinScanBudget()
+    {
+        await WarmUpAsync();
+        using var db = new ManagerSyncDb();
+        var tree = db.AddTree("Shop", "https://github.com/o/shop.git", 1);
+        var logs = Enumerable.Range(0, 5_000)
+            .Select(i => new FeatureLog { FeatureId = tree.Feature.Id, Type = LogType.Comment, Status = FeatureStatus.Discovery, Content = $"log {i}", LogDate = ManagerSyncDb.Start.AddMinutes(i) })
+            .ToList();
+        db.Write(context => context.FeatureLogs.AddRange(logs));
+        await db.Scanner().ScanAsync();
+        db.Write(context =>
+        {
+            foreach (var row in context.ManagerSyncRecords.Where(r => r.EntityType == Core.Domain.ManagerSync.ManagerSyncEntityType.FeatureLogs))
+            {
+                row.HeldReason = "Manager refused this record.";
+                row.HoldKind = Core.Domain.ManagerSync.ManagerHoldKind.Rejected;
+            }
+        });
+        var query = new Core.ManagerSync.ManagerHeldRecordQuery(db, new Core.ManagerSync.ManagerErrorRedactor(ManagerSyncGraph.HomeFolder, ManagerSyncGraph.DataFolder));
+        await query.ReadAsync(new Core.ManagerSync.ManagerHeldFilter(PageSize: 5));
+
+        var first = Stopwatch.StartNew();
+        var page = await query.ReadAsync(new Core.ManagerSync.ManagerHeldFilter());
+        first.Stop();
+        var search = Stopwatch.StartNew();
+        var found = await query.ReadAsync(new Core.ManagerSync.ManagerHeldFilter(Text: "no such name"));
+        search.Stop();
+
+        output.WriteLine($"budget {BudgetMilliseconds} ms; first page {first.ElapsedMilliseconds} ms; full search {search.ElapsedMilliseconds} ms");
+        Assert.Equal(50, page.Items.Count);
+        Assert.Equal(5_001, page.Total);
+        Assert.Empty(found.Items);
+        Assert.True(first.ElapsedMilliseconds < BudgetMilliseconds, $"First held page took {first.ElapsedMilliseconds} ms.");
+        Assert.True(search.ElapsedMilliseconds < BudgetMilliseconds, $"Held search took {search.ElapsedMilliseconds} ms.");
+    }
+
     /// <summary>Scans, then rescans with one change, a one-project tree, so every scan and redaction path is compiled.</summary>
     private static async Task WarmUpAsync()
     {
