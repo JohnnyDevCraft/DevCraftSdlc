@@ -109,6 +109,29 @@ describe('RepoGroups', () => {
     expect(element.querySelector('[data-scan-report]')?.textContent).toContain('1 linked');
   });
 
+  it('rescan result lists remote updates and conflicts (WI-151 TEST-029)', async () => {
+    const { fixture, element, api } = await render();
+    api.rescanRepoGroup.mockResolvedValue({
+      ...scan,
+      remoteUpdates: [{ project: 'ShipSimV2', kind: 'Fill', oldValue: '(blank)', newValue: 'https://github.com/acme/ShipSimV2.git', note: 'ShipSimV2: remote filled.' }],
+      remoteConflicts: [{ project: 'Api', kind: 'Conflict', oldValue: 'https://github.com/acme/api.git', newValue: 'https://github.com/acme/api.git', note: 'Api: a different repository.' }],
+    });
+    (await groupMenuItem(fixture, element, 'Rescan Repos')).click();
+    await settle(fixture);
+    const report = element.querySelector('[data-scan-report]')!;
+    expect(report.querySelector('[data-remote-update]')?.textContent).toContain('ShipSimV2: remote filled.');
+    expect(report.querySelector('[data-remote-conflict]')?.textContent).toContain('Api: a different repository.');
+  });
+
+  it('rescan result without remote outcomes shows neither section', async () => {
+    const { fixture, element } = await render();
+    (await groupMenuItem(fixture, element, 'Rescan Repos')).click();
+    await settle(fixture);
+    const report = element.querySelector('[data-scan-report]')!;
+    expect(report.querySelector('[data-remote-update]')).toBeNull();
+    expect(report.querySelector('[data-remote-conflict]')).toBeNull();
+  });
+
   it('renders a missing badge on repo rows', async () => {
     const { element } = await render();
     const badges = element.querySelectorAll('.badge[data-missing]');

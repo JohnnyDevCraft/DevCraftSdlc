@@ -104,10 +104,11 @@ public sealed class V1ProjectImporter(DevCraftDbContext db, string? homeFolder =
                       ?? db.Projects.AsEnumerable().FirstOrDefault(p => string.Equals(p.Name.Trim(), source.Name.Trim(), StringComparison.OrdinalIgnoreCase));
         if (project is not null)
         {
+            FillBlankRemote(project, remote);
             return project;
         }
 
-        project = new Project { Id = id, Name = source.Name, RemoteRepoUrl = remote };
+        project = new Project { Id = id, Name = source.Name, RemoteRepoUrl = remote.Length == 0 ? "" : Git.StoredRemoteUrl.Clean(remote) };
         var devcraft = source.WorkingCopies.Select(c => Path.Combine(c, ".devcraft")).FirstOrDefault(Directory.Exists);
         if (devcraft is not null)
         {
@@ -409,6 +410,25 @@ public sealed class V1ProjectImporter(DevCraftDbContext db, string? homeFolder =
         var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         static string Trim(string p) => p.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return string.Equals(Trim(Path.GetFullPath(Expand(a))), Trim(Path.GetFullPath(b)), comparison);
+    }
+
+    /// <summary>
+    /// Fills a blank remote through the shared refresh rules, fed with the V1 index remote (no Git read); a stored value is
+    /// never overwritten (WI-151 R6, AN-14).
+    /// </summary>
+    private void FillBlankRemote(Project project, string remote)
+    {
+        if (remote.Length == 0 || !string.IsNullOrWhiteSpace(project.RemoteRepoUrl))
+        {
+            return;
+        }
+
+        var others = db.Projects.Local.Where(p => p.Id != project.Id).Select(p => new Git.ProjectRemote(p.Name, p.RemoteRepoUrl)).ToList();
+        var outcome = new Git.RemoteRefreshDecision().Decide(project.RemoteRepoUrl ?? "", [Git.OriginResult.Found(remote)], others);
+        if (outcome.Changes)
+        {
+            project.RemoteRepoUrl = outcome.StoredValue;
+        }
     }
 
     private static string NormalizeRemote(string? remote)

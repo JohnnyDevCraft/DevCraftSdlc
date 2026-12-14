@@ -940,6 +940,18 @@ export interface RepoScanReport {
   projectsCreated: number;
   localOnly: number;
   existing: number;
+  /** Project remotes the scan filled or cleaned of credentials (WI-151 R7); URLs are masked. */
+  remoteUpdates?: RepoScanRemoteEntry[];
+  /** Project remotes kept because the copies report another repository (WI-151 R3, R7). */
+  remoteConflicts?: RepoScanRemoteEntry[];
+}
+
+export interface RepoScanRemoteEntry {
+  project: string;
+  kind: string;
+  oldValue: string;
+  newValue: string;
+  note: string;
 }
 
 // ---- Situation summaries (R5) -----------------------------------------------------------------------------------

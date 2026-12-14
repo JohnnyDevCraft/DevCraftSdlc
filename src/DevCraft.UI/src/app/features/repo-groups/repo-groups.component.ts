@@ -46,6 +46,12 @@ import { ActionMenuComponent, ActionMenuItem } from '../../shared/action-menu.co
             @if (r.skipped.length) {
               <li class="muted">Not git folders: {{ r.skipped.join(', ') }}</li>
             }
+            @for (u of r.remoteUpdates ?? []; track $index) {
+              <li data-remote-update>Remote updated: {{ u.note }}</li>
+            }
+            @for (c of r.remoteConflicts ?? []; track $index) {
+              <li class="warn-text" data-remote-conflict>Remote conflict: {{ c.note }}</li>
+            }
             @for (n of r.notes; track $index) {
               <li class="warn-text">{{ n }}</li>
             }

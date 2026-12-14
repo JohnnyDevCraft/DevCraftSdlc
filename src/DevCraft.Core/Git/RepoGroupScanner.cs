@@ -1,6 +1,7 @@
 using DevCraft.Core.Automation;
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
+using DevCraft.Core.Logging;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevCraft.Core.Git;
@@ -19,7 +20,7 @@ public sealed class RepoScanReport
 
     public List<string> CreatedProjects { get; } = [];
 
-    /// <summary>Repos with no <c>origin</c>, given a local-only Project (CL-013).</summary>
+    /// <summary>Repos with no readable <c>origin</c>, given a local-only Project (CL-013).</summary>
     public List<string> LocalOnlyRepos { get; } = [];
 
     /// <summary>Repo records whose folder is gone; they are kept and marked missing (CL-014).</summary>
@@ -29,6 +30,12 @@ public sealed class RepoScanReport
     public List<string> Skipped { get; } = [];
 
     public List<string> Notes { get; } = [];
+
+    /// <summary>Project remotes this scan filled or cleaned of credentials (WI-151 R7).</summary>
+    public List<RepoScanRemoteEntry> RemoteUpdates { get; } = [];
+
+    /// <summary>Project remotes kept because the working copies report another repository; the operator resolves them (WI-151 R3, R7).</summary>
+    public List<RepoScanRemoteEntry> RemoteConflicts { get; } = [];
 
     public int Added => AddedRepos.Count;
     public int Linked => LinkedRepos.Count;
@@ -44,14 +51,11 @@ public sealed class RepoScanReport
 
 /// <summary>
 /// Finds the git working copies directly inside a Repo Group folder and records each as a Repo linked to the Project
-/// with the same origin, creating the Project when none matches (R7, CL-012 to CL-014).
+/// with the same origin, creating the Project when none matches (R7, CL-012 to CL-014). Then it refreshes the remote of
+/// every Project with a copy in the group, existing copies included (WI-151 R1).
 /// </summary>
-public sealed class RepoGroupScanner(DevCraftDbContext db, GitConfigOriginReader origins)
+public sealed class RepoGroupScanner(DevCraftDbContext db, ILocalGit git, IServiceActivityLog? log = null)
 {
-    public RepoGroupScanner(DevCraftDbContext db, IShellRunner shell)
-        : this(db, new GitConfigOriginReader(shell))
-    {
-    }
 
     public async Task<RepoScanReport> ScanAsync(Guid groupId, CancellationToken cancellationToken = default)
     {
@@ -86,7 +90,8 @@ public sealed class RepoGroupScanner(DevCraftDbContext db, GitConfigOriginReader
                 continue;
             }
 
-            var origin = await origins.ReadAsync(folder, cancellationToken);
+            var read = git.Origin(folder);
+            var origin = read.Kind == OriginResultKind.Found ? StoredRemoteUrl.Clean(read.Url!) : null;
             var project = origin is null ? null : Match(projects, origin, report);
             if (project is not null)
             {
@@ -114,8 +119,31 @@ public sealed class RepoGroupScanner(DevCraftDbContext db, GitConfigOriginReader
         }
 
         MarkMissing(group, report, present);
+        Refresh(group, report);
         await db.SaveChangesAsync(cancellationToken);
         return report;
+    }
+
+    private void Refresh(RepoGroup group, RepoScanReport report)
+    {
+        var projectIds = group.Repos.Where(r => !r.Missing).Select(r => r.ProjectId).ToHashSet();
+        var projects = db.Projects.Local.Where(p => projectIds.Contains(p.Id)).ToList();
+        projects.AddRange(db.Projects.Where(p => projectIds.Contains(p.Id)).AsEnumerable().Where(p => projects.All(known => known.Id != p.Id)));
+        foreach (var outcome in new ProjectRemoteRefresher(db, git, log).Refresh(projects.OrderBy(p => p.Name, StringComparer.Ordinal), "Repo Group rescan"))
+        {
+            if (outcome.IsConflict)
+            {
+                report.RemoteConflicts.Add(RepoScanRemoteEntry.From(outcome));
+            }
+            else if (outcome.Changes)
+            {
+                report.RemoteUpdates.Add(RepoScanRemoteEntry.From(outcome));
+            }
+            else if (outcome.DuplicateOf is not null)
+            {
+                report.Notes.Add(outcome.Describe());
+            }
+        }
     }
 
     private static Project? Match(List<Project> projects, string origin, RepoScanReport report)

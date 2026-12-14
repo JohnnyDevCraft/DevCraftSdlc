@@ -20,9 +20,13 @@ public class RepoGroupApiTests : IClassFixture<ServiceFactory>
         var root = Path.Combine(_factory.Root, "group-" + Guid.NewGuid().ToString("N")[..6]);
         foreach (var (folder, origin) in repos)
         {
-            var git = Path.Combine(root, folder, ".git");
-            Directory.CreateDirectory(git);
-            File.WriteAllText(Path.Combine(git, "config"), origin is null ? "[core]\n" : $"[remote \"origin\"]\n\turl = {origin}\n");
+            var copy = Path.Combine(root, folder);
+            Directory.CreateDirectory(copy);
+            Git(copy, "init", "-q", "-b", "main");
+            if (origin is not null)
+            {
+                Git(copy, "remote", "add", "origin", origin);
+            }
         }
 
         Directory.CreateDirectory(root);
@@ -62,6 +66,57 @@ public class RepoGroupApiTests : IClassFixture<ServiceFactory>
         Assert.Equal($"app-{id}", scan!["missing"]!.AsArray().Single()!.GetValue<string>());
         var repos = await client.GetFromJsonAsync<JsonArray>("/api/repos");
         Assert.True(repos!.Single(r => r!["folderName"]!.GetValue<string>() == $"app-{id}")!["missing"]!.GetValue<bool>());
+    }
+
+    /// <summary>WI-151 TEST-027: the rescan report lists remote updates and conflicts, with no credential in the body.</summary>
+    [Fact]
+    public async Task RescanReportsRemoteUpdatesAndConflicts()
+    {
+        var id = Guid.NewGuid().ToString("N")[..6];
+        var path = GroupFolder(($"fill-{id}", $"https://user:s3cr3t{id}@github.com/acme/fill-{id}.git"), ($"moved-{id}", $"https://github.com/acme/moved-new-{id}.git"));
+        var client = _factory.Authorized();
+        var created = await (await client.PostAsJsonAsync("/api/repo-groups", new { name = "U" + id, path, forPrs = false, sortOrder = 9 }))
+            .Content.ReadFromJsonAsync<JsonObject>();
+        var groupId = Guid.Parse(created!["group"]!["id"]!.GetValue<string>());
+        _factory.WithDb(db =>
+        {
+            foreach (var repo in db.Repos.Where(r => r.RepoGroupId == groupId).ToList())
+            {
+                var project = db.Projects.Single(p => p.Id == repo.ProjectId);
+                project.RemoteRepoUrl = repo.FolderName.StartsWith("fill", StringComparison.Ordinal) ? "" : $"https://github.com/acme/moved-old-{id}.git";
+            }
+
+            db.SaveChanges();
+            return 0;
+        });
+
+        var response = await client.PostAsync($"/api/repo-groups/{groupId}/rescan", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("s3cr3t", text, StringComparison.Ordinal);
+        var scan = JsonNode.Parse(text)!.AsObject();
+        var update = scan["remoteUpdates"]!.AsArray().Single()!;
+        Assert.Equal("Fill", update["kind"]!.GetValue<string>());
+        Assert.Equal($"https://github.com/acme/fill-{id}.git", update["newValue"]!.GetValue<string>());
+        var conflict = scan["remoteConflicts"]!.AsArray().Single()!;
+        Assert.Equal("Conflict", conflict["kind"]!.GetValue<string>());
+        Assert.Equal(["project", "kind", "oldValue", "newValue", "note"], conflict.AsObject().Select(p => p.Key));
+    }
+
+    private static void Git(string folder, params string[] arguments)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        using var process = System.Diagnostics.Process.Start(info)!;
+        var error = process.StandardError.ReadToEndAsync();
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.True(process.ExitCode == 0, error.Result);
     }
 
     [Fact]

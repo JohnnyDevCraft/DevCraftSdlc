@@ -192,6 +192,25 @@ public class V1ProjectImporterTests
         Assert.Equal(2, db.Features.Count(f => f.Project.Name == "watcher"));
     }
 
+    /// <summary>WI-151 R6, TEST-026: a blank remote is filled from the V1 index; a stored one is never overwritten.</summary>
+    [Fact]
+    public void V1ImportFillsBlankNeverOverwrites()
+    {
+        using var profile = new Profile();
+        using (var db = profile.Directory.CreateContext())
+        {
+            db.Projects.Add(new Project { Name = "Pricing Site", RemoteRepoUrl = "" });
+            db.Projects.Add(new Project { Name = "Watcher", RemoteRepoUrl = "https://example.test/kept" });
+            db.SaveChanges();
+
+            new V1ProjectImporter(db, profile.Home).Import(profile.Root);
+        }
+
+        using var reread = profile.Directory.CreateContext();
+        Assert.Equal("https://github.com/acme/pricing", reread.Projects.Single(p => p.Name == "Pricing Site").RemoteRepoUrl);
+        Assert.Equal("https://example.test/kept", reread.Projects.Single(p => p.Name == "Watcher").RemoteRepoUrl);
+    }
+
     [Fact]
     public void Import_FeatureFromSystemStorage_WorkItemFieldsComeFromTheFolder()
     {

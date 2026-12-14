@@ -1,5 +1,7 @@
 using DevCraft.Core.Data;
 using DevCraft.Core.Domain;
+using DevCraft.Core.Git;
+using DevCraft.Core.Logging;
 
 namespace DevCraft.Core.Workflow;
 
@@ -8,10 +10,13 @@ public sealed record ProjectLinkRequest(Guid ProjectId, bool Writes);
 
 /// <summary>
 /// The operator's changes to a Work Item's Project list (CL-001, AFC-7, AFC-7i). What a change does depends on the
-/// Work Item's status; closed Work Items refuse every change.
+/// Work Item's status; closed Work Items refuse every change. A Feature created for a new Writes link comes after its
+/// Project's remote is refreshed from the working copies (WI-151 R1).
 /// </summary>
-public sealed class WorkItemProjectWorkflow(DevCraftDbContext db, IClock clock)
+public sealed class WorkItemProjectWorkflow(DevCraftDbContext db, IClock clock, ILocalGit? localGit = null, IServiceActivityLog? log = null)
 {
+    private readonly ILocalGit _local = localGit ?? new LocalGit();
+
     public const string ClosedWorkItem = "The Project list of a closed Work Item cannot change.";
     public const string InitRunning = "WorkItem Init is running; wait for it to finish.";
 
@@ -166,6 +171,7 @@ public sealed class WorkItemProjectWorkflow(DevCraftDbContext db, IClock clock)
         foreach (var request in requested.Where(r => r.Writes && !open.Contains(r.ProjectId)))
         {
             var project = db.Projects.Single(p => p.Id == request.ProjectId);
+            new ProjectRemoteRefresher(db, _local, log).Refresh(project, "Writes link added");
             var feature = new Feature
             {
                 Name = $"{item.Name} - {project.Name}",
