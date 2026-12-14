@@ -24,4 +24,13 @@ public sealed partial class DevCraftApiClient
 
     public Task<ApiResult> ReconcileManagerAsync(CancellationToken cancellationToken = default) =>
         SendRawAsync(HttpMethod.Post, "/api/manager/reconcile", null, cancellationToken);
+
+    public Task<ApiResult<ManagerActionCountResponse>> RetryManagerHeldAsync(ManagerHeldRetryRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<ManagerActionCountResponse>(HttpMethod.Post, "/api/manager/held/retry", request, cancellationToken);
+
+    public Task<ApiResult<ManagerActionCountResponse>> ResendManagerRecordsAsync(ManagerResendApiRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<ManagerActionCountResponse>(HttpMethod.Post, "/api/manager/resend", request, cancellationToken);
+
+    public Task<ApiResult<ManagerResendCandidatesView>> GetManagerResendCandidatesAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<ManagerResendCandidatesView>("/api/manager/resend-candidates", cancellationToken);
 }

@@ -39,7 +39,7 @@ public sealed class ManagerChangeScanner(
             foreach (var item in items)
             {
                 seen.Add(item.Ref);
-                var row = Apply(db, rows.GetValueOrDefault(item.Ref), item, state, holds.GetValueOrDefault, tally);
+                var row = Apply(db, rows.GetValueOrDefault(item.Ref), item, state, holds.GetValueOrDefault, rows.GetValueOrDefault, tally);
                 if (row.HeldReason is { } reason)
                 {
                     holds[item.Ref] = reason;
@@ -89,12 +89,73 @@ public sealed class ManagerChangeScanner(
             else
             {
                 var parentHolds = await StoredHoldsAsync(db, item.Parents, cancellationToken);
-                row = Apply(db, row, item, state, parentHolds.GetValueOrDefault, tally);
+                var parentRows = await ParentRowsAsync(db, item.Parents, cancellationToken);
+                row = Apply(db, row, item, state, parentHolds.GetValueOrDefault, parentRows.GetValueOrDefault, tally);
             }
 
             await db.SaveChangesAsync(cancellationToken);
             AdvanceMarker(state, counterBefore);
             return row;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Clears the holds of the selected rows under the scan gate (WI-151 TASK-054): hold kind, attempts and next attempt
+    /// go back to none. Excluded rows are never touched. Validator holds come back on the next scan if still due. Returns
+    /// how many holds were cleared.
+    /// </summary>
+    public Task<int> ReleaseHeldAsync(IReadOnlySet<ManagerSyncRef>? selected, CancellationToken cancellationToken = default) =>
+        UnderGateAsync(async (db, _) =>
+        {
+            var rows = await db.ManagerSyncRecords.Where(r => r.HeldReason != null && !r.Excluded).ToListAsync(cancellationToken);
+            var count = 0;
+            foreach (var row in rows.Where(r => selected is null || selected.Contains(new ManagerSyncRef(r.EntityType, r.SourceId))))
+            {
+                row.HeldReason = null;
+                ManagerHoldState.Reset(row);
+                row.UpdatedAt = clock.UtcNow;
+                count++;
+            }
+
+            return count;
+        }, cancellationToken);
+
+    /// <summary>
+    /// Gives each selected live, not excluded, acknowledged record the next revision from the state counter, under the scan
+    /// gate, so the normal push sends it again (WI-151 TASK-055). No epoch change, no ID change. A held record keeps its
+    /// hold. Returns how many records will be resent.
+    /// </summary>
+    public Task<int> ResendAsync(Func<ManagerSyncRecord, bool> selected, CancellationToken cancellationToken = default) =>
+        UnderGateAsync(async (db, state) =>
+        {
+            var rows = await db.ManagerSyncRecords.Where(r => !r.Deleted && !r.Excluded && r.AcknowledgedRevision != null).ToListAsync(cancellationToken);
+            var now = clock.UtcNow;
+            var count = 0;
+            foreach (var row in rows.Where(selected).OrderBy(r => ManagerSyncEntityTypes.Rank(r.EntityType)).ThenBy(r => r.Revision))
+            {
+                NextRevision(row, state, now);
+                count++;
+            }
+
+            return count;
+        }, cancellationToken);
+
+    private async Task<int> UnderGateAsync(Func<DevCraftDbContext, ManagerSyncState, Task<int>> work, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync(cancellationToken);
+            var state = await LoadStateAsync(db, cancellationToken);
+            var counterBefore = state.RevisionCounter;
+            var count = await work(db, state);
+            await db.SaveChangesAsync(cancellationToken);
+            AdvanceMarker(state, counterBefore);
+            return count;
         }
         finally
         {
@@ -108,6 +169,7 @@ public sealed class ManagerChangeScanner(
         ManagerSyncItem item,
         ManagerSyncState state,
         Func<ManagerSyncRef, string?> parentHold,
+        Func<ManagerSyncRef, ManagerSyncRecord?> rowOf,
         Tally tally)
     {
         var now = clock.UtcNow;
@@ -144,30 +206,107 @@ public sealed class ManagerChangeScanner(
         }
 
         var previous = row.HeldReason;
-        var reason = ManagerSyncValidator.CheckOwn(item.Dto) ?? KeptServerHold(row, changed) ?? InheritedHold(item, parentHold);
-        if (reason != previous)
+        if (changed)
         {
-            row.HeldReason = reason;
+            // A changed record starts again: Manager may accept the new data (R9).
+            ManagerHoldState.Reset(row);
+        }
+
+        if (ManagerSyncValidator.CheckOwn(item.Dto) is { } own)
+        {
+            Hold(row, own, now);
+        }
+        else if (!changed && KeptManagerHold(row, item, state, rowOf, now))
+        {
+            return row;
+        }
+        else if (InheritedHold(item, parentHold) is { } inherited)
+        {
+            Hold(row, inherited, now);
+        }
+        else if (previous is not null)
+        {
+            row.HeldReason = null;
+            ManagerHoldState.Clear(row);
             row.UpdatedAt = now;
-            if (reason is null)
-            {
-                tally.Released++;
-            }
+            tally.Released++;
         }
 
         return row;
     }
 
-    /// <summary>
-    /// A hold set from a Manager response stays until the record changes; validator holds are recomputed. A 5xx hold is not
-    /// released here when its retry window ends: <see cref="ManagerOutbox"/> sends the still-held record as a probe, and only
-    /// Manager processing it releases it (<see cref="ManagerSyncHoldReasons.ServerErrorRetryAfter"/>, PR #8 review 3, item 1).
-    /// </summary>
-    private static string? KeptServerHold(ManagerSyncRecord row, bool changed)
+    /// <summary>A validator hold (own or inherited from a held parent), recomputed on every scan (R25a).</summary>
+    private static void Hold(ManagerSyncRecord row, string reason, DateTime now)
     {
-        var previous = row.HeldReason;
-        return previous is null || changed || ManagerSyncValidator.IsValidatorReason(previous) ? null : previous;
+        if (row.HeldReason == reason && row.HoldKind == ManagerHoldKind.Validator)
+        {
+            return;
+        }
+
+        row.HeldReason = reason;
+        ManagerHoldState.Clear(row);
+        row.HoldKind = ManagerHoldKind.Validator;
+        row.UpdatedAt = now;
     }
+
+    /// <summary>
+    /// Whether a hold set from a Manager answer stays, by its kind (WI-151 TASK-053). A 5xx hold is not released here when
+    /// its retry window ends: <see cref="ManagerOutbox"/> sends the still-held record as a probe, and only Manager processing
+    /// it releases it (PR #8 review 3, item 1). A 413 or a reason-coded data rejection stays until the record changes, the
+    /// capability list changes or the operator retries. A dependency, or a 422 without a reason code (D4), is released once
+    /// its backoff has passed and a parent was acknowledged after the hold, up to <see cref="ManagerHoldRetryPolicy.MaxAttempts"/>
+    /// sends. A dependency whose named parent is acknowledged locally but missing on Manager gives that parent a new
+    /// revision and is released with it, so the next push sends the parent and then the child (TASK-053a).
+    /// </summary>
+    private bool KeptManagerHold(ManagerSyncRecord row, ManagerSyncItem item, ManagerSyncState state, Func<ManagerSyncRef, ManagerSyncRecord?> rowOf, DateTime now)
+    {
+        if (row.HeldReason is not { } reason)
+        {
+            return false;
+        }
+
+        var kind = row.HoldKind == ManagerHoldKind.None ? SchemaV16.Classify(reason) : row.HoldKind;
+        row.HoldKind = kind;
+        switch (kind)
+        {
+            case ManagerHoldKind.ServerError or ManagerHoldKind.TooLarge:
+                return true;
+            case ManagerHoldKind.Rejected or ManagerHoldKind.Dependency when row.HoldAttempts >= ManagerHoldRetryPolicy.MaxAttempts:
+                return true;
+            case ManagerHoldKind.Rejected or ManagerHoldKind.Dependency when row.NextAttemptAt > now:
+                return true;
+            case ManagerHoldKind.Rejected:
+                return !item.Parents.Any(p => AcknowledgedAfter(rowOf(p), row.UpdatedAt));
+            case ManagerHoldKind.Dependency:
+                var named = row.HeldParentType is { } type && row.HeldParentSourceId is { } id ? new ManagerSyncRef(type, id) : (ManagerSyncRef?)null;
+                var parents = named is { } parent ? [parent] : item.Parents;
+                if (parents.Any(p => AcknowledgedAfter(rowOf(p), row.UpdatedAt)))
+                {
+                    return false;
+                }
+
+                if (named is { } missing && rowOf(missing) is { } parentRow && IsAcknowledgedButMissing(parentRow, row.UpdatedAt))
+                {
+                    NextRevision(parentRow, state, now);
+                    return false;
+                }
+
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>A parent acknowledged at its current revision after the child was held.</summary>
+    private static bool AcknowledgedAfter(ManagerSyncRecord? parent, DateTime heldAt) =>
+        parent is { Deleted: false, HeldReason: null } && parent.AcknowledgedRevision == parent.Revision && parent.UpdatedAt > heldAt;
+
+    /// <summary>
+    /// A parent Manager says it lacks although it was acknowledged here before the child was refused: live, not excluded,
+    /// not held and acknowledged at its current revision (TASK-053a). Never an excluded parent.
+    /// </summary>
+    private static bool IsAcknowledgedButMissing(ManagerSyncRecord parent, DateTime heldAt) =>
+        parent is { Deleted: false, Excluded: false, HeldReason: null } && parent.AcknowledgedRevision == parent.Revision && parent.UpdatedAt <= heldAt;
 
     private static string? InheritedHold(ManagerSyncItem item, Func<ManagerSyncRef, string?> parentHold)
     {
@@ -188,6 +327,7 @@ public sealed class ManagerChangeScanner(
         row.Deleted = true;
         row.DeletedAt = now;
         row.HeldReason = null;
+        ManagerHoldState.Reset(row);
         NextRevision(row, state, now);
         tally.Deleted++;
     }
@@ -220,6 +360,24 @@ public sealed class ManagerChangeScanner(
         }
 
         return state;
+    }
+
+    /// <summary>The tracked sync rows of <paramref name="parents"/>, for the hold rules of a single-record scan.</summary>
+    private static async Task<Dictionary<ManagerSyncRef, ManagerSyncRecord>> ParentRowsAsync(
+        DevCraftDbContext db,
+        IReadOnlyList<ManagerSyncRef> parents,
+        CancellationToken cancellationToken)
+    {
+        var rows = new Dictionary<ManagerSyncRef, ManagerSyncRecord>();
+        foreach (var parent in parents)
+        {
+            if (await db.ManagerSyncRecords.SingleOrDefaultAsync(r => r.EntityType == parent.EntityType && r.SourceId == parent.SourceId, cancellationToken) is { } row)
+            {
+                rows[parent] = row;
+            }
+        }
+
+        return rows;
     }
 
     private static async Task<Dictionary<ManagerSyncRef, string>> StoredHoldsAsync(

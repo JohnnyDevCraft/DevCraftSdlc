@@ -16,6 +16,9 @@ public class ApiReferenceApprovalTests
         new("POST", "/api/manager/sync"),
         new("POST", "/api/manager/reconcile"),
         new("DELETE", "/api/manager/connection"),
+        new("POST", "/api/manager/held/retry"),
+        new("POST", "/api/manager/resend"),
+        new("GET", "/api/manager/resend-candidates"),
         new("GET", "/api/manager/settings"),
         new("GET", "/api/manager/status"),
     ];
@@ -25,7 +28,7 @@ public class ApiReferenceApprovalTests
     {
         var text = ApiReferenceWriter.Render("http://127.0.0.1:5517", "/data/api-token", ManagerEndpoints);
 
-        foreach (var endpoint in ManagerEndpoints.Where(e => e.Method != "GET"))
+        foreach (var endpoint in ManagerEndpoints.Where(e => e.Method != "GET" || e.Route == "/api/manager/resend-candidates"))
         {
             Assert.Contains($"| `{endpoint.Method} {endpoint.Route}` |  | ask first |", text, StringComparison.Ordinal);
         }

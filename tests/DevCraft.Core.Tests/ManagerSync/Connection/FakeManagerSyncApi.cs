@@ -87,6 +87,9 @@ public sealed class FakeManagerSyncApi : IManagerSyncApi
     public Task<ManagerSyncResult<ManagerSyncMessage>> DisconnectAsync(ManagerSyncCallContext context, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
+    public Task<ManagerSyncResult<ManagerSyncInventoryPage>> GetInventoryAsync(ManagerSyncCallContext context, string entityType, string? cursor, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
     public Task<ManagerSyncResult<IReadOnlyList<ManagerSyncCursor>>> GetCursorsAsync(ManagerSyncCallContext context, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 

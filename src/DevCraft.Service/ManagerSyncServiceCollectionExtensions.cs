@@ -77,6 +77,9 @@ public static class ManagerSyncServiceCollectionExtensions
             sp.GetRequiredService<DevCraft.Core.IClock>()));
         services.AddSingleton<ManagerSyncActivityCounter>();
         services.AddSingleton<ManagerCapabilityRefresher>();
+        services.AddSingleton<ManagerHoldRetry>();
+        services.AddSingleton<ManagerResend>();
+        services.AddSingleton<ManagerInventoryReader>();
         services.TryAddSingleton<IManagerDirectiveProcessor, NoOpManagerDirectiveProcessor>();
         services.AddSingleton<IManagerSyncCycle, ManagerSyncCycle>();
         services.AddSingleton<ManagerSyncWakeup>();

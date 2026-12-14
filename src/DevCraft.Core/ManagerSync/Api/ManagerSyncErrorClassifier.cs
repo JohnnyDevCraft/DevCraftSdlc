@@ -37,7 +37,8 @@ public static class ManagerSyncErrorClassifier
         }
 
         return new ManagerSyncError(kind, status, message,
-            kind == ManagerSyncErrorKind.Validation && json is { } errorsRoot ? ValidationErrors(errorsRoot) : null);
+            kind == ManagerSyncErrorKind.Validation && json is { } errorsRoot ? ValidationErrors(errorsRoot) : null,
+            kind == ManagerSyncErrorKind.Validation && json is { } rejectionRoot ? Rejection(rejectionRoot) : null);
     }
 
     /// <summary>
@@ -94,6 +95,33 @@ public static class ManagerSyncErrorClassifier
 
     private static string? Text(JsonElement root, string property) =>
         root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    /// <summary>
+    /// The refused record from a reason-coded 422 (TASK-050). Read tolerantly: an unknown reason, a missing or malformed
+    /// entity type or source ID gives null ("no reason code"), and an unusable parent is dropped, never an error.
+    /// </summary>
+    private static ManagerRecordRejection? Rejection(JsonElement root)
+    {
+        var reason = Text(root, "reason") switch
+        {
+            "missing_parent" => ManagerRejectionReason.MissingParent,
+            "invalid_record" => ManagerRejectionReason.InvalidRecord,
+            _ => (ManagerRejectionReason?)null,
+        };
+        if (reason is null || Text(root, "entity_type") is not { Length: > 0 } entityType || !Guid.TryParse(Text(root, "source_id"), out var sourceId))
+        {
+            return null;
+        }
+
+        if (reason != ManagerRejectionReason.MissingParent
+            || !root.TryGetProperty("parent", out var parent) || parent.ValueKind != JsonValueKind.Object
+            || Text(parent, "entity_type") is not { Length: > 0 } parentType || !Guid.TryParse(Text(parent, "source_id"), out var parentId))
+        {
+            return new ManagerRecordRejection(entityType, sourceId, reason.Value);
+        }
+
+        return new ManagerRecordRejection(entityType, sourceId, reason.Value, parentType, parentId);
+    }
 
     private static IReadOnlyDictionary<string, IReadOnlyList<string>>? ValidationErrors(JsonElement root)
     {

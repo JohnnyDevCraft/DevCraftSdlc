@@ -9,7 +9,8 @@ namespace DevCraft.Core.ManagerSync;
 /// Turns <c>ManagerSyncRecords</c> rows into records ready to send, with their DTO read through the same
 /// <see cref="ManagerSyncReader"/> path the scanner hashes. A live row whose current DTO no longer matches its stored hash
 /// changed after the scan; it is left for the next scan to give it a new revision, so data and revision always agree.
-/// A live record held for a 5xx whose retry window has ended is included as a probe (PR #8 review 3, item 1).
+/// A live record held for a 5xx whose retry window has ended is included as a probe (PR #8 review 3, item 1). Excluded
+/// rows are never read (WI-151 TASK-080).
 /// </summary>
 public sealed class ManagerOutbox(IDbContextFactory<DevCraftDbContext> factory, ManagerSyncMapper mapper, IClock clock)
 {
@@ -26,7 +27,7 @@ public sealed class ManagerOutbox(IDbContextFactory<DevCraftDbContext> factory, 
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var rows = await db.ManagerSyncRecords.AsNoTracking()
-            .Where(r => r.HeldReason == null && (r.AcknowledgedRevision == null || r.Revision > r.AcknowledgedRevision))
+            .Where(r => r.HeldReason == null && !r.Excluded && (r.AcknowledgedRevision == null || r.Revision > r.AcknowledgedRevision))
             .ToListAsync(cancellationToken);
         return await ToOutgoingAsync(db, [.. rows, .. await DueProbesAsync(db, cancellationToken)], cancellationToken);
     }
@@ -41,7 +42,7 @@ public sealed class ManagerOutbox(IDbContextFactory<DevCraftDbContext> factory, 
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var rows = await db.ManagerSyncRecords.AsNoTracking()
-            .Where(r => r.HeldReason == null && (!r.Deleted || r.AcknowledgedRevision == null || r.Revision > r.AcknowledgedRevision))
+            .Where(r => r.HeldReason == null && !r.Excluded && (!r.Deleted || r.AcknowledgedRevision == null || r.Revision > r.AcknowledgedRevision))
             .ToListAsync(cancellationToken);
         var knownHeld = await db.ManagerSyncRecords.AnyAsync(r => r.HeldReason != null && !r.Deleted && r.AcknowledgedRevision != null, cancellationToken);
         return new ManagerOutboxSnapshot(await ToOutgoingAsync(db, [.. rows, .. await DueProbesAsync(db, cancellationToken)], cancellationToken), knownHeld);
@@ -52,7 +53,7 @@ public sealed class ManagerOutbox(IDbContextFactory<DevCraftDbContext> factory, 
     {
         var now = clock.UtcNow;
         var held = await db.ManagerSyncRecords.AsNoTracking()
-            .Where(r => r.HeldReason == ManagerSyncHoldReasons.ServerError && !r.Deleted)
+            .Where(r => r.HeldReason == ManagerSyncHoldReasons.ServerError && !r.Deleted && !r.Excluded)
             .ToListAsync(cancellationToken);
         return [.. held.Where(r => ManagerSyncHoldReasons.IsProbeDue(r.HeldReason, r.UpdatedAt, now))];
     }

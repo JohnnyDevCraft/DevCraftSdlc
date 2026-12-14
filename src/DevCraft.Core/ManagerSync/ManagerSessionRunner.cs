@@ -6,7 +6,8 @@ namespace DevCraft.Core.ManagerSync;
 /// <summary>
 /// Runs one sync session (TASK-101, R22 to R24, Research T5). Every session gets a new <c>client_request_id</c> and is
 /// checked on return, because Manager hands back an existing session as it is. Batch numbers rise and are never reused.
-/// Only a batch whose body says <c>Processed</c> acknowledges its records, at the revision sent. A 422 or 413 is bisected
+/// Only a batch whose body says <c>Processed</c> acknowledges its records, at the revision sent. A 422 that names a record
+/// of the batch holds that record by kind and resends the rest (WI-151 TASK-051, TASK-052); any other 422, or a 413, is bisected
 /// under new numbers until the refused record is alone, and that record is held with Manager's reason; the same is done
 /// for a type that got a 5xx on <see cref="ManagerBatchFailureTracker.Threshold"/> consecutive healthy cycles (A11), except
 /// that a 5xx on both halves of a split stops the session with nothing held, because it is not one record's fault. A probe
@@ -141,14 +142,19 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
     {
         switch (error.Kind)
         {
+            case ManagerSyncErrorKind.Validation when Named(batch, error) is { } named:
+                return await HoldNamedAsync(run, batch, named, error, isolatingServerErrors, cancellationToken);
             case ManagerSyncErrorKind.Validation:
-                return await IsolateAsync(run, batch, error, record => ManagerSyncHoldReasons.Rejected(record, error.Message), isolatingServerErrors, cancellationToken);
+                return await IsolateAsync(run, batch, error,
+                    record => new ManagerHold(ManagerHoldKind.Rejected, ManagerSyncHoldReasons.Rejected(record, error.Message), RetriesOnParentAck: true),
+                    isolatingServerErrors, cancellationToken);
             case ManagerSyncErrorKind.PayloadTooLarge:
-                return await IsolateAsync(run, batch, error, ManagerSyncHoldReasons.TooLarge, isolatingServerErrors, cancellationToken);
+                return await IsolateAsync(run, batch, error,
+                    record => new ManagerHold(ManagerHoldKind.TooLarge, ManagerSyncHoldReasons.TooLarge(record)), isolatingServerErrors, cancellationToken);
             case ManagerSyncErrorKind.ServerFailure when isolatingServerErrors:
                 return await IsolateServerFailureAsync(run, batch, error, cancellationToken);
             case ManagerSyncErrorKind.ServerFailure when run.Plan.HeartbeatHealthy && batch.Records is [{ Probe: true } probe]:
-                await HoldAsync(run, probe, ManagerSyncHoldReasons.ServerError, cancellationToken);
+                await HoldAsync(run, probe, ServerErrorHold, cancellationToken);
                 return null;
             case ManagerSyncErrorKind.ServerFailure when run.Plan.HeartbeatHealthy:
                 // A session stops at its first failing batch, so each type counts at most once per session.
@@ -176,7 +182,7 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
         Run run,
         ManagerBuiltBatch batch,
         ManagerSyncError error,
-        Func<ManagerOutgoingRecord, string> reason,
+        Func<ManagerOutgoingRecord, ManagerHold> reason,
         bool isolatingServerErrors,
         CancellationToken cancellationToken)
     {
@@ -248,14 +254,49 @@ public sealed class ManagerSessionRunner(IManagerSyncApi api, ManagerBatchBuilde
     {
         if (half.Records.Count == 1)
         {
-            await HoldAsync(run, half.Records[0], ManagerSyncHoldReasons.ServerError, cancellationToken);
+            await HoldAsync(run, half.Records[0], ServerErrorHold, cancellationToken);
             return null;
         }
 
         return await IsolateServerFailureAsync(run, half, error, cancellationToken);
     }
 
-    private async Task HoldAsync(Run run, ManagerOutgoingRecord record, string reason, CancellationToken cancellationToken)
+    /// <summary>
+    /// The record a reason-coded 422 names, when it is in this batch (TASK-051). A rejection for another type or a source ID
+    /// not in the batch is treated as having no reason code, so the batch is bisected as before.
+    /// </summary>
+    private static ManagerOutgoingRecord? Named(ManagerBuiltBatch batch, ManagerSyncError error) =>
+        error.Rejection is { } rejection && rejection.EntityType == ManagerSyncEntityTypes.WireName(batch.EntityType)
+            ? batch.Records.FirstOrDefault(r => r.Ref.SourceId == rejection.SourceId)
+            : null;
+
+    /// <summary>Holds the record Manager named and sends the rest of the batch again under a new number (TASK-051, R13).</summary>
+    private async Task<ManagerSyncError?> HoldNamedAsync(
+        Run run, ManagerBuiltBatch batch, ManagerOutgoingRecord named, ManagerSyncError error, bool isolatingServerErrors, CancellationToken cancellationToken)
+    {
+        await HoldAsync(run, named, HoldFor(named, error.Rejection!, error.Message), cancellationToken);
+        var rest = batch.Records.Where(r => r.Ref != named.Ref).ToList();
+        return rest.Count == 0 ? null : await SendAsync(run, ManagerBatchBuilder.Create(batch.EntityType, rest), isolatingServerErrors, cancellationToken);
+    }
+
+    /// <summary>A missing parent is a dependency hold on that parent; anything else reason-coded is a data rejection (TASK-052).</summary>
+    private static ManagerHold HoldFor(ManagerOutgoingRecord record, ManagerRecordRejection rejection, string message)
+    {
+        var reason = ManagerSyncHoldReasons.Rejected(record, message);
+        if (rejection.Reason != ManagerRejectionReason.MissingParent)
+        {
+            return new ManagerHold(ManagerHoldKind.Rejected, reason);
+        }
+
+        var parentType = ManagerSyncEntityTypes.DependencyOrder.Cast<ManagerSyncEntityType?>()
+            .FirstOrDefault(t => ManagerSyncEntityTypes.WireName(t!.Value) == rejection.ParentEntityType);
+        ManagerSyncRef? parent = parentType is { } type && rejection.ParentSourceId is { } id ? new ManagerSyncRef(type, id) : null;
+        return new ManagerHold(ManagerHoldKind.Dependency, reason, parent, RetriesOnParentAck: true);
+    }
+
+    private static readonly ManagerHold ServerErrorHold = new(ManagerHoldKind.ServerError, ManagerSyncHoldReasons.ServerError);
+
+    private async Task HoldAsync(Run run, ManagerOutgoingRecord record, ManagerHold reason, CancellationToken cancellationToken)
     {
         run.Blocked.Add(record.Ref);
         if (await store.SetHeldAsync(record.Ref.EntityType, record.Ref.SourceId, reason, cancellationToken))

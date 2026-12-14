@@ -32,6 +32,9 @@ public static class ApiReferenceWriter
     /// <summary>Writes that hold, open or merge something the operator owns (WI-143): ask first wherever they are mapped.</summary>
     private static readonly string[] ApprovalSuffixes = ["/lock", "/unlock", "/merge-locally", "/merge-locally/recheck", "/auto-merge"];
 
+    /// <summary>Reads that fetch DevCraft Manager's own data over the network (WI-151): ask first, unlike other reads.</summary>
+    private static readonly string[] ApprovalReads = ["GET /api/manager/resend-candidates"];
+
     public static string Render(string baseUrl, string tokenFile, IEnumerable<ApiEndpointInfo> endpoints)
     {
         var text = new StringBuilder();
@@ -55,7 +58,7 @@ public static class ApiReferenceWriter
         text.AppendLine("- turn automatic merge on or off (`PUT /api/projects/{id}/auto-merge`, `PUT /api/settings/auto-merge`): it lets DevCraft merge finished Features without a person, and DevCraft cannot tell your call from the operator's, so never make these calls on your own. These are the only calls that change them: `PUT /api/projects/{id}` and `PUT /api/settings` never change the automatic merge switches;");
         text.AppendLine("- add, change, turn off or delete a review agent (`POST /api/review-agents`, `PUT /api/review-agents/{id}`, `DELETE /api/review-agents/{id}`): every active reviewer must approve before DevCraft merges automatically, so a reviewer is a merge gate. Turning one off or changing its persona changes who may approve a merge; never do it to get a Feature unstuck;");
         text.AppendLine("- stop the DevCraft service (`POST /api/service/stop`): it stops every agent session DevCraft owns, yours included, and releases their runs.").AppendLine();
-        text.AppendLine("- connect or disconnect DevCraft Manager, change its URL, turn remote directives on, or start a sync (any write under `/api/manager`).").AppendLine();
+        text.AppendLine("- connect or disconnect DevCraft Manager, change its URL, turn remote directives on, start a sync, retry held records or resend records (any write under `/api/manager`), or list resend candidates (`GET /api/manager/resend-candidates`, which reads Manager's own data).").AppendLine();
 
         text.AppendLine("## Main resources").AppendLine();
         text.AppendLine($$"""
@@ -88,6 +91,7 @@ public static class ApiReferenceWriter
         {
             var key = $"{endpoint.Method} {endpoint.Route}";
             var approval = endpoint.Method == "DELETE"
+                           || ApprovalReads.Contains(key, StringComparer.OrdinalIgnoreCase)
                            || (endpoint.Method != "GET" && ApprovalPrefixes.Any(p => endpoint.Route.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
                            || (endpoint.Method != "GET" && ApprovalSuffixes.Any(p => endpoint.Route.EndsWith(p, StringComparison.OrdinalIgnoreCase)))
                 ? "ask first"

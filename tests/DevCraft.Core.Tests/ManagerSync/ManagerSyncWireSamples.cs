@@ -61,4 +61,25 @@ public static class ManagerSyncWireSamples
     public const string TokenResponse = """
         {"token_type":"Bearer","expires_in":3600,"access_token":"fake-access-token-Zq9wX3","refresh_token":"fake-refresh-token-Lm4pK7"}
         """;
+
+    /// <summary>Manager's 422 for a record whose parent has not been synchronized (WI-151, <c>SyncRecordRejectedException</c>).</summary>
+    public const string MissingParentRejection = """
+        {"message":"Referenced projects record 0193a4f2-0000-7000-8000-000000000001 has not been synchronized.",
+         "errors":{"records.0.data.project_source_id":["Referenced projects record 0193a4f2-0000-7000-8000-000000000001 has not been synchronized."]},
+         "entity_type":"repos","source_id":"abcdef01-2345-4678-9abc-def012345678","reason":"missing_parent",
+         "parent":{"entity_type":"projects","source_id":"0193a4f2-0000-7000-8000-000000000001"}}
+        """;
+
+    /// <summary>Manager's 422 for a record whose own data is invalid (WI-151).</summary>
+    public const string InvalidRecordRejection = """
+        {"message":"The name field is required.","errors":{"records.0.data.name":["The name field is required."]},
+         "entity_type":"features","source_id":"abcdef01-2345-4678-9abc-def012345678","reason":"invalid_record"}
+        """;
+
+    /// <summary>One inventory page (<c>GET /api/v1/sync/inventory</c>, WI-151).</summary>
+    public const string InventoryPage = """
+        {"data":[{"source_id":"abcdef01-2345-4678-9abc-def012345678","source_revision":7,"source_epoch":"c0ffee00-1234-4abc-9def-00112233aabb","state":"live"},
+                 {"source_id":"deadbeef-0000-4000-8000-000000000001","source_revision":3,"source_epoch":null,"state":"inferred-deleted"}],
+         "meta":{"next_cursor":"deadbeef-0000-4000-8000-000000000001"}}
+        """;
 }
