@@ -12,6 +12,12 @@ public interface ILocalGit
     RemotesResult Remotes(string path);
 
     /// <summary>
+    /// The effective <c>origin</c>, as <c>git remote get-url origin</c> reports it (worktrees, included config and
+    /// <c>insteadOf</c> honoured): found, no origin, or unavailable (WI-151 R2).
+    /// </summary>
+    OriginResult Origin(string path);
+
+    /// <summary>
     /// The configured base when set (it must exist); else <c>main</c> or <c>master</c>, whichever exists alone. None or
     /// both is an error naming the repository and <c>Git.BaseBranch</c> (R6.4).
     /// </summary>

@@ -13,6 +13,29 @@ public sealed class FakeLocalGit : ILocalGit
 
     public RemotesResult Remotes(string path) => RemotesAnswer;
 
+    /// <summary>Origins by working copy path; a path not listed has no origin.</summary>
+    public Dictionary<string, OriginResult> Origins { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>When set, every origin read throws it (a refresh must survive that, WI-151 R4).</summary>
+    public Exception? OriginFailure { get; set; }
+
+    public List<string> OriginReads { get; } = [];
+
+    /// <summary>Runs on every origin read, so a test can check what existed at that moment.</summary>
+    public Action<string>? OnOrigin { get; set; }
+
+    public OriginResult Origin(string path)
+    {
+        OriginReads.Add(path);
+        OnOrigin?.Invoke(path);
+        if (OriginFailure is not null)
+        {
+            throw OriginFailure;
+        }
+
+        return Origins.TryGetValue(path, out var origin) ? origin : OriginResult.NoOrigin;
+    }
+
     public BaseResult ResolveLocalBase(string path, string? configuredBase) => BaseResult.Of(string.IsNullOrWhiteSpace(configuredBase) ? "main" : configuredBase);
 
     public string? Tip(string path, string reference) => null;

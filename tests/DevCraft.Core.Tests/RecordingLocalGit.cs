@@ -5,9 +5,14 @@ public sealed class RecordingLocalGit : Core.Git.ILocalGit
 {
     private readonly FakeLocalGit _inner = new();
 
+    /// <summary>The inner fake, so a test can give copies an origin.</summary>
+    public FakeLocalGit Inner => _inner;
+
     public List<string> Calls { get; } = [];
 
     public Core.Git.RemotesResult Remotes(string path) { Calls.Add("Remotes " + path); return _inner.Remotes(path); }
+
+    public Core.Git.OriginResult Origin(string path) { Calls.Add("Origin " + path); return _inner.Origin(path); }
 
     public Core.Git.BaseResult ResolveLocalBase(string path, string? configuredBase) { Calls.Add("ResolveLocalBase"); return _inner.ResolveLocalBase(path, configuredBase); }
 
