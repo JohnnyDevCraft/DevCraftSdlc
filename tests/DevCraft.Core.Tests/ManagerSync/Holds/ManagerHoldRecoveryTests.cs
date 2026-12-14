@@ -154,27 +154,35 @@ public class ManagerHoldRecoveryTests
         Assert.All(engine.Api.SessionRequests, r => Assert.Equal(ManagerSyncTestEngine.Epoch, r.SourceEpoch));
     }
 
+    /// <summary>
+    /// TEST-054a, excluded variant: a Feature of an eligible Project whose Repo belongs to a local-only Project. The Repo is
+    /// excluded, so it is never resent for the Feature, which stays held with Manager's reason.
+    /// </summary>
     [Fact]
     public async Task ExcludedParentIsNotResentAndChildStaysHeld()
     {
         using var db = new ManagerSyncDb();
         var tree = db.AddTree("Shop", "https://github.com/o/shop.git", 1);
+        var local = db.AddProject("Local", "");
+        var localRepo = new Repo { ProjectId = local.Id, FolderName = "local-1" };
+        db.Write(context =>
+        {
+            context.Repos.Add(localRepo);
+            context.Features.Single().RepoId = localRepo.Id;
+        });
         var engine = new ManagerSyncTestEngine(db);
-        await engine.ScanAndPushAsync();
         engine.Api.OnPutBatch = call => call.Contains(tree.Feature.Id)
-            ? HoldScenario.MissingParent("features", tree.Feature.Id, "work_items", tree.WorkItem.Id)
+            ? HoldScenario.MissingParent("features", tree.Feature.Id, "repos", localRepo.Id)
             : null;
-        db.Write(context => context.Features.Single().Name = "Shop feature renamed");
         await engine.ScanAndPushAsync();
-        db.Write(context => context.ManagerSyncRecords.Single(r => r.SourceId == tree.WorkItem.Id).Excluded = true);
-        var parentRevision = db.Record(ManagerSyncEntityType.WorkItems, tree.WorkItem.Id).Revision;
+        Assert.Equal(ManagerHoldKind.Dependency, db.Record(ManagerSyncEntityType.Features, tree.Feature.Id).HoldKind);
 
         db.Clock.UtcNow += Later;
         var before = engine.Api.Batches.Count;
         await engine.ScanAndPushAsync();
 
-        Assert.Equal(parentRevision, db.Record(ManagerSyncEntityType.WorkItems, tree.WorkItem.Id).Revision);
-        Assert.DoesNotContain(engine.Api.Batches.Skip(before), b => b.Contains(tree.WorkItem.Id) || b.Contains(tree.Feature.Id));
+        Assert.DoesNotContain(engine.Api.Batches.Skip(before), b => b.Contains(localRepo.Id) || b.Contains(tree.Feature.Id));
+        Assert.DoesNotContain(db.Records(), r => r.SourceId == localRepo.Id);
         var feature = db.Record(ManagerSyncEntityType.Features, tree.Feature.Id);
         Assert.Equal(ManagerHoldKind.Dependency, feature.HoldKind);
         Assert.Contains("has not been synchronized", feature.HeldReason);

@@ -52,8 +52,11 @@ public sealed class ProjectsScreenTests
         Assert.Equal("https://example.invalid/beta.git", created["remoteRepoUrl"]!.GetValue<string>());
         Assert.Equal("Beta app.", created["description"]!.GetValue<string>());
 
-        Assert.Equal(["Name", "Remote URL", "Description"], console.FieldEditFields[1].Select(f => f.Label).ToArray());
-        Assert.Equal(["Alpha", "https://example.invalid/alpha.git", "The alpha app."], console.FieldEditFields[1].Select(f => f.InitialValue).ToArray());
+        Assert.Equal(["Name", "Remote URL", "Description"], console.FieldEditFields[0].Select(f => f.Label).ToArray());
+        // Edit also shows "Sync without a remote" (WI-151 TASK-076); it is left unchanged here, so only the generic save runs.
+        Assert.Equal(["name", "remoteRepoUrl", "description", "syncWithoutRemote"], console.FieldEditFields[1].Select(f => f.Key).ToArray());
+        Assert.Equal(["Alpha", "https://example.invalid/alpha.git", "The alpha app.", "no"], console.FieldEditFields[1].Select(f => f.InitialValue).ToArray());
+        Assert.Empty(api.Sent("PUT", $"/api/projects/{AlphaId}/sync-without-remote"));
         var edited = Put(api);
         Assert.Equal("Alpha 2", edited["name"]!.GetValue<string>());
         Assert.Equal("https://example.invalid/alpha2.git", edited["remoteRepoUrl"]!.GetValue<string>());

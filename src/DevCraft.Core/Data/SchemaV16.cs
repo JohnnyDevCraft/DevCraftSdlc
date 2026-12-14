@@ -16,6 +16,7 @@ internal static class SchemaV16
     [
         ("Projects", "SyncWithoutRemote", SchemaUpgrader.AddBoolColumn),
         ("ManagerSyncRecords", "Excluded", SchemaUpgrader.AddBoolColumn),
+        ("ManagerSyncRecords", "ExcludedBy", SchemaUpgrader.AddGuidColumn),
         ("ManagerSyncRecords", "HoldKind", (provider, table, column) => SchemaUpgrader.AddShortTextColumnNotNull(provider, table, column, "None")),
         ("ManagerSyncRecords", "HeldParentType", SchemaUpgrader.AddShortTextColumn),
         ("ManagerSyncRecords", "HeldParentSourceId", SchemaUpgrader.AddGuidColumn),
@@ -45,6 +46,7 @@ internal static class SchemaV16
 
     internal static ManagerHoldKind Classify(string reason) => reason switch
     {
+        ManagerSyncValidator.LocalOnlyNeedsUpgrade => ManagerHoldKind.NeedsManagerUpgrade,
         _ when ManagerSyncValidator.IsValidatorReason(reason) => ManagerHoldKind.Validator,
         ManagerSyncHoldReasons.ServerError => ManagerHoldKind.ServerError,
         _ when reason.Contains("(HTTP 413)", StringComparison.Ordinal) => ManagerHoldKind.TooLarge,

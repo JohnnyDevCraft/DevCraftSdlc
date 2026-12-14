@@ -20,6 +20,9 @@ public partial interface IDevCraftApiClient
     /// <summary>Turns this Project's automatic merge on or off; the general update never does (WI-145 R1).</summary>
     Task<ApiResult<JsonObject>> SetProjectAutoMergeAsync(Guid id, bool enabled, CancellationToken cancellationToken = default);
 
+    /// <summary>The Project's "Sync without a remote" switch (WI-151 R15); ask the operator first.</summary>
+    Task<ApiResult<JsonObject>> SetProjectSyncWithoutRemoteAsync(Guid id, bool enabled, CancellationToken cancellationToken = default);
+
     Task<ApiResult<JsonObject>> DeleteProjectAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<ApiResult<ProjectLinks>> GetProjectLinksAsync(Guid id, CancellationToken cancellationToken = default);

@@ -160,6 +160,11 @@ export class ApiService {
     return this.put(`/api/projects/${id}/auto-merge`, { enabled });
   }
 
+  /** A Project's "Sync without a remote" switch (WI-151 R15); only this call changes it. */
+  setProjectSyncWithoutRemote(id: string, enabled: boolean): Promise<unknown> {
+    return this.put(`/api/projects/${id}/sync-without-remote`, { enabled });
+  }
+
   /** DevCraft Announce status (WI-140 R9.2). */
   announceStatus(): Promise<AnnounceStatus> {
     return this.get('/api/announce/status');

@@ -39,14 +39,17 @@ public class ManagerScanBudgetTests(ITestOutputHelper output)
         var unchanged = await scanner.ScanAsync();
         steady.Stop();
 
-        db.Write(context => context.FeatureDocs.OrderBy(d => d.Id).First().Contents += " edited");
+        // A document of a Project with a remote: local-only Projects are excluded and not tracked (WI-151 R16).
+        db.Write(context => context.FeatureDocs.Where(d => context.Features.Any(f => f.Id == d.FeatureId && f.Project.RemoteRepoUrl != ""))
+            .OrderBy(d => d.Id).First().Contents += " edited");
         var oneChange = Stopwatch.StartNew();
         var changed = await scanner.ScanAsync();
         oneChange.Stop();
 
         output.WriteLine($"budget {BudgetMilliseconds} ms; records {records}; first scan {first.ElapsedMilliseconds} ms; unchanged scan {steady.ElapsedMilliseconds} ms; one change {oneChange.ElapsedMilliseconds} ms");
-        Assert.Equal(records, initial.Created);
-        Assert.Equal(records, unchanged.Unchanged);
+        Assert.True(initial.Excluded > 0);
+        Assert.Equal(records, initial.Created + initial.Excluded);
+        Assert.Equal(records, unchanged.Unchanged + unchanged.Excluded);
         Assert.Equal(1, changed.Changed);
         Assert.True(first.ElapsedMilliseconds < BudgetMilliseconds, $"First scan took {first.ElapsedMilliseconds} ms.");
         Assert.True(steady.ElapsedMilliseconds < BudgetMilliseconds, $"Unchanged scan took {steady.ElapsedMilliseconds} ms.");

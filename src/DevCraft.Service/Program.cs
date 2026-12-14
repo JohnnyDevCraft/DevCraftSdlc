@@ -260,6 +260,7 @@ RetrievalEndpoints.Map(app);
 WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
 AutoMergeEndpoints.Map(app);
+SyncWithoutRemoteEndpoints.Map(app);
 TrelloEndpoints.Map(app);
 AssistEndpoints.Map(app);
 LaunchEndpoints.Map(app);

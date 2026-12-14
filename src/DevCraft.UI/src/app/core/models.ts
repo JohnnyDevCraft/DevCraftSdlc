@@ -448,6 +448,8 @@ export interface Project {
   remoteRepoUrl: string;
   /** Changed only by its own call (WI-145 R1); older services omit it. */
   autoMerge?: boolean;
+  /** WI-151 R15: send this Project to Manager even with no remote. Changed only by its own endpoint. */
+  syncWithoutRemote?: boolean;
 }
 
 export interface ProjectLinks {

@@ -12,7 +12,7 @@ public class ManagerSyncStatusReaderTests
     public async Task HeldListPutsParentsFirstAndNamesEachRecord()
     {
         using var db = new ManagerSyncDb();
-        var local = db.AddTree("Local", remoteUrl: "", number: 7);
+        var local = db.AddTree("Local", remoteUrl: ManagerSyncValidatorTests.OverLongRemote, number: 7);
         var logs = Enumerable.Range(1, ManagerSyncDefaults.HeldRecordListLimit + 10)
             .Select(i => new FeatureLog { FeatureId = local.Feature.Id, Type = LogType.Comment, Status = FeatureStatus.Discovery, Content = $"log {i}", LogDate = ManagerSyncDb.Start })
             .ToList();
@@ -38,7 +38,7 @@ public class ManagerSyncStatusReaderTests
     public async Task HeldLogIsNamedByTypeAndDate()
     {
         using var db = new ManagerSyncDb();
-        var local = db.AddTree("Local", remoteUrl: "", number: 7);
+        var local = db.AddTree("Local", remoteUrl: ManagerSyncValidatorTests.OverLongRemote, number: 7);
         await db.Scanner().ScanAsync();
 
         var status = await Reader(db).ReadAsync();

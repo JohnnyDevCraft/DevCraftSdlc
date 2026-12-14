@@ -8,6 +8,13 @@ namespace DevCraft.Core.Tests.ManagerSync;
 /// <summary>TEST-083 to TEST-085: records Manager would reject are held with a reason and released when valid (R22, R25a).</summary>
 public class ManagerSyncValidatorTests
 {
+    /// <summary>A remote over Manager's limit: a validator hold on the Project that its records inherit.</summary>
+    internal static readonly string OverLongRemote = "https://github.com/o/" + new string('x', ManagerSyncLimits.RemoteRepoUrl);
+
+    /// <summary>
+    /// TASK-083 (WI-151 R16, R17): a local-only Project that is not opted in is excluded with everything under it, including
+    /// a Work Item linked only to it. Nothing is held: excluded records are not "missing", they stay on this machine.
+    /// </summary>
     [Fact]
     public async Task HoldsLocalOnlyProjectAndDependents()
     {
@@ -17,19 +24,14 @@ public class ManagerSyncValidatorTests
 
         await db.Scanner().ScanAsync();
 
-        Assert.Equal(ManagerSyncValidator.RemoteUrlRequired, db.Record(ManagerSyncEntityType.Projects, local.Project.Id).HeldReason);
-        foreach (var (type, id) in local.Dependents)
-        {
-            Assert.Equal(ManagerSyncValidator.RemoteUrlRequired, db.Record(type, id).HeldReason);
-        }
-
         var pending = await db.Outbox().PendingAsync();
         var pendingIds = pending.Select(r => r.Ref.SourceId).ToHashSet();
         Assert.DoesNotContain(local.Project.Id, pendingIds);
         Assert.All(local.Dependents, d => Assert.DoesNotContain(d.Id, pendingIds));
+        Assert.DoesNotContain(local.WorkItem.Id, pendingIds);
         Assert.Contains(remote.Project.Id, pendingIds);
         Assert.All(remote.Dependents, d => Assert.Contains(d.Id, pendingIds));
-        Assert.Contains(local.WorkItem.Id, pendingIds);
+        Assert.Contains(remote.WorkItem.Id, pendingIds);
 
         await using var context = db.CreateDbContext();
         var reader = new ManagerSyncReader(ManagerSyncGraph.Mapper());
@@ -39,14 +41,14 @@ public class ManagerSyncValidatorTests
             Assert.False(string.IsNullOrWhiteSpace(((ProjectDto)item!.Dto).RemoteRepoUrl));
         }
 
-        Assert.Equal(6, db.Held().Count);
+        Assert.Empty(db.Held());
     }
 
     [Fact]
     public async Task ReleasesHeldRecordsWhenValid()
     {
         using var db = new ManagerSyncDb();
-        var local = db.AddTree("Local", remoteUrl: "", number: 1);
+        var local = db.AddTree("Local", remoteUrl: OverLongRemote, number: 1);
         var scanner = db.Scanner();
         await scanner.ScanAsync();
 

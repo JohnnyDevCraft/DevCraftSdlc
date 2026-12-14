@@ -5,8 +5,9 @@ using DevCraft.Core.Git;
 namespace DevCraft.Core.Tests.ManagerSync;
 
 /// <summary>
-/// A filled remote releases the held Project and every dependent in the next cycle, with no edit, no new identity and no
-/// duplicate (WI-151 R8, R24, TEST-030 to TEST-032). This is the ShipSimV2 recovery path.
+/// A filled remote releases the Project and every dependent in the next cycle, with no edit, no new identity and no
+/// duplicate (WI-151 R8, R24, TEST-030 to TEST-032). This is the ShipSimV2 recovery path: its rows were tracked before
+/// this change and held for the missing remote; after the upgrade they are excluded (R16) until the remote is filled.
 /// </summary>
 public sealed class RemoteRefreshReleaseTests
 {
@@ -15,10 +16,11 @@ public sealed class RemoteRefreshReleaseTests
     {
         using var db = new ManagerSyncDb();
         var engine = new ManagerSyncTestEngine(db);
-        var tree = db.AddTree("ShipSimV2", "", 1);
+        var tree = await LegacyAsync(db, engine);
         await engine.ScanAndPushAsync();
-        Assert.Contains(db.Held(), r => r.SourceId == tree.Project.Id);
-        Assert.All(tree.Dependents, d => Assert.Contains(db.Held(), r => r.SourceId == d.Id));
+        Assert.Empty(engine.Api.Batches);
+        Assert.True(db.Record(ManagerSyncEntityType.Projects, tree.Project.Id).Excluded);
+        Assert.All(tree.Dependents, d => Assert.True(db.Record(d.Type, d.Id).Excluded));
         var before = engine.Api.Batches.Count;
 
         Refresh(db, tree);
@@ -38,12 +40,12 @@ public sealed class RemoteRefreshReleaseTests
     {
         using var db = new ManagerSyncDb();
         var engine = new ManagerSyncTestEngine(db);
-        var tree = db.AddTree("ShipSimV2", "", 1);
+        var tree = await LegacyAsync(db, engine);
         await engine.ScanAndPushAsync();
-        var epoch = engine.Api.SessionRequests[^1].SourceEpoch;
 
         Refresh(db, tree);
         await engine.ScanAndPushAsync();
+        var epoch = engine.Api.SessionRequests[^1].SourceEpoch;
         var afterRecovery = engine.Api.Batches.Count;
         await engine.ScanAndPushAsync();
 
@@ -62,7 +64,7 @@ public sealed class RemoteRefreshReleaseTests
     {
         using var db = new ManagerSyncDb();
         var engine = new ManagerSyncTestEngine(db);
-        var tree = db.AddTree("ShipSimV2", "", 1);
+        var tree = await LegacyAsync(db, engine);
         await engine.ScanAndPushAsync();
         var held = tree.Dependents.ToDictionary(d => d.Id, d => db.Record(d.Type, d.Id).Revision);
         var projectRevision = db.Record(ManagerSyncEntityType.Projects, tree.Project.Id).Revision;
@@ -72,6 +74,18 @@ public sealed class RemoteRefreshReleaseTests
 
         Assert.All(tree.Dependents, d => Assert.Equal(held[d.Id], db.Record(d.Type, d.Id).Revision));
         Assert.True(db.Record(ManagerSyncEntityType.Projects, tree.Project.Id).Revision > projectRevision);
+    }
+
+    /// <summary>
+    /// ShipSimV2 as it is on the affected Mac: every record already has a sync row (scanned before this change, never
+    /// acknowledged), and the Project has no remote.
+    /// </summary>
+    private static async Task<ProjectTree> LegacyAsync(ManagerSyncDb db, ManagerSyncTestEngine engine)
+    {
+        var tree = db.AddTree("ShipSimV2", "https://placeholder.invalid/shipsim.git", 1);
+        await engine.Scanner.ScanAsync();
+        db.Write(context => context.Projects.Single().RemoteRepoUrl = "");
+        return tree;
     }
 
     private static void Refresh(ManagerSyncDb db, ProjectTree tree)

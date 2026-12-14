@@ -49,5 +49,11 @@ public class ManagerSyncRecord
     /// </summary>
     public bool Excluded { get; set; }
 
+    /// <summary>
+    /// The local-only Project that excludes this record. A record deleted while excluded sends its tombstone only once this
+    /// Project is eligible again (WI-151 AN-03).
+    /// </summary>
+    public Guid? ExcludedBy { get; set; }
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

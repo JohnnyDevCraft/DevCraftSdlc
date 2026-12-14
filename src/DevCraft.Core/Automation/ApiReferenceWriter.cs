@@ -30,7 +30,7 @@ public static class ApiReferenceWriter
         ["/api/settings", "/api/agent-systems", "/api/agents", "/api/review-agents", "/api/loop", "/api/trello", "/api/library/import", "/api/assist", "/api/manager", "/api/service", "/api/launch"];
 
     /// <summary>Writes that hold, open or merge something the operator owns (WI-143): ask first wherever they are mapped.</summary>
-    private static readonly string[] ApprovalSuffixes = ["/lock", "/unlock", "/merge-locally", "/merge-locally/recheck", "/auto-merge"];
+    private static readonly string[] ApprovalSuffixes = ["/lock", "/unlock", "/merge-locally", "/merge-locally/recheck", "/auto-merge", "/sync-without-remote"];
 
     /// <summary>Reads that fetch DevCraft Manager's own data over the network (WI-151): ask first, unlike other reads.</summary>
     private static readonly string[] ApprovalReads = ["GET /api/manager/resend-candidates"];
@@ -56,6 +56,7 @@ public static class ApiReferenceWriter
         text.AppendLine("- import libraries or launch other agents;");
         text.AppendLine("- lock or unlock a Repo Group (`POST /api/repo-groups/{id}/lock`, `/unlock`), open VS Code or a terminal on the operator's machine (`POST /api/launch`), or merge a Feature locally (`POST /api/features/{id}/merge-locally`): DevCraft cannot tell your call from the operator's, so never make these calls on your own;");
         text.AppendLine("- turn automatic merge on or off (`PUT /api/projects/{id}/auto-merge`, `PUT /api/settings/auto-merge`): it lets DevCraft merge finished Features without a person, and DevCraft cannot tell your call from the operator's, so never make these calls on your own. These are the only calls that change them: `PUT /api/projects/{id}` and `PUT /api/settings` never change the automatic merge switches;");
+        text.AppendLine("- turn \"Sync without a remote\" on or off for a Project (`PUT /api/projects/{id}/sync-without-remote`): on, a Project with no remote and everything under it is sent to DevCraft Manager; never make this call on your own. `PUT /api/projects/{id}` never changes it;");
         text.AppendLine("- add, change, turn off or delete a review agent (`POST /api/review-agents`, `PUT /api/review-agents/{id}`, `DELETE /api/review-agents/{id}`): every active reviewer must approve before DevCraft merges automatically, so a reviewer is a merge gate. Turning one off or changing its persona changes who may approve a merge; never do it to get a Feature unstuck;");
         text.AppendLine("- stop the DevCraft service (`POST /api/service/stop`): it stops every agent session DevCraft owns, yours included, and releases their runs.").AppendLine();
         text.AppendLine("- connect or disconnect DevCraft Manager, change its URL, turn remote directives on, start a sync, retry held records or resend records (any write under `/api/manager`), or list resend candidates (`GET /api/manager/resend-candidates`, which reads Manager's own data).").AppendLine();

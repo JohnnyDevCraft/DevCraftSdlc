@@ -10,7 +10,9 @@ namespace DevCraft.Core.ManagerSync;
 /// processes are seen because the tables themselves are read, with a fresh context per scan. Revisions come from the
 /// state counter and are saved in the same transaction as the records (R20); after each such save the epoch marker is
 /// moved to the new counter so it never trails it (R16). Holds are worked out again on every scan,
-/// so a record is released as soon as it becomes valid (R25a).
+/// so a record is released as soon as it becomes valid (R25a). Records of a local-only Project that is not opted in are
+/// excluded (WI-151 R16, R17): they count as seen, their rows keep their hash and revision, and they are never sent or
+/// tombstoned until the Project is eligible again.
 /// </summary>
 public sealed class ManagerChangeScanner(
     IDbContextFactory<DevCraftDbContext> factory,
@@ -32,6 +34,8 @@ public sealed class ManagerChangeScanner(
             var rows = (await db.ManagerSyncRecords.ToListAsync(cancellationToken)).ToDictionary(r => new ManagerSyncRef(r.EntityType, r.SourceId));
             var state = await LoadStateAsync(db, cancellationToken);
             var counterBefore = state.RevisionCounter;
+            var eligibility = await ManagerSyncEligibility.ReadAsync(db, cancellationToken);
+            var policy = PolicyOf(state);
             var tally = new Tally();
             var holds = new Dictionary<ManagerSyncRef, string>();
             var seen = new HashSet<ManagerSyncRef>();
@@ -39,7 +43,16 @@ public sealed class ManagerChangeScanner(
             foreach (var item in items)
             {
                 seen.Add(item.Ref);
-                var row = Apply(db, rows.GetValueOrDefault(item.Ref), item, state, holds.GetValueOrDefault, rows.GetValueOrDefault, tally);
+                var existing = rows.GetValueOrDefault(item.Ref);
+                if (eligibility.ExcludedBy(item.Ref) is { } owner)
+                {
+                    Exclude(existing, owner);
+                    tally.Excluded++;
+                    continue;
+                }
+
+                Include(existing);
+                var row = Apply(db, existing, item, state, policy, holds.GetValueOrDefault, rows.GetValueOrDefault, tally);
                 if (row.HeldReason is { } reason)
                 {
                     holds[item.Ref] = reason;
@@ -49,6 +62,14 @@ public sealed class ManagerChangeScanner(
             var gone = rows.Where(r => !r.Value.Deleted && !seen.Contains(r.Key)).Select(r => r.Value);
             foreach (var row in gone.OrderByDescending(r => ManagerSyncEntityTypes.Rank(r.EntityType)).ThenBy(r => r.Revision))
             {
+                Gone(row, state, tally);
+            }
+
+            // A deletion held back while its Project was excluded goes out once that Project is eligible again (AN-03).
+            var released = rows.Values.Where(r => r.Deleted && r.Excluded && IsEligibleProject(r.ExcludedBy, rows.GetValueOrDefault));
+            foreach (var row in released.OrderByDescending(r => ManagerSyncEntityTypes.Rank(r.EntityType)).ThenBy(r => r.Revision).ToList())
+            {
+                Include(row);
                 Tombstone(row, state, tally);
             }
 
@@ -84,13 +105,18 @@ public sealed class ManagerChangeScanner(
             var tally = new Tally();
             if (item is null)
             {
-                Tombstone(row!, state, tally);
+                Gone(row!, state, tally);
+            }
+            else if ((await ManagerSyncEligibility.ReadAsync(db, cancellationToken)).ExcludedBy(item.Ref) is { } owner)
+            {
+                Exclude(row, owner);
             }
             else
             {
+                Include(row);
                 var parentHolds = await StoredHoldsAsync(db, item.Parents, cancellationToken);
                 var parentRows = await ParentRowsAsync(db, item.Parents, cancellationToken);
-                row = Apply(db, row, item, state, parentHolds.GetValueOrDefault, parentRows.GetValueOrDefault, tally);
+                row = Apply(db, row, item, state, PolicyOf(state), parentHolds.GetValueOrDefault, parentRows.GetValueOrDefault, tally);
             }
 
             await db.SaveChangesAsync(cancellationToken);
@@ -168,6 +194,7 @@ public sealed class ManagerChangeScanner(
         ManagerSyncRecord? row,
         ManagerSyncItem item,
         ManagerSyncState state,
+        ManagerSyncPolicy policy,
         Func<ManagerSyncRef, string?> parentHold,
         Func<ManagerSyncRef, ManagerSyncRecord?> rowOf,
         Tally tally)
@@ -212,7 +239,7 @@ public sealed class ManagerChangeScanner(
             ManagerHoldState.Reset(row);
         }
 
-        if (ManagerSyncValidator.CheckOwn(item.Dto) is { } own)
+        if (ManagerSyncValidator.CheckOwn(item.Dto, policy) is { } own)
         {
             Hold(row, own, now);
         }
@@ -235,19 +262,74 @@ public sealed class ManagerChangeScanner(
         return row;
     }
 
-    /// <summary>A validator hold (own or inherited from a held parent), recomputed on every scan (R25a).</summary>
+    /// <summary>
+    /// A validator hold (own or inherited from a held parent), recomputed on every scan (R25a). An opted-in local-only
+    /// Project on a Manager without <c>local-only-projects</c> is its own kind, so the operator can tell it apart.
+    /// </summary>
     private static void Hold(ManagerSyncRecord row, string reason, DateTime now)
     {
-        if (row.HeldReason == reason && row.HoldKind == ManagerHoldKind.Validator)
+        var kind = reason == ManagerSyncValidator.LocalOnlyNeedsUpgrade ? ManagerHoldKind.NeedsManagerUpgrade : ManagerHoldKind.Validator;
+        if (row.HeldReason == reason && row.HoldKind == kind)
         {
             return;
         }
 
         row.HeldReason = reason;
         ManagerHoldState.Clear(row);
-        row.HoldKind = ManagerHoldKind.Validator;
+        row.HoldKind = kind;
         row.UpdatedAt = now;
     }
+
+    /// <summary>
+    /// Marks an existing row excluded (WI-151 TASK-079): its hold is cleared and its hash and revision stay as they are, so
+    /// nothing is sent or tombstoned while it is excluded. A record never tracked gets no row at all.
+    /// </summary>
+    private void Exclude(ManagerSyncRecord? row, Guid owner)
+    {
+        if (row is null || (row.Excluded && row.ExcludedBy == owner && row.HeldReason is null))
+        {
+            return;
+        }
+
+        row.Excluded = true;
+        row.ExcludedBy = owner;
+        row.HeldReason = null;
+        ManagerHoldState.Reset(row);
+        row.UpdatedAt = clock.UtcNow;
+    }
+
+    /// <summary>An eligible record's row is no longer excluded; the normal hash comparison then sends what changed.</summary>
+    private void Include(ManagerSyncRecord? row)
+    {
+        if (row is { Excluded: true })
+        {
+            row.Excluded = false;
+            row.ExcludedBy = null;
+            row.UpdatedAt = clock.UtcNow;
+        }
+    }
+
+    /// <summary>
+    /// A record no longer in its table. An eligible one gets a tombstone. An excluded one is marked deleted with no new
+    /// revision, so no deletion is sent while its Project is excluded (AN-03).
+    /// </summary>
+    private void Gone(ManagerSyncRecord row, ManagerSyncState state, Tally tally)
+    {
+        if (!row.Excluded)
+        {
+            Tombstone(row, state, tally);
+            return;
+        }
+
+        row.Deleted = true;
+        row.DeletedAt = clock.UtcNow;
+        row.UpdatedAt = clock.UtcNow;
+    }
+
+    private static bool IsEligibleProject(Guid? projectId, Func<ManagerSyncRef, ManagerSyncRecord?> rowOf) =>
+        projectId is { } id && rowOf(new ManagerSyncRef(ManagerSyncEntityType.Projects, id)) is { Excluded: false, Deleted: false };
+
+    private static ManagerSyncPolicy PolicyOf(ManagerSyncState state) => new(ManagerSyncCapabilities.Parse(state.Capabilities));
 
     /// <summary>
     /// Whether a hold set from a Manager answer stays, by its kind (WI-151 TASK-053). A 5xx hold is not released here when
@@ -413,6 +495,8 @@ public sealed class ManagerChangeScanner(
 
         public int Released { get; set; }
 
-        public ManagerScanResult Result(int held) => new(Created, Changed, Deleted, Unchanged, held, Released);
+        public int Excluded { get; set; }
+
+        public ManagerScanResult Result(int held) => new(Created, Changed, Deleted, Unchanged, held, Released, Excluded);
     }
 }

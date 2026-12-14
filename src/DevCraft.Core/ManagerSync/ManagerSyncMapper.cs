@@ -14,17 +14,24 @@ public sealed class ManagerSyncMapper(ManagerErrorRedactor redactor)
 {
     private const string TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'";
 
-    public ProjectDto Map(Project project) => new(
-        project.Name,
-        project.Description,
-        ManagerSyncContentRedactor.CleanUrl(project.RemoteRepoUrl),
-        project.Architecture,
-        project.Discovery,
-        project.Theme,
-        project.Design,
-        project.Standards,
-        project.Model,
-        project.Governance);
+    public ProjectDto Map(Project project)
+    {
+        var remote = ManagerSyncContentRedactor.CleanUrl(project.RemoteRepoUrl);
+        var blank = string.IsNullOrWhiteSpace(remote);
+        return new(
+            project.Name,
+            project.Description,
+            blank ? null : remote,
+            project.Architecture,
+            project.Discovery,
+            project.Theme,
+            project.Design,
+            project.Standards,
+            project.Model,
+            project.Governance,
+            // Only an opted-in Project without a remote says so (WI-151 R18); every other payload stays as it was (R25).
+            blank && project.SyncWithoutRemote ? true : null);
+    }
 
     public RepoGroupDto Map(RepoGroup group) => new(group.Name, group.ForPrs, group.SortOrder);
 
