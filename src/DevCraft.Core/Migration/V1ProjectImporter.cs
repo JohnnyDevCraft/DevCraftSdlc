@@ -237,7 +237,7 @@ public sealed class V1ProjectImporter(DevCraftDbContext db, string? homeFolder =
             Status = status == FeatureStatus.Complete ? WorkItemStatus.Complete : status == FeatureStatus.Canceled ? WorkItemStatus.Canceled : WorkItemStatus.InProgress,
             AutomationLevel = AutomationLevel.None,
         };
-        item.Projects.Add(new WorkItemProject { ProjectId = project.Id, Writes = true });
+        item.Projects.Add(Workflow.WorkItemProjectLinkFactory.Create(db, item.Id, project.Id, writes: true));
 
         var imported = new Feature
         {

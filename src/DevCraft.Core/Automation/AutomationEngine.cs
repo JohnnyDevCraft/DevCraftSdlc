@@ -500,7 +500,7 @@ public sealed partial class AutomationEngine(
             {
                 var feature = new Feature
                 {
-                    Name = planned.Name.Trim(),
+                    Name = ManagerSync.ManagerNameLimit.Shorten(planned.Name.Trim()),
                     Description = planned.Description ?? "",
                     ProjectId = planned.ProjectId,
                     WorkItemId = item.Id,

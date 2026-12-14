@@ -92,7 +92,7 @@ public sealed class TrelloCardImporter(DevCraftDbContext db, IClock clock)
                     });
                     foreach (var project in matched)
                     {
-                        db.WorkItemProjects.Add(new WorkItemProject { WorkItemId = item.Id, ProjectId = project.Id, Writes = true });
+                        db.WorkItemProjects.Add(Workflow.WorkItemProjectLinkFactory.Create(db, item.Id, project.Id, writes: true));
                     }
 
                     db.TrelloCardFailures.RemoveRange(db.TrelloCardFailures.Where(f => f.WatcherId == watcher.Id && f.CardId == card.Id));

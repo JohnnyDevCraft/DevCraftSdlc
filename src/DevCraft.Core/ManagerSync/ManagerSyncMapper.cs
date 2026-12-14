@@ -63,7 +63,8 @@ public sealed class ManagerSyncMapper(ManagerErrorRedactor redactor)
         link.ChangedByAgent);
 
     public FeatureDto Map(Feature feature) => new(
-        feature.Name,
+        // Manager's limit in code points; the stored name is kept whole (WI-151 R23).
+        ManagerNameLimit.Shorten(feature.Name, ManagerSyncLimits.FeatureName),
         feature.Description,
         Timestamp(feature.StartDate),
         Timestamp(feature.CompleteDate),

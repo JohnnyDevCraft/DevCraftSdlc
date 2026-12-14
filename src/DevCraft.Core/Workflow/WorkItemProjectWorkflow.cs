@@ -140,7 +140,7 @@ public sealed class WorkItemProjectWorkflow(DevCraftDbContext db, IClock clock, 
 
         foreach (var link in links.Where(l => requested.All(r => r.ProjectId != l.ProjectId)))
         {
-            db.WorkItemProjects.Remove(link);
+            WorkItemProjectLinkFactory.Remove(db, link, clock.UtcNow);
         }
 
         foreach (var request in requested)
@@ -148,7 +148,7 @@ public sealed class WorkItemProjectWorkflow(DevCraftDbContext db, IClock clock, 
             var link = links.FirstOrDefault(l => l.ProjectId == request.ProjectId);
             if (link is null)
             {
-                db.WorkItemProjects.Add(new WorkItemProject { WorkItemId = item.Id, ProjectId = request.ProjectId, Writes = request.Writes });
+                db.WorkItemProjects.Add(WorkItemProjectLinkFactory.Create(db, item.Id, request.ProjectId, request.Writes));
             }
             else if (link.Writes != request.Writes)
             {
@@ -174,7 +174,7 @@ public sealed class WorkItemProjectWorkflow(DevCraftDbContext db, IClock clock, 
             new ProjectRemoteRefresher(db, _local, log).Refresh(project, "Writes link added");
             var feature = new Feature
             {
-                Name = $"{item.Name} - {project.Name}",
+                Name = ManagerSync.ManagerNameLimit.Shorten($"{item.Name} - {project.Name}"),
                 Description = item.Description ?? "",
                 ProjectId = project.Id,
                 WorkItemId = item.Id,
