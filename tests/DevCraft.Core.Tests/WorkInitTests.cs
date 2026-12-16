@@ -434,4 +434,31 @@ public class WorkInitTests
         Assert.Null(edited.LastError);
         Assert.Null(edited.LastErrorAt);
     }
+
+    /// <summary>TEST-066 (WI-151 TASK-066, R14): a link the Init plan adds back reuses the ID it had before its removal.</summary>
+    [Fact]
+    public async Task PlannedLinkReusesRemovedLinkId()
+    {
+        using var w = new World();
+        var docs = new Project { Name = "Docs", RemoteRepoUrl = "https://example.test/docs" };
+        w.Db.Projects.Add(docs);
+        w.Db.Repos.Add(new Repo { Project = docs, RepoGroup = w.Group, FolderName = "docs" });
+        w.Db.SaveChanges();
+        var workflow = new WorkItemWorkflow(w.Db, w.Clock);
+        var item = workflow.Create(new WorkItem { Name = "Login", System = WorkItemSystem.Jira, ExternalId = "PROJ-1", AutomationLevel = AutomationLevel.None });
+        var links = new WorkItemProjectWorkflow(w.Db, w.Clock);
+        links.Add(item.Id, w.Api.Id, writes: true);
+        links.Add(item.Id, docs.Id, writes: false);
+        var original = w.Db.WorkItemProjects.Single(l => l.ProjectId == docs.Id).Id;
+        Assert.True(links.Remove(item.Id, docs.Id).Ok);
+        Assert.True(workflow.MarkReady(item.Id).Ok);
+        await w.Engine().TickAsync();
+        var run = w.Db.AgentRuns.Single(r => r.Kind == AgentRunKind.WorkInit);
+
+        var plan = w.Plan() with { Projects = [new WorkInitProject(w.Api.Id, true), new WorkInitProject(docs.Id, false)] };
+        Assert.True(new AgentRunReporter(w.Db, w.Clock).CompleteWorkInit(run.Id, plan).Ok);
+
+        Assert.Equal(original, w.Db.WorkItemProjects.Single(l => l.ProjectId == docs.Id).Id);
+        Assert.Empty(w.Db.RemovedWorkItemProjectLinks.ToList());
+    }
 }

@@ -33,6 +33,31 @@ public class ManagerCapabilityRefreshTests
         Assert.Single(harness.Api.SessionRequests, r => r.SyncType == ManagerSyncType.Reconciliation);
     }
 
+    /// <summary>TEST-056 (WI-151 TASK-053): a new capability list releases data rejections once; unchanged lists release nothing.</summary>
+    [Fact]
+    public async Task CapabilityChangeReleasesDataHolds()
+    {
+        using var db = new ManagerSyncDb();
+        var tree = db.AddTree("Shop", "https://github.com/o/shop.git", 1);
+        var harness = new ManagerSyncCycleHarness(db);
+        await harness.ConnectAsync();
+        harness.Api.OnDiscovery = () => ManagerSyncResult<ManagerSyncDiscovery>.Success(ManagerSyncCycleHarness.Discovery(), 200);
+        await harness.RunAsync();
+        await db.Store().SetHeldAsync(Domain.ManagerSync.ManagerSyncEntityType.Features, tree.Feature.Id,
+            new ManagerHold(Domain.ManagerSync.ManagerHoldKind.Rejected, "Manager rejected this feature: invalid."));
+
+        db.Clock.UtcNow = ManagerSyncDb.Start.AddMinutes(61);
+        await harness.RunAsync();
+        Assert.NotNull(db.Record(Domain.ManagerSync.ManagerSyncEntityType.Features, tree.Feature.Id).HeldReason);
+
+        harness.Api.OnDiscovery = () => ManagerSyncResult<ManagerSyncDiscovery>.Success(
+            ManagerSyncCycleHarness.Discovery(ManagerSyncCycleHarness.ClientId, ManagerSyncCapabilities.LocalOnlyProjects), 200);
+        db.Clock.UtcNow = ManagerSyncDb.Start.AddMinutes(122);
+        await harness.RunAsync();
+
+        Assert.Null(db.Record(Domain.ManagerSync.ManagerSyncEntityType.Features, tree.Feature.Id).HeldReason);
+    }
+
     [Fact]
     public async Task AtMostOneDiscoveryCallPerHour()
     {

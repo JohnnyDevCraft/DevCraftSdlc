@@ -24,6 +24,7 @@ async function render() {
     libraryPath: (kind: string) => `/api/library/${kind}`,
     projectLinks: vi.fn().mockResolvedValue({ standardIds: [], architectureIds: [], governanceIds: [] }),
     setProjectAutoMerge: vi.fn().mockResolvedValue({ ok: true }),
+    setProjectSyncWithoutRemote: vi.fn().mockResolvedValue({ ok: true }),
     update: vi.fn(),
     importProjectsV1: vi.fn().mockResolvedValue(importResult),
   };
@@ -145,5 +146,48 @@ describe('Projects', () => {
     Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'New Project')!.click();
     await settle(fixture);
     expect(element.querySelector('[data-project-auto-merge]')).toBeNull();
+  });
+
+  // TEST-077 (WI-151 TASK-077, R15)
+  it('saves sync without a remote at once, by its own call, and keeps unsaved edits', async () => {
+    const { fixture, element, api } = await render();
+    (element.querySelector('.list-item') as HTMLButtonElement).click();
+    await settle(fixture);
+    const name = element.querySelector('dc-field-form input[type="text"]') as HTMLInputElement;
+    name.value = 'Renamed';
+    name.dispatchEvent(new Event('input'));
+    const box = element.querySelector('input[name="projectSyncWithoutRemote"]') as HTMLInputElement;
+    expect(box.checked).toBe(false);
+
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await settle(fixture);
+
+    expect(api.setProjectSyncWithoutRemote).toHaveBeenCalledExactlyOnceWith('p1', true);
+    expect(api.update).not.toHaveBeenCalled();
+    expect((element.querySelector('input[name="projectSyncWithoutRemote"]') as HTMLInputElement).checked).toBe(true);
+    expect((element.querySelector('dc-field-form input[type="text"]') as HTMLInputElement).value).toBe('Renamed');
+  });
+
+  it('has no sync without a remote switch for a project that is not saved yet', async () => {
+    const { fixture, element } = await render();
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'New Project')!.click();
+    await settle(fixture);
+    expect(element.querySelector('[data-project-sync-without-remote]')).toBeNull();
+  });
+
+  it('reverts sync without a remote and shows the reason when the save fails', async () => {
+    const { fixture, element, api } = await render();
+    api.setProjectSyncWithoutRemote.mockRejectedValueOnce(new Error('Service unavailable'));
+    (element.querySelector('.list-item') as HTMLButtonElement).click();
+    await settle(fixture);
+    const box = element.querySelector('input[name="projectSyncWithoutRemote"]') as HTMLInputElement;
+
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await settle(fixture);
+
+    expect((element.querySelector('input[name="projectSyncWithoutRemote"]') as HTMLInputElement).checked).toBe(false);
+    expect(element.querySelector('[data-project-sync-without-remote] [data-switch-error]')?.textContent).toContain('Service unavailable');
   });
 });

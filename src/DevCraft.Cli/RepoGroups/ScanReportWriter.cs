@@ -16,7 +16,10 @@ public static class ScanReportWriter
         ("localOnlyRepos", "Local only (no origin)"),
     ];
 
-    private static readonly HashSet<string> Known = ["addedRepos", "linkedRepos", "createdProjects", "localOnlyRepos", "missing", "skipped", "notes"];
+    private static readonly HashSet<string> Known = ["addedRepos", "linkedRepos", "createdProjects", "localOnlyRepos", "missing", "skipped", "notes", "remoteUpdates", "remoteConflicts"];
+
+    /// <summary>Remote refresh outcomes (WI-151 R7); the service masks every URL in their notes.</summary>
+    private static readonly (string Key, string Label)[] RemoteLists = [("remoteUpdates", "Remote updated"), ("remoteConflicts", "Remote conflict")];
 
     public static IReadOnlyList<string> Lines(JsonObject report)
     {
@@ -41,6 +44,14 @@ public static class ScanReportWriter
         if (Items(report, "skipped") is { Count: > 0 } skipped)
         {
             lines.Add($"Not git folders: {string.Join(", ", skipped)}");
+        }
+
+        foreach (var (key, label) in RemoteLists)
+        {
+            if (report[key] is JsonArray entries)
+            {
+                lines.AddRange(entries.OfType<JsonObject>().Select(entry => $"{label}: {entry["note"]?.ToString() ?? entry["project"]?.ToString() ?? ""}"));
+            }
         }
 
         lines.AddRange(Items(report, "notes"));

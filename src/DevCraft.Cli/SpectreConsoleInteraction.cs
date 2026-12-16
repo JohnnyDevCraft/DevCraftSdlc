@@ -72,6 +72,8 @@ public sealed class SpectreConsoleInteraction : IConsoleInteraction
         return TerminalGuiTextEditor.Edit(options);
     }
 
+    // Choices are operator data (names, held-record labels such as "Spec [Rejected, 1 attempt]"), never markup: the
+    // converter escapes what is shown, and the prompt still returns the raw string (WI-151 review iteration 2, B1).
     public string Select(string title, IReadOnlyList<string> choices)
     {
         DrawShell();
@@ -79,6 +81,7 @@ public sealed class SpectreConsoleInteraction : IConsoleInteraction
         return AnsiConsole.Prompt(
             new SelectionPrompt<string>()
                 .Title(Markup.Escape(title))
+                .UseConverter(Markup.Escape)
                 .AddChoices(choices));
     }
 
@@ -91,6 +94,7 @@ public sealed class SpectreConsoleInteraction : IConsoleInteraction
                 .Title(Markup.Escape(title))
                 .NotRequired()
                 .InstructionsText("[grey](Space to select, Enter to confirm)[/]")
+                .UseConverter(Markup.Escape)
                 .AddChoices(choices));
     }
 

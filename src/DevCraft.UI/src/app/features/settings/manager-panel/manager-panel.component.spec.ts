@@ -62,6 +62,8 @@ async function render(options: { settings?: ManagerSettings; status?: ManagerSta
     disconnectManager: vi.fn().mockResolvedValue({ ok: true, managerNotified: true, warning: null }),
     syncManager: vi.fn().mockResolvedValue({ ok: true }),
     reconcileManager: vi.fn().mockResolvedValue({ ok: true }),
+    managerHeld: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
+    managerCompleteness: vi.fn().mockResolvedValue({ types: [], projects: [] }),
   };
   const dialogs = { confirm: vi.fn().mockResolvedValue(true), error: vi.fn(), info: vi.fn() };
   await TestBed.configureTestingModule({

@@ -99,9 +99,12 @@ public sealed class ProjectsMenu(CliSession session, ProjectFlowsFactory flows)
         switch (choice)
         {
             case Edit:
-                if (Form($"Edit Project {project.Name}", project) is { } values)
+                if (Form($"Edit Project {project.Name}", project, withSwitch: true) is { } values)
                 {
-                    ProjectFieldSaver.Save(session, id, values, $"Project {values["name"]} saved.");
+                    string? sync = values.GetValueOrDefault(SyncWithoutRemoteKey);
+                    values.Remove(SyncWithoutRemoteKey);
+                    ProjectFieldSaver.Save(session, id, values, $"Project {values["name"]} saved.", reportUnchanged: sync is null);
+                    SaveSyncWithoutRemote(project, sync);
                 }
 
                 return true;
@@ -160,12 +163,42 @@ public sealed class ProjectsMenu(CliSession session, ProjectFlowsFactory flows)
         session.Report(session.Call(ct => session.Client.SetProjectAutoMergeAsync(project.Id, on, ct)), $"Automatic merge for {project.Name} is {(on ? "on" : "off")}.");
     }
 
+    /// <summary>
+    /// "Sync without a remote" (WI-151 TASK-076, R15), saved by its own call: the generic Project save never changes it.
+    /// <paramref name="value"/> is null when the form did not change it.
+    /// </summary>
+    private void SaveSyncWithoutRemote(Project project, string? value)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        bool? enabled = YesNo(value);
+        if (enabled is not { } on)
+        {
+            session.Console.WriteStatus("Sync without a remote: enter yes or no; it was not changed.");
+            return;
+        }
+
+        session.Report(session.Call(ct => session.Client.SetProjectSyncWithoutRemoteAsync(project.Id, on, ct)),
+            $"Sync without a remote for {project.Name} is {(on ? "on" : "off")}.");
+    }
+
+    private static bool? YesNo(string value) => value.Trim().ToLowerInvariant() switch
+    {
+        "yes" or "y" or "true" => true,
+        "no" or "n" or "false" => false,
+        _ => null,
+    };
+
     private static IEnumerable<string> Lines(Project project)
     {
         yield return $"Project: {project.Name}";
         yield return $"Remote URL: {(project.RemoteRepoUrl.Length == 0 ? "(none)" : project.RemoteRepoUrl)}";
         yield return $"Description: {(string.IsNullOrWhiteSpace(project.Description) ? "(none)" : project.Description)}";
         yield return $"Automatic merge: {(project.AutoMerge ? "on" : "off")}";
+        yield return $"Sync without a remote: {(project.SyncWithoutRemote ? "on" : "off")}";
         JsonObject json = new()
         {
             ["architecture"] = project.Architecture, ["discovery"] = project.Discovery, ["theme"] = project.Theme, ["design"] = project.Design,
@@ -179,14 +212,23 @@ public sealed class ProjectsMenu(CliSession session, ProjectFlowsFactory flows)
     }
 
     /// <summary>Name, remote URL and description, pre-filled; null when cancelled or the name is empty.</summary>
-    private Dictionary<string, string?>? Form(string title, Project current)
+    private const string SyncWithoutRemoteKey = "syncWithoutRemote";
+
+    private Dictionary<string, string?>? Form(string title, Project current, bool withSwitch = false)
     {
-        FieldEditResult result = session.Console.EditFields(new FieldEditOptions(title,
+        List<FieldEditField> fields =
         [
             new FieldEditField("name", "Name", current.Name, Required: true),
             new FieldEditField("remoteRepoUrl", "Remote URL", current.RemoteRepoUrl),
             new FieldEditField("description", "Description", current.Description ?? ""),
-        ]));
+        ];
+        string syncNow = current.SyncWithoutRemote ? "yes" : "no";
+        if (withSwitch)
+        {
+            fields.Add(new FieldEditField(SyncWithoutRemoteKey, "Sync without a remote (yes or no; sends a Project with no remote to DevCraft Manager)", syncNow));
+        }
+
+        FieldEditResult result = session.Console.EditFields(new FieldEditOptions(title, fields));
         if (!result.Saved)
         {
             return null;
@@ -199,11 +241,18 @@ public sealed class ProjectsMenu(CliSession session, ProjectFlowsFactory flows)
             return null;
         }
 
-        return new Dictionary<string, string?>
+        Dictionary<string, string?> values = new()
         {
             ["name"] = name,
             ["remoteRepoUrl"] = result.Values.GetValueOrDefault("remoteRepoUrl", "").Trim(),
             ["description"] = result.Values.GetValueOrDefault("description", "").Trim(),
         };
+        if (withSwitch && result.Values.GetValueOrDefault(SyncWithoutRemoteKey, syncNow).Trim() is { } sync
+            && !string.Equals(sync, syncNow, StringComparison.OrdinalIgnoreCase) && YesNo(sync) != current.SyncWithoutRemote)
+        {
+            values[SyncWithoutRemoteKey] = sync;
+        }
+
+        return values;
     }
 }

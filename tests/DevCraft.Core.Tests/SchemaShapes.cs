@@ -55,6 +55,10 @@ internal static class SchemaShapes
            select (15, column.Table, (string?)column.Name),
         .. from table in SchemaV15.Tables
            select (15, table, (string?)null),
+        .. from column in SchemaV16.Columns
+           select (16, column.Table, (string?)column.Name),
+        .. from table in SchemaV16.Tables
+           select (16, table, (string?)null),
     ];
 
     /// <summary>Indexes each schema version added after its data step; dropped before their columns.</summary>

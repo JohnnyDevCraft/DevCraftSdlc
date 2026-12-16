@@ -14,11 +14,22 @@ public static partial class ManagerSyncValidator
 {
     public const string RemoteUrlRequired = "Manager requires a remote repo URL (WI-129)";
 
+    /// <summary>An opted-in local-only Project waits until Manager offers <c>local-only-projects</c> (WI-151 R18).</summary>
+    public const string LocalOnlyNeedsUpgrade = "Manager must be upgraded to accept local-only projects";
+
     private const string WaitsPrefix = "Waits for a held ";
 
     /// <summary>The reason Manager would reject the record on its own fields, or null when it would accept it.</summary>
-    public static string? CheckOwn(object dto) => dto switch
+    public static string? CheckOwn(object dto) => CheckOwn(dto, ManagerSyncPolicy.None);
+
+    /// <summary>
+    /// As <see cref="CheckOwn(object)"/>, for this Manager's capabilities (WI-151 TASK-081): an opted-in local-only Project
+    /// is valid only when Manager offers <c>local-only-projects</c>, and is held for an upgrade otherwise.
+    /// </summary>
+    public static string? CheckOwn(object dto, ManagerSyncPolicy policy) => dto switch
     {
+        ProjectDto { LocalOnly: true } p => !policy.AcceptsLocalOnlyProjects ? LocalOnlyNeedsUpgrade
+            : Required("name", p.Name, ManagerSyncLimits.ProjectName),
         ProjectDto p => IsBlank(p.RemoteRepoUrl) ? RemoteUrlRequired
             : Required("name", p.Name, ManagerSyncLimits.ProjectName) ?? Max("remote repo url", p.RemoteRepoUrl, ManagerSyncLimits.RemoteRepoUrl),
         RepoGroupDto g => Required("name", g.Name, ManagerSyncLimits.RepoGroupName),
@@ -50,7 +61,7 @@ public static partial class ManagerSyncValidator
     /// from a Manager response (422, 413, repeated 5xx) and stays until the record changes.
     /// </summary>
     public static bool IsValidatorReason(string reason) =>
-        reason == RemoteUrlRequired || reason.StartsWith(WaitsPrefix, StringComparison.Ordinal) || OwnReasonPattern().IsMatch(reason);
+        reason == RemoteUrlRequired || reason == LocalOnlyNeedsUpgrade || reason.StartsWith(WaitsPrefix, StringComparison.Ordinal) || OwnReasonPattern().IsMatch(reason);
 
     private static string? Required(string field, string? value, int max) =>
         IsBlank(value) ? $"{field} is required" : Max(field, value, max);

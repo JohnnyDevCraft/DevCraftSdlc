@@ -109,7 +109,7 @@ public static class WorkItemEndpoints
         items.MapPost("/{id:guid}/dismiss-error", async (Guid id, DismissErrorRequest body, WorkItemOperations operations) =>
             ApiResults.From(await operations.DismissErrorAsync(id, body.ErrorAt, OperationContext.Operator)));
 
-        items.MapPost("", async (WorkItemRequest body, IDbContextFactory<DevCraftDbContext> factory, EventHub events) =>
+        items.MapPost("", async (WorkItemRequest body, IDbContextFactory<DevCraftDbContext> factory, IServiceProvider services, EventHub events) =>
         {
             if (string.IsNullOrWhiteSpace(body.Name))
             {
@@ -117,7 +117,7 @@ public static class WorkItemEndpoints
             }
 
             await using var db = await factory.CreateDbContextAsync();
-            var links = new WorkItemProjectWorkflow(db, SystemClock.Instance);
+            var links = LinkWorkflow(db, services);
             if (body.Projects is { Count: > 0 })
             {
                 var invalid = links.Validate(body.Projects);
@@ -139,7 +139,7 @@ public static class WorkItemEndpoints
             return Results.Created($"/api/workitems/{item.Id}", await SavedSummary(db, item));
         });
 
-        items.MapPut("/{id:guid}", async (Guid id, WorkItemRequest body, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
+        items.MapPut("/{id:guid}", async (Guid id, WorkItemRequest body, IDbContextFactory<DevCraftDbContext> factory, IServiceProvider services, EventHub events, TickCoordinator coordinator) =>
         {
             await using var db = await factory.CreateDbContextAsync();
             var item = await db.WorkItems.FirstOrDefaultAsync(w => w.Id == id);
@@ -151,7 +151,7 @@ public static class WorkItemEndpoints
             // The Project list first: a refusal or a needed confirmation leaves the other fields unsaved too.
             if (body.Projects is not null)
             {
-                var linked = new WorkItemProjectWorkflow(db, SystemClock.Instance).Replace(id, body.Projects, body.ConfirmProjects);
+                var linked = LinkWorkflow(db, services).Replace(id, body.Projects, body.ConfirmProjects);
                 if (!linked.Ok)
                 {
                     return ApiResults.From(linked);
@@ -166,22 +166,22 @@ public static class WorkItemEndpoints
             return Results.Ok(await SavedSummary(db, item));
         });
 
-        items.MapPost("/{id:guid}/projects", async (Guid id, ProjectLinkBody body, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
+        items.MapPost("/{id:guid}/projects", async (Guid id, ProjectLinkBody body, IDbContextFactory<DevCraftDbContext> factory, IServiceProvider services, EventHub events, TickCoordinator coordinator) =>
         {
             await using var db = await factory.CreateDbContextAsync();
-            return Linked(id, new WorkItemProjectWorkflow(db, SystemClock.Instance).Add(id, body.ProjectId, body.Writes, body.Confirm), events, coordinator);
+            return Linked(id, LinkWorkflow(db, services).Add(id, body.ProjectId, body.Writes, body.Confirm), events, coordinator);
         });
 
-        items.MapPut("/{id:guid}/projects/{projectId:guid}", async (Guid id, Guid projectId, ProjectWritesBody body, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
+        items.MapPut("/{id:guid}/projects/{projectId:guid}", async (Guid id, Guid projectId, ProjectWritesBody body, IDbContextFactory<DevCraftDbContext> factory, IServiceProvider services, EventHub events, TickCoordinator coordinator) =>
         {
             await using var db = await factory.CreateDbContextAsync();
-            return Linked(id, new WorkItemProjectWorkflow(db, SystemClock.Instance).SetWrites(id, projectId, body.Writes, body.Confirm), events, coordinator);
+            return Linked(id, LinkWorkflow(db, services).SetWrites(id, projectId, body.Writes, body.Confirm), events, coordinator);
         });
 
-        items.MapDelete("/{id:guid}/projects/{projectId:guid}", async (Guid id, Guid projectId, bool? confirm, IDbContextFactory<DevCraftDbContext> factory, EventHub events, TickCoordinator coordinator) =>
+        items.MapDelete("/{id:guid}/projects/{projectId:guid}", async (Guid id, Guid projectId, bool? confirm, IDbContextFactory<DevCraftDbContext> factory, IServiceProvider services, EventHub events, TickCoordinator coordinator) =>
         {
             await using var db = await factory.CreateDbContextAsync();
-            return Linked(id, new WorkItemProjectWorkflow(db, SystemClock.Instance).Remove(id, projectId, confirm == true), events, coordinator);
+            return Linked(id, LinkWorkflow(db, services).Remove(id, projectId, confirm == true), events, coordinator);
         });
 
         items.MapPost("/{id:guid}/ready", async (Guid id, WorkItemOperations operations) =>
@@ -362,4 +362,8 @@ public static class WorkItemEndpoints
         runs.Count,
         ActiveRunLabel(runs),
         projects);
+
+    /// <summary>The link workflow with the service's Git reader and log, so a new Writes link refreshes its Project's remote (WI-151 R1, R7).</summary>
+    private static WorkItemProjectWorkflow LinkWorkflow(DevCraftDbContext db, IServiceProvider services) =>
+        new(db, SystemClock.Instance, services.GetRequiredService<DevCraft.Core.Git.ILocalGit>(), services.GetRequiredService<DevCraft.Core.Logging.IServiceActivityLog>());
 }

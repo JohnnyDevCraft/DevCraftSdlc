@@ -17,7 +17,7 @@ internal sealed class ManagerSyncCycleHarness
         Settings = new ManagerSyncSettingsStore(db, new ManagerOriginChange(Secrets, db.Clock), db.Clock);
         States = new ManagerSyncStateStore(db, db.Clock);
         Directives = new RecordingDirectiveProcessor(Api.Calls);
-        Capabilities = new ManagerCapabilityRefresher(Api, States, Notifier, db.Clock);
+        Capabilities = new ManagerCapabilityRefresher(Api, States, Notifier, db.Clock, db.Store());
         Cycle = new ManagerSyncCycle(
             Settings,
             States,
@@ -33,7 +33,8 @@ internal sealed class ManagerSyncCycleHarness
             new ManagerErrorRedactor(ManagerSyncGraph.HomeFolder, ManagerSyncGraph.DataFolder),
             Notifier,
             Log,
-            db.Clock);
+            db.Clock,
+            Engine.Store);
     }
 
     public ManagerSyncDb Db { get; }

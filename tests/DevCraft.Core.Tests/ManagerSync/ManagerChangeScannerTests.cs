@@ -208,13 +208,13 @@ public class ManagerChangeScannerTests
     public async Task ScanOneInheritsAStoredParentHold()
     {
         using var db = new ManagerSyncDb();
-        var tree = db.AddTree("Local", "", 1);
+        var tree = db.AddTree("Local", ManagerSyncValidatorTests.OverLongRemote, 1);
         var scanner = db.Scanner();
         await scanner.ScanAsync();
 
         db.Write(context => context.Features.Single(f => f.Id == tree.Feature.Id).Name = "Renamed");
         var single = await scanner.ScanOneAsync(ManagerSyncEntityType.Features, tree.Feature.Id);
 
-        Assert.Equal(DevCraft.Core.ManagerSync.ManagerSyncValidator.RemoteUrlRequired, single!.HeldReason);
+        Assert.StartsWith("Waits for a held project: remote repo url exceeds", single!.HeldReason, StringComparison.Ordinal);
     }
 }

@@ -10,6 +10,25 @@ public sealed partial class LocalGit : ILocalGit
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
 
+    /// <summary>The origin read's own limit: a copy on a stalled volume must not hold up a tick or a rescan (WI-151 AN-05).</summary>
+    public static readonly TimeSpan DefaultOriginTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly TimeSpan _originTimeout;
+    private readonly Func<string, TimeSpan, string[], (int ExitCode, string Output)> _originRunner;
+
+    public LocalGit()
+        : this(DefaultOriginTimeout)
+    {
+    }
+
+    /// <param name="originTimeout">The limit for each of the two origin reads.</param>
+    /// <param name="originRunner">Runs Git for the origin reads; tests replace it to count processes.</param>
+    public LocalGit(TimeSpan originTimeout, Func<string, TimeSpan, string[], (int ExitCode, string Output)>? originRunner = null)
+    {
+        _originTimeout = originTimeout;
+        _originRunner = originRunner ?? ((path, timeout, arguments) => GitInspector.Run(path, timeout, ReadEnvironment, arguments));
+    }
+
     private static readonly Dictionary<string, string> ReadEnvironment = new()
     {
         ["GIT_OPTIONAL_LOCKS"] = "0",
@@ -27,6 +46,30 @@ public sealed partial class LocalGit : ILocalGit
         }
 
         return new RemotesResult(true, [.. Lines(output)], null);
+    }
+
+    public OriginResult Origin(string path)
+    {
+        if (!System.IO.Path.IsPathRooted(path) || !Directory.Exists(path))
+        {
+            return OriginResult.Unavailable("The working copy folder does not exist.");
+        }
+
+        // Two reads, so nothing depends on Git's exit code or (localized) message for a missing remote (WI-151 TEST-002).
+        var (listed, names) = _originRunner(path, _originTimeout, ["remote"]);
+        if (listed != 0)
+        {
+            return OriginResult.Unavailable("Git could not read the repository's remotes.");
+        }
+
+        if (!Lines(names).Contains("origin", StringComparer.Ordinal))
+        {
+            return OriginResult.NoOrigin;
+        }
+
+        var (read, url) = _originRunner(path, _originTimeout, ["remote", "get-url", "origin"]);
+        var first = read == 0 ? Lines(url).FirstOrDefault() : null;
+        return first is null ? OriginResult.Unavailable("Git could not read the origin URL.") : OriginResult.Found(first);
     }
 
     public BaseResult ResolveLocalBase(string path, string? configuredBase)

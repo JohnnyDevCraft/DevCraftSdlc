@@ -124,6 +124,16 @@ const EMPTY_LINKS: ProjectLinks = { standardIds: [], architectureIds: [], govern
               />
               <p class="muted small">Saved at once. The master switch in Settings must be on too.</p>
             </section>
+            <section data-project-sync-without-remote>
+              <dc-auto-merge-switch
+                name="projectSyncWithoutRemote"
+                label="Sync without a remote"
+                [enabled]="m['syncWithoutRemote'] === true"
+                [save]="saveSyncWithoutRemote"
+                (changed)="syncWithoutRemoteChanged($event)"
+              />
+              <p class="muted small">Saved at once. On, this project is sent to DevCraft Manager even with no remote, when Manager accepts local-only projects. Off, it and everything under it stay on this computer.</p>
+            </section>
           }
           <dc-field-form [fields]="fields" [model]="m" />
           <div class="links-grid">
@@ -210,6 +220,16 @@ export class ProjectsComponent {
     const id = this.model()?.['id'];
     this.model.update((m) => (m ? { ...m, autoMerge: enabled } : m));
     this.projects.update((all) => all.map((p) => (p.id === id ? { ...p, autoMerge: enabled } : p)));
+  }
+
+  protected readonly saveSyncWithoutRemote = (enabled: boolean) =>
+    this.api.setProjectSyncWithoutRemote(String(this.model()?.['id']), enabled);
+
+  /** Like the merge switch: only this value changes, here and in the list (WI-151 TASK-077). */
+  protected syncWithoutRemoteChanged(enabled: boolean): void {
+    const id = this.model()?.['id'];
+    this.model.update((m) => (m ? { ...m, syncWithoutRemote: enabled } : m));
+    this.projects.update((all) => all.map((p) => (p.id === id ? { ...p, syncWithoutRemote: enabled } : p)));
   }
 
   protected async save(): Promise<void> {

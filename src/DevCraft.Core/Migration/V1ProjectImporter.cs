@@ -104,10 +104,13 @@ public sealed class V1ProjectImporter(DevCraftDbContext db, string? homeFolder =
                       ?? db.Projects.AsEnumerable().FirstOrDefault(p => string.Equals(p.Name.Trim(), source.Name.Trim(), StringComparison.OrdinalIgnoreCase));
         if (project is not null)
         {
+            FillBlankRemote(project, remote);
             return project;
         }
 
-        project = new Project { Id = id, Name = source.Name, RemoteRepoUrl = remote };
+        // A V1 index remote that is not a repository address is never stored (security review L1); the Project starts blank.
+        var stored = remote.Length > 0 && Git.StoredRemoteUrl.IsRepositoryAddress(remote) ? Git.StoredRemoteUrl.Clean(remote) : "";
+        project = new Project { Id = id, Name = source.Name, RemoteRepoUrl = stored };
         var devcraft = source.WorkingCopies.Select(c => Path.Combine(c, ".devcraft")).FirstOrDefault(Directory.Exists);
         if (devcraft is not null)
         {
@@ -236,7 +239,7 @@ public sealed class V1ProjectImporter(DevCraftDbContext db, string? homeFolder =
             Status = status == FeatureStatus.Complete ? WorkItemStatus.Complete : status == FeatureStatus.Canceled ? WorkItemStatus.Canceled : WorkItemStatus.InProgress,
             AutomationLevel = AutomationLevel.None,
         };
-        item.Projects.Add(new WorkItemProject { ProjectId = project.Id, Writes = true });
+        item.Projects.Add(Workflow.WorkItemProjectLinkFactory.Create(db, item.Id, project.Id, writes: true));
 
         var imported = new Feature
         {
@@ -409,6 +412,25 @@ public sealed class V1ProjectImporter(DevCraftDbContext db, string? homeFolder =
         var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         static string Trim(string p) => p.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return string.Equals(Trim(Path.GetFullPath(Expand(a))), Trim(Path.GetFullPath(b)), comparison);
+    }
+
+    /// <summary>
+    /// Fills a blank remote through the shared refresh rules, fed with the V1 index remote (no Git read); a stored value is
+    /// never overwritten (WI-151 R6, AN-14).
+    /// </summary>
+    private void FillBlankRemote(Project project, string remote)
+    {
+        if (remote.Length == 0 || !string.IsNullOrWhiteSpace(project.RemoteRepoUrl))
+        {
+            return;
+        }
+
+        var others = db.Projects.Local.Where(p => p.Id != project.Id).Select(p => new Git.ProjectRemote(p.Name, p.RemoteRepoUrl)).ToList();
+        var outcome = new Git.RemoteRefreshDecision().Decide(project.RemoteRepoUrl ?? "", [Git.OriginResult.Found(remote)], others);
+        if (outcome.Changes)
+        {
+            project.RemoteRepoUrl = outcome.StoredValue;
+        }
     }
 
     private static string NormalizeRemote(string? remote)

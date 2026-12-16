@@ -5,72 +5,38 @@ namespace DevCraft.Core.Tests;
 
 internal static class GitFixture
 {
+    /// <summary>A real repository (so Git itself reports its origin), with <paramref name="origin"/> as its origin when given.</summary>
     public static string Repo(string parent, string folder, string? origin)
     {
         var path = Path.Combine(parent, folder);
-        Directory.CreateDirectory(Path.Combine(path, ".git"));
-        var config = "[core]\n\trepositoryformatversion = 0\n\tbare = false\n";
+        Directory.CreateDirectory(path);
+        Git(path, "init", "-q", "-b", "main");
         if (origin is not null)
         {
-            config += $"[remote \"origin\"]\n\turl = {origin}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n";
+            Git(path, "remote", "add", "origin", origin);
         }
 
-        File.WriteAllText(Path.Combine(path, ".git", "config"), config + "[branch \"main\"]\n\tremote = origin\n");
         return path;
     }
-}
 
-public class GitConfigOriginReaderTests
-{
-    [Fact]
-    public async Task Reads_OriginUrl()
+    public static void Git(string path, params string[] arguments)
     {
-        using var directory = new TestDirectory();
-        var repo = GitFixture.Repo(directory.Path, "api", "git@github.com:acme/api.git");
-        var shell = new FakeShellRunner();
+        var info = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = path, RedirectStandardOutput = true, RedirectStandardError = true };
+        info.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+        info.Environment["GIT_CONFIG_GLOBAL"] = Path.Combine(path, ".no-global-config");
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
 
-        Assert.Equal("git@github.com:acme/api.git", await new GitConfigOriginReader(shell).ReadAsync(repo));
-        Assert.Empty(shell.Calls);
-    }
-
-    [Fact]
-    public async Task Worktree_FollowsGitdirAndCommondir()
-    {
-        using var directory = new TestDirectory();
-        var main = GitFixture.Repo(directory.Path, "main", "https://github.com/acme/api.git");
-        var worktreeGitDir = Path.Combine(main, ".git", "worktrees", "feature");
-        Directory.CreateDirectory(worktreeGitDir);
-        File.WriteAllText(Path.Combine(worktreeGitDir, "commondir"), "../..\n");
-        var worktree = Path.Combine(directory.Path, "feature");
-        Directory.CreateDirectory(worktree);
-        File.WriteAllText(Path.Combine(worktree, ".git"), $"gitdir: {worktreeGitDir}\n");
-
-        Assert.Equal("https://github.com/acme/api.git", await new GitConfigOriginReader(new FakeShellRunner()).ReadAsync(worktree));
-    }
-
-    [Fact]
-    public async Task NoOrigin_ReturnsNull()
-    {
-        using var directory = new TestDirectory();
-        var repo = GitFixture.Repo(directory.Path, "local", null);
-        var shell = new FakeShellRunner();
-
-        Assert.Null(await new GitConfigOriginReader(shell).ReadAsync(repo));
-        Assert.Empty(shell.Calls);
-    }
-
-    [Fact]
-    public async Task Malformed_FallsBackToShell()
-    {
-        using var directory = new TestDirectory();
-        var repo = Path.Combine(directory.Path, "odd");
-        Directory.CreateDirectory(repo);
-        File.WriteAllText(Path.Combine(repo, ".git"), "garbage");
-        var shell = new FakeShellRunner();
-        shell.Enqueue(0, "https://github.com/acme/odd.git\n");
-
-        Assert.Equal("https://github.com/acme/odd.git", await new GitConfigOriginReader(shell).ReadAsync(repo));
-        Assert.Contains("remote get-url origin", Assert.Single(shell.Calls).Command);
+        using var process = System.Diagnostics.Process.Start(info)!;
+        var error = process.StandardError.ReadToEndAsync();
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"git {string.Join(' ', arguments)} failed: {error.Result}");
+        }
     }
 }
 
@@ -86,8 +52,130 @@ public class RepoGroupScannerTests
         return (group, path);
     }
 
-    private static Task<RepoScanReport> Scan(Data.DevCraftDbContext db, RepoGroup group) =>
-        new RepoGroupScanner(db, new GitConfigOriginReader(new FakeShellRunner())).ScanAsync(group.Id);
+    private static Task<RepoScanReport> Scan(Data.DevCraftDbContext db, RepoGroup group, Logging.IServiceActivityLog? log = null) =>
+        new RepoGroupScanner(db, new Core.Git.LocalGit(), log).ScanAsync(group.Id);
+
+    private static Project ExistingCopy(Data.DevCraftDbContext db, RepoGroup group, string folder, string stored)
+    {
+        var project = new Project { Name = folder, RemoteRepoUrl = stored };
+        db.Projects.Add(project);
+        db.Repos.Add(new Repo { Project = project, RepoGroup = group, FolderName = folder });
+        db.SaveChanges();
+        return project;
+    }
+
+    [Fact]
+    public async Task RescanFillsBlankRemoteOfExistingCopy()
+    {
+        using var directory = new TestDirectory();
+        using var db = directory.CreateContext();
+        var (group, path) = Group(directory, db);
+        GitFixture.Repo(path, "ShipSimV2", "https://github.com/JohnnyDevCraft/ShipSimV2.git");
+        var project = ExistingCopy(db, group, "ShipSimV2", "");
+
+        var report = await Scan(db, group);
+
+        using var reread = directory.CreateContext();
+        Assert.Equal("https://github.com/JohnnyDevCraft/ShipSimV2.git", reread.Projects.Single(p => p.Id == project.Id).RemoteRepoUrl);
+        var update = Assert.Single(report.RemoteUpdates);
+        Assert.Equal(("ShipSimV2", "Fill"), (update.Project, update.Kind));
+        Assert.Empty(report.RemoteConflicts);
+        Assert.Equal(1, report.Existing);
+    }
+
+    [Fact]
+    public async Task RescanReportsConflictAndKeepsValue()
+    {
+        using var directory = new TestDirectory();
+        using var db = directory.CreateContext();
+        var (group, path) = Group(directory, db);
+        GitFixture.Repo(path, "api", "https://github.com/acme/api-renamed.git");
+        var project = ExistingCopy(db, group, "api", "https://github.com/acme/api.git");
+
+        var report = await Scan(db, group);
+
+        using var reread = directory.CreateContext();
+        Assert.Equal("https://github.com/acme/api.git", reread.Projects.Single(p => p.Id == project.Id).RemoteRepoUrl);
+        var conflict = Assert.Single(report.RemoteConflicts);
+        Assert.Equal("Conflict", conflict.Kind);
+        Assert.Contains("api-renamed", conflict.Note, StringComparison.Ordinal);
+        Assert.Empty(report.RemoteUpdates);
+    }
+
+    [Fact]
+    public async Task RescanNewProjectStoresNoCredentials()
+    {
+        using var directory = new TestDirectory();
+        using var db = directory.CreateContext();
+        var (group, path) = Group(directory, db);
+        GitFixture.Repo(path, "secret", "https://user:hunter2token@github.com/acme/secret.git");
+        var log = new ManagerSync.ManagerSyncCapturingLog();
+
+        var report = await Scan(db, group, log);
+
+        using var reread = directory.CreateContext();
+        Assert.Equal("https://github.com/acme/secret.git", reread.Projects.Single().RemoteRepoUrl);
+        Assert.DoesNotContain("hunter2token", System.Text.Json.JsonSerializer.Serialize(report), StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2token", log.AllText(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// WI-151 review iteration 3, S1 (security L1, the store half): a new copy whose origin is not a repository address (set
+    /// straight in <c>.git/config</c>, because <c>git remote add</c> refuses option-like values) creates a blank, local-only
+    /// Project named after its folder, and the refusal is reported once as a conflict.
+    /// </summary>
+    [Theory]
+    [InlineData("--upload-pack=touch /tmp/x")]
+    [InlineData("-uhost:a/b")]
+    public async Task RescanNewProjectNeverStoresAnOptionLikeOrigin(string origin)
+    {
+        using var directory = new TestDirectory();
+        using var db = directory.CreateContext();
+        var (group, path) = Group(directory, db);
+        var copy = GitFixture.Repo(path, "dropped", origin: null);
+        File.AppendAllText(Path.Combine(copy, ".git", "config"), $"[remote \"origin\"]\n\turl = {origin}\n");
+
+        var report = await Scan(db, group);
+
+        using var reread = directory.CreateContext();
+        var project = reread.Projects.Single();
+        Assert.Equal("", project.RemoteRepoUrl);
+        Assert.Equal("dropped", project.Name);
+        Assert.Equal(["dropped"], report.CreatedProjects);
+        Assert.Equal(["dropped"], report.LocalOnlyRepos);
+        var conflict = Assert.Single(report.RemoteConflicts);
+        Assert.Equal("UnsafeOrigin", conflict.Kind);
+        Assert.Empty(report.RemoteUpdates);
+
+        // A second rescan keeps it blank and reports the refusal again, once.
+        var again = await Scan(db, group);
+        Assert.Equal("", directory.CreateContext().Projects.Single().RemoteRepoUrl);
+        Assert.Single(again.RemoteConflicts);
+    }
+
+    [Fact]
+    public async Task RescanContinuesWhenOneCopyFails()
+    {
+        using var directory = new TestDirectory();
+        using var db = directory.CreateContext();
+        var (group, path) = Group(directory, db);
+        GitFixture.Repo(path, "a", "https://github.com/acme/a.git");
+        var broken = GitFixture.Repo(path, "b", "https://github.com/acme/b.git");
+        GitFixture.Repo(path, "c", "https://github.com/acme/c.git");
+        File.WriteAllText(Path.Combine(broken, ".git", "config"), "[core\n\tbroken = = =\n[[[");
+        var a = ExistingCopy(db, group, "a", "");
+        var b = ExistingCopy(db, group, "b", "");
+        var c = ExistingCopy(db, group, "c", "");
+
+        var report = await Scan(db, group);
+
+        using var reread = directory.CreateContext();
+        Assert.Equal("https://github.com/acme/a.git", reread.Projects.Single(p => p.Id == a.Id).RemoteRepoUrl);
+        Assert.Equal("", reread.Projects.Single(p => p.Id == b.Id).RemoteRepoUrl);
+        Assert.Equal("https://github.com/acme/c.git", reread.Projects.Single(p => p.Id == c.Id).RemoteRepoUrl);
+        Assert.Equal(2, report.RemoteUpdates.Count);
+        Assert.Equal(3, report.Existing);
+    }
 
     [Fact]
     public async Task Scan_ImmediateChildrenOnly_IgnoresNested_AndNonGitFolders()

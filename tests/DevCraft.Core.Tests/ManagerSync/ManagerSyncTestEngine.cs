@@ -17,7 +17,7 @@ internal sealed class ManagerSyncTestEngine
         Store = db.Store();
         Outbox = new ManagerOutbox(db, ManagerSyncGraph.Mapper(), db.Clock);
         Runner = new ManagerSessionRunner(Api, new ManagerBatchBuilder(), Store, Tracker);
-        Pusher = new ManagerSyncPusher(Outbox, Runner, Tracker);
+        Pusher = new ManagerSyncPusher(Outbox, Runner, Tracker, new ManagerCoverageCheck(Api, db));
     }
 
     public ManagerSyncDb Db { get; }

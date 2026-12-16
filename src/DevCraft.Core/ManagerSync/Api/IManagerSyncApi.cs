@@ -49,4 +49,10 @@ public interface IManagerSyncApi
 
     /// <summary><c>POST /api/v1/directives/{id}/events</c>. Always 201; a repeated source event id changes nothing.</summary>
     Task<ManagerSyncResult<ManagerSyncDirectiveEventResult>> SendDirectiveEventAsync(ManagerSyncCallContext context, Guid directiveId, ManagerSyncDirectiveEvent directiveEvent, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One page of <c>GET /api/v1/sync/inventory</c> for one entity type (wire name), after <paramref name="cursor"/>; only
+    /// when Manager advertises <c>sync-inventory</c> (WI-151).
+    /// </summary>
+    Task<ManagerSyncResult<ManagerSyncInventoryPage>> GetInventoryAsync(ManagerSyncCallContext context, string entityType, string? cursor, CancellationToken cancellationToken = default);
 }

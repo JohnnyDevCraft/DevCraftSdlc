@@ -19,6 +19,8 @@ public sealed class LocalOnlyProbeTests : IDisposable
         private readonly FakeLocalGit _inner = new() { RemotesAnswer = new RemotesResult(true, [], null) };
         public int RemoteReads { get; private set; }
         public RemotesResult Remotes(string path) { RemoteReads++; return _inner.Remotes(path); }
+
+        public OriginResult Origin(string path) => _inner.Origin(path);
         public BaseResult ResolveLocalBase(string path, string? configuredBase) => _inner.ResolveLocalBase(path, configuredBase);
         public string? Tip(string path, string reference) => null;
         public string? MergeBase(string path, string left, string right) => null;

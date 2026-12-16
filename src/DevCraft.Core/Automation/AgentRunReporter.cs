@@ -453,7 +453,7 @@ public sealed class AgentRunReporter(DevCraftDbContext db, IClock clock)
             var link = links.FirstOrDefault(l => l.ProjectId == projectId);
             if (link is null)
             {
-                db.WorkItemProjects.Add(new WorkItemProject { WorkItemId = workItemId, ProjectId = projectId, Writes = writes, AddedBy = ProjectLinkSource.Agent });
+                db.WorkItemProjects.Add(Workflow.WorkItemProjectLinkFactory.Create(db, workItemId, projectId, writes, ProjectLinkSource.Agent));
             }
             else if (link.Writes && !writes)
             {

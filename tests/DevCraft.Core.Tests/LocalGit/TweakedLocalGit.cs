@@ -19,6 +19,8 @@ public sealed class TweakedLocalGit : ILocalGit
 
     public RemotesResult Remotes(string path) => _inner.Remotes(path);
 
+    public OriginResult Origin(string path) => _inner.Origin(path);
+
     public BaseResult ResolveLocalBase(string path, string? configuredBase) => _inner.ResolveLocalBase(path, configuredBase);
 
     public string? Tip(string path, string reference) => _inner.Tip(path, reference);

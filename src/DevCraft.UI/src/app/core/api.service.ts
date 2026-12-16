@@ -27,6 +27,13 @@ import {
   ManagerSettingsRequest,
   ManagerSettingsSaveResponse,
   ManagerStatus,
+  ManagerActionCount,
+  ManagerCompleteness,
+  ManagerHeldPage,
+  ManagerHeldQuery,
+  ManagerHeldRetryRequest,
+  ManagerResendCandidates,
+  ManagerResendRequest,
   ProjectImportResult,
   ProjectLinks,
   FeatureMoveTarget,
@@ -160,6 +167,11 @@ export class ApiService {
     return this.put(`/api/projects/${id}/auto-merge`, { enabled });
   }
 
+  /** A Project's "Sync without a remote" switch (WI-151 R15); only this call changes it. */
+  setProjectSyncWithoutRemote(id: string, enabled: boolean): Promise<unknown> {
+    return this.put(`/api/projects/${id}/sync-without-remote`, { enabled });
+  }
+
   /** DevCraft Announce status (WI-140 R9.2). */
   announceStatus(): Promise<AnnounceStatus> {
     return this.get('/api/announce/status');
@@ -242,6 +254,31 @@ export class ApiService {
   /** Requests a reconciliation; 409 until Manager publishes the safe-full-sync capability. */
   reconcileManager(): Promise<{ ok: boolean }> {
     return this.post('/api/manager/reconcile');
+  }
+
+  /** One page of the held list (WI-151 TASK-104); stored values only. */
+  managerHeld(query: ManagerHeldQuery = {}): Promise<ManagerHeldPage> {
+    const params = Object.entries(query)
+      .filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '')
+      .map(([key, value]) => `${key}=${encodeURIComponent(String(value).trim())}`);
+    return this.get('/api/manager/held' + (params.length ? '?' + params.join('&') : ''));
+  }
+
+  managerCompleteness(): Promise<ManagerCompleteness> {
+    return this.get('/api/manager/completeness');
+  }
+
+  retryManagerHeld(body: ManagerHeldRetryRequest): Promise<ManagerActionCount> {
+    return this.post('/api/manager/held/retry', body);
+  }
+
+  resendManager(body: ManagerResendRequest): Promise<ManagerActionCount> {
+    return this.post('/api/manager/resend', body);
+  }
+
+  /** Reads DevCraft Manager's inventory: only when the operator asks for it. */
+  managerResendCandidates(): Promise<ManagerResendCandidates> {
+    return this.get('/api/manager/resend-candidates');
   }
 
   // ---- board & features ------------------------------------------------------------------------------------------

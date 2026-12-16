@@ -70,6 +70,7 @@ public static class ManagerSyncServiceCollectionExtensions
         services.AddSingleton(_ => new ManagerBatchBuilder());
         services.AddSingleton<ManagerBatchFailureTracker>();
         services.AddSingleton<ManagerSessionRunner>();
+        services.AddSingleton<ManagerCoverageCheck>();
         services.AddSingleton<ManagerSyncPusher>();
         services.AddSingleton(sp => new ManagerEpochGuard(
             sp.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<DevCraft.Core.Data.DevCraftDbContext>>(),
@@ -77,6 +78,11 @@ public static class ManagerSyncServiceCollectionExtensions
             sp.GetRequiredService<DevCraft.Core.IClock>()));
         services.AddSingleton<ManagerSyncActivityCounter>();
         services.AddSingleton<ManagerCapabilityRefresher>();
+        services.AddSingleton<ManagerHoldRetry>();
+        services.AddSingleton<ManagerResend>();
+        services.AddSingleton<ManagerInventoryReader>();
+        services.AddSingleton<ManagerHeldRecordQuery>();
+        services.AddSingleton<ManagerCompletenessReader>();
         services.TryAddSingleton<IManagerDirectiveProcessor, NoOpManagerDirectiveProcessor>();
         services.AddSingleton<IManagerSyncCycle, ManagerSyncCycle>();
         services.AddSingleton<ManagerSyncWakeup>();

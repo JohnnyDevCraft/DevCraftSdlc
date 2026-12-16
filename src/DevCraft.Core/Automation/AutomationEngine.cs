@@ -492,11 +492,15 @@ public sealed partial class AutomationEngine(
                 continue;
             }
 
+            // Every linked Project's remote is current before the first Feature exists (WI-151 R1); never blocks (R4).
+            var linked = links.Select(l => l.ProjectId).ToHashSet();
+            new Git.ProjectRemoteRefresher(db, _local, _log).Refresh(db.Projects.Where(p => linked.Contains(p.Id)).ToList(), "Work Item Init");
+
             foreach (var planned in plan.Features)
             {
                 var feature = new Feature
                 {
-                    Name = planned.Name.Trim(),
+                    Name = ManagerSync.ManagerNameLimit.Shorten(planned.Name.Trim()),
                     Description = planned.Description ?? "",
                     ProjectId = planned.ProjectId,
                     WorkItemId = item.Id,

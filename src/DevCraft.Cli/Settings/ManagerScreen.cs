@@ -23,6 +23,9 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
     public const string ReconcileChoice = "Reconcile";
     public const string EditSettingsChoice = "Edit settings";
     public const string DirectivesChoice = "Remote directives (opt-in)";
+    public const string HeldChoice = "Held records";
+    public const string CompletenessChoice = "Completeness";
+    public const string ResendChoice = "Resend records";
     public const string Back = "Back";
 
     /// <summary>The capability Manager publishes once full and reconciliation sessions are safe (D4).</summary>
@@ -56,7 +59,7 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
     private const int MaxInterval = 86400;
 
     public static readonly IReadOnlyList<string> Choices =
-        [ConnectChoice, DisconnectChoice, SyncNowChoice, ReconcileChoice, EditSettingsChoice, DirectivesChoice, Back];
+        [ConnectChoice, DisconnectChoice, SyncNowChoice, ReconcileChoice, HeldChoice, CompletenessChoice, ResendChoice, EditSettingsChoice, DirectivesChoice, Back];
 
     public void Run()
     {
@@ -101,6 +104,15 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
                 case DirectivesChoice:
                     ToggleDirectives();
                     break;
+                case HeldChoice:
+                    new ManagerHeldScreen(session).Run();
+                    break;
+                case CompletenessChoice:
+                    ShowCompleteness();
+                    break;
+                case ResendChoice:
+                    new ManagerResendScreen(session).Run();
+                    break;
                 default:
                     return;
             }
@@ -120,6 +132,18 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
             $"Remote directives: {OnOff(status.DirectivesEnabled)} here, {OnOff(status.ServerDirectivesEnabled)} in Manager",
             status.Capabilities.Contains(SafeFullSyncCapability) ? "Reconcile: available" : $"Reconcile: {ReconcileUnavailable}",
         ];
+
+        if (status.LastCycleOutcome != ManagerCycleOutcome.None)
+        {
+            // Partial is its own state: connected, but something was held, paused or not processed (WI-151 TASK-105).
+            string reason = string.IsNullOrWhiteSpace(status.LastCycleReason) ? "" : $" - {status.LastCycleReason}";
+            lines.Add($"Last sync: {status.LastCycleOutcome}{reason}{(status.LastCycleAt is { } cycleAt ? $" ({cycleAt.ToLocalTime():g})" : "")}");
+        }
+
+        if (status.ExcludedRecordCount > 0)
+        {
+            lines.Add($"Kept on this computer (local-only): {status.ExcludedRecordCount}");
+        }
 
         if (status.IsCustomOrigin)
         {
@@ -150,6 +174,32 @@ public sealed class ManagerScreen(CliSession session, IBrowserLauncher browser, 
 
         return lines;
     }
+
+    /// <summary>Completeness per entity type and per Project (WI-151 TASK-105, R21).</summary>
+    public void ShowCompleteness()
+    {
+        ApiResult<ManagerCompletenessView> loaded = session.Call(ct => session.Client.GetManagerCompletenessAsync(ct));
+        if (!loaded.IsSuccess || loaded.Value is null)
+        {
+            session.Report(loaded);
+            return;
+        }
+
+        session.Console.WriteStatus("By type:");
+        foreach (ManagerCompletenessRowView row in loaded.Value.Types)
+        {
+            session.Console.WriteStatus(CompletenessLine(row));
+        }
+
+        session.Console.WriteStatus("By Project:");
+        foreach (ManagerCompletenessRowView row in loaded.Value.Projects)
+        {
+            session.Console.WriteStatus(CompletenessLine(row));
+        }
+    }
+
+    public static string CompletenessLine(ManagerCompletenessRowView row) =>
+        $"  {row.Name ?? row.EntityType?.ToString() ?? row.ProjectId?.ToString()}: {row.Acknowledged} on Manager, {row.Pending} pending, {row.Held} held, {row.Excluded} kept on this computer";
 
     /// <summary>Starts the sign-in, opens the browser and waits until the service reports Connected or a failure.</summary>
     public SignInOutcome Connect()

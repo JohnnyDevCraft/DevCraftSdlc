@@ -9,7 +9,8 @@ namespace DevCraft.Core.ManagerSync;
 /// Turns <c>ManagerSyncRecords</c> rows into records ready to send, with their DTO read through the same
 /// <see cref="ManagerSyncReader"/> path the scanner hashes. A live row whose current DTO no longer matches its stored hash
 /// changed after the scan; it is left for the next scan to give it a new revision, so data and revision always agree.
-/// A live record held for a 5xx whose retry window has ended is included as a probe (PR #8 review 3, item 1).
+/// A live record held for a 5xx whose retry window has ended is included as a probe (PR #8 review 3, item 1). Excluded
+/// rows are never read (WI-151 TASK-080).
 /// </summary>
 public sealed class ManagerOutbox(IDbContextFactory<DevCraftDbContext> factory, ManagerSyncMapper mapper, IClock clock)
 {
@@ -26,25 +27,27 @@ public sealed class ManagerOutbox(IDbContextFactory<DevCraftDbContext> factory, 
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var rows = await db.ManagerSyncRecords.AsNoTracking()
-            .Where(r => r.HeldReason == null && (r.AcknowledgedRevision == null || r.Revision > r.AcknowledgedRevision))
+            .Where(r => r.HeldReason == null && !r.Excluded && (r.AcknowledgedRevision == null || r.Revision > r.AcknowledgedRevision))
             .ToListAsync(cancellationToken);
-        return await ToOutgoingAsync(db, [.. rows, .. await DueProbesAsync(db, cancellationToken)], cancellationToken);
+        return (await ToOutgoingAsync(db, [.. rows, .. await DueProbesAsync(db, cancellationToken)], cancellationToken)).Records;
     }
 
     /// <summary>
     /// What a Full or Reconciliation session sends: every live record that is not held, acknowledged or not, plus pending
-    /// tombstones and the probes due now. <see cref="ManagerOutboxSnapshot.KnownRecordHeld"/> is true when a held record
-    /// (probes included, as a probe may be held again) was acknowledged before, so Manager holds a copy that a completed
-    /// Full session would delete.
+    /// tombstones and the probes due now. The snapshot also says what is missing from it: live records changed after the
+    /// scan, and live eligible records held, acknowledged before or not (WI-151 TASK-090, TASK-091). A probe is sent, so it
+    /// is not counted; if Manager refuses it again the session is not fully processed anyway.
     /// </summary>
     public async Task<ManagerOutboxSnapshot> EverythingAsync(CancellationToken cancellationToken = default)
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var rows = await db.ManagerSyncRecords.AsNoTracking()
-            .Where(r => r.HeldReason == null && (!r.Deleted || r.AcknowledgedRevision == null || r.Revision > r.AcknowledgedRevision))
+            .Where(r => r.HeldReason == null && !r.Excluded && (!r.Deleted || r.AcknowledgedRevision == null || r.Revision > r.AcknowledgedRevision))
             .ToListAsync(cancellationToken);
-        var knownHeld = await db.ManagerSyncRecords.AnyAsync(r => r.HeldReason != null && !r.Deleted && r.AcknowledgedRevision != null, cancellationToken);
-        return new ManagerOutboxSnapshot(await ToOutgoingAsync(db, [.. rows, .. await DueProbesAsync(db, cancellationToken)], cancellationToken), knownHeld);
+        var probes = await DueProbesAsync(db, cancellationToken);
+        var held = await db.ManagerSyncRecords.CountAsync(r => r.HeldReason != null && !r.Deleted && !r.Excluded, cancellationToken);
+        var snapshot = await ToOutgoingAsync(db, [.. rows, .. probes], cancellationToken);
+        return snapshot with { Held = held - probes.Count };
     }
 
     /// <summary>Live records held for a 5xx since at least <see cref="ManagerSyncHoldReasons.ServerErrorRetryAfter"/> ago.</summary>
@@ -52,12 +55,13 @@ public sealed class ManagerOutbox(IDbContextFactory<DevCraftDbContext> factory, 
     {
         var now = clock.UtcNow;
         var held = await db.ManagerSyncRecords.AsNoTracking()
-            .Where(r => r.HeldReason == ManagerSyncHoldReasons.ServerError && !r.Deleted)
+            .Where(r => r.HeldReason == ManagerSyncHoldReasons.ServerError && !r.Deleted && !r.Excluded)
             .ToListAsync(cancellationToken);
         return [.. held.Where(r => ManagerSyncHoldReasons.IsProbeDue(r.HeldReason, r.UpdatedAt, now))];
     }
 
-    private async Task<IReadOnlyList<ManagerOutgoingRecord>> ToOutgoingAsync(DevCraftDbContext db, List<ManagerSyncRecord> rows, CancellationToken cancellationToken)
+    /// <summary>The records ready to send, and the live ones left out because their data changed after the scan.</summary>
+    private async Task<ManagerOutboxSnapshot> ToOutgoingAsync(DevCraftDbContext db, List<ManagerSyncRecord> rows, CancellationToken cancellationToken)
     {
         var live = rows.Where(r => !r.Deleted).ToList();
         var items = new Dictionary<ManagerSyncRef, ManagerSyncItem>();
@@ -80,6 +84,7 @@ public sealed class ManagerOutbox(IDbContextFactory<DevCraftDbContext> factory, 
         }
 
         var outgoing = new List<ManagerOutgoingRecord>(rows.Count);
+        var omitted = new List<ManagerSyncRef>();
         foreach (var row in rows.OrderBy(r => ManagerSyncEntityTypes.Rank(r.EntityType)).ThenBy(r => r.Revision))
         {
             var reference = new ManagerSyncRef(row.EntityType, row.SourceId);
@@ -92,9 +97,13 @@ public sealed class ManagerOutbox(IDbContextFactory<DevCraftDbContext> factory, 
                 var data = JsonNode.Parse(ManagerSyncCanonicalJson.Serialize(item.Dto))!.AsObject();
                 outgoing.Add(new ManagerOutgoingRecord(reference, row.Revision, false, null, data, NameOf(data), item.Parents, row.HeldReason is not null));
             }
+            else
+            {
+                omitted.Add(reference);
+            }
         }
 
-        return outgoing;
+        return new ManagerOutboxSnapshot(outgoing, omitted, 0);
     }
 
     private static string? NameOf(JsonObject data)

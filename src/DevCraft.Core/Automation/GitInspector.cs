@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Credentials = DevCraft.Core.Secrets.UrlCredentials;
 
 namespace DevCraft.Core.Automation;
 
@@ -21,12 +22,20 @@ public sealed partial class GitInspector : IGitInspector
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        var (exitCode, output) = Run(Path.GetDirectoryName(Path.GetFullPath(path))!, "clone", remote, path);
+        var (exitCode, output) = Run(Path.GetDirectoryName(Path.GetFullPath(path))!, CloneArguments(remote, path));
         if (exitCode != 0)
         {
-            throw new InvalidOperationException($"git clone {remote} failed: {output}");
+            // The remote and git's output can both quote a URL with credentials (security review L4).
+            throw new InvalidOperationException(
+                $"git clone {Credentials.MaskInText(remote)} failed: {Credentials.MaskInText(output)}");
         }
     }
+
+    /// <summary>
+    /// The arguments that clone <paramref name="remote"/> into <paramref name="path"/>. <c>--end-of-options</c> keeps a
+    /// stored remote read from a working copy's origin from being taken as an option (security review L1).
+    /// </summary>
+    public static string[] CloneArguments(string remote, string path) => ["clone", "--end-of-options", remote, path];
 
     public string? CurrentBranch(string path)
     {

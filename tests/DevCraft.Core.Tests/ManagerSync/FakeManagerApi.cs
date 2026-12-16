@@ -38,6 +38,14 @@ internal sealed class FakeManagerApi : IManagerSyncApi
 
     public Func<ManagerSyncResult<ManagerSyncDiscovery>>? OnDiscovery { get; set; }
 
+    /// <summary>Answers an inventory page for an entity type and cursor; null means an empty last page (WI-151).</summary>
+    public Func<string, string?, ManagerSyncInventoryPage?>? OnInventory { get; set; }
+
+    /// <summary>When set, every inventory call fails with this error.</summary>
+    public ManagerSyncError? InventoryFailure { get; set; }
+
+    public List<(string EntityType, string? Cursor)> InventoryCalls { get; } = [];
+
     public DateTimeOffset ServerTime { get; set; } = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
 
     public bool RemoteDirectivesEnabled { get; set; }
@@ -141,6 +149,19 @@ internal sealed class FakeManagerApi : IManagerSyncApi
 
     public Task<ManagerSyncResult<ManagerSyncDirectiveEventResult>> SendDirectiveEventAsync(ManagerSyncCallContext context, Guid directiveId, ManagerSyncDirectiveEvent directiveEvent, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
+
+    public Task<ManagerSyncResult<ManagerSyncInventoryPage>> GetInventoryAsync(ManagerSyncCallContext context, string entityType, string? cursor, CancellationToken cancellationToken = default)
+    {
+        Record("inventory", context);
+        lock (_gate)
+        {
+            InventoryCalls.Add((entityType, cursor));
+        }
+
+        return Task.FromResult(InventoryFailure is { } failure
+            ? ManagerSyncResult<ManagerSyncInventoryPage>.Failure(failure)
+            : ManagerSyncResult<ManagerSyncInventoryPage>.Success(OnInventory?.Invoke(entityType, cursor) ?? new ManagerSyncInventoryPage([], null), 200));
+    }
 
     public static ManagerSyncResult<ManagerSyncBatchResult> Processed(FakeManagerBatchCall call) => WithStatus(call, ManagerSyncBatchStatus.Processed);
 

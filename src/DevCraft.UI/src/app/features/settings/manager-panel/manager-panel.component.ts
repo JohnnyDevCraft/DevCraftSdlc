@@ -6,6 +6,7 @@ import { DialogService } from '../../../core/dialog.service';
 import { EventsService } from '../../../core/events.service';
 import { ManagerSettings, ManagerSettingsRequest, ManagerStatus } from '../../../core/models';
 import { ManagerStatusComponent } from './manager-status.component';
+import { ManagerDiagnosticsComponent } from './manager-diagnostics.component';
 
 /** The service event kind the Manager sync publishes (ManagerEndpoints.EventKind). */
 export const MANAGER_EVENT_KIND = 'manager';
@@ -46,7 +47,7 @@ type Action = 'save' | 'directives' | 'connect' | 'disconnect' | 'sync' | 'recon
  */
 @Component({
   selector: 'dc-manager-panel',
-  imports: [ManagerStatusComponent],
+  imports: [ManagerStatusComponent, ManagerDiagnosticsComponent],
   template: `
     <section class="panel pad" data-panel="manager">
       <header class="panel-head">
@@ -77,6 +78,10 @@ type Action = 'save' | 'directives' | 'connect' | 'disconnect' | 'sync' | 'recon
         }
         @if (notice()) {
           <p class="accent small" role="status" data-action-notice>{{ notice() }}</p>
+        }
+
+        @if (status()?.status === 'Connected' || (status()?.heldRecordCount ?? 0) > 0) {
+          <dc-manager-diagnostics />
         }
         @if (warning()) {
           <p class="warn-text small" role="status" data-action-warning>{{ warning() }}</p>

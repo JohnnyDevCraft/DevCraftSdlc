@@ -9,9 +9,12 @@ namespace DevCraft.Core.ManagerSync;
 /// Manager publishes <see cref="ManagerSyncCapabilities.SafeFullSync"/>; otherwise the conflicting types and the types
 /// that depend on them are paused with <see cref="ManagerSyncMessages.FullSyncNeeded"/> until the capability appears.
 /// Reconcile runs a <c>Reconciliation</c> session, again only with the capability. Pauses are kept in memory for one
-/// origin; after a restart the first push meets the conflict again and pauses again.
+/// origin; after a restart the first push meets the conflict again and pauses again. A Full or Reconciliation session is
+/// Partial when anything live and eligible is held or changed after the scan, and declares coverage only through
+/// <see cref="ManagerCoverageCheck"/> (WI-151 Phase 8). A 409 that is not an epoch change (for example a superseded epoch)
+/// is a plain conflict: it never opens a Full session.
 /// </summary>
-public sealed class ManagerSyncPusher(ManagerOutbox outbox, ManagerSessionRunner runner, ManagerBatchFailureTracker tracker)
+public sealed class ManagerSyncPusher(ManagerOutbox outbox, ManagerSessionRunner runner, ManagerBatchFailureTracker tracker, ManagerCoverageCheck? coverage = null)
 {
     private readonly HashSet<ManagerSyncEntityType> _paused = [];
     private readonly Lock _gate = new();
@@ -85,7 +88,8 @@ public sealed class ManagerSyncPusher(ManagerOutbox outbox, ManagerSessionRunner
     {
         var snapshot = await outbox.EverythingAsync(cancellationToken);
         var outcome = await runner.RunAsync(
-            new ManagerSessionPlan(request.Context, request.Epoch, type, snapshot.Records, request.HeartbeatHealthy, ForcePartial: snapshot.KnownRecordHeld),
+            new ManagerSessionPlan(request.Context, request.Epoch, type, snapshot.Records, request.HeartbeatHealthy, ForcePartial: snapshot.Incomplete,
+                Coverage: coverage is null ? null : (processed, ct) => coverage.CheckAsync(request.Context, request.Capabilities, processed, ct)),
             cancellationToken);
         if (outcome.CompletedAs is not null && outcome.Error is null && outcome.EpochConflictTypes.Count == 0)
         {

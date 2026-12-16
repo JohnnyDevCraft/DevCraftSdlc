@@ -68,7 +68,7 @@ builder.Services.AddSingleton<DevCraft.Core.Launching.IEditorDiscoverer, DevCraf
 builder.Services.AddSingleton<DevCraft.Core.Launching.ITerminalDiscovery, DevCraft.Core.Launching.SystemTerminalDiscovery>();
 builder.Services.AddSingleton<IGitInspector, GitInspector>();
 // Remote detection, base resolution and the local merge for repositories with no remote (WI-143 R6, R10).
-builder.Services.AddSingleton<DevCraft.Core.Git.ILocalGit, DevCraft.Core.Git.LocalGit>();
+builder.Services.AddSingleton<DevCraft.Core.Git.ILocalGit>(_ => new DevCraft.Core.Git.LocalGit());
 builder.Services.AddSingleton<DevCraft.Core.Library.ILibraryRepoFetcher>(sp => new DevCraft.Core.Library.GitHubLibraryFetcher(sp.GetRequiredService<IShellRunner>()));
 builder.Services.AddSingleton<PullRequestService>();
 builder.Services.AddSingleton<ReviewFolders>();
@@ -260,6 +260,7 @@ RetrievalEndpoints.Map(app);
 WorkItemEndpoints.Map(app);
 CatalogEndpoints.Map(app);
 AutoMergeEndpoints.Map(app);
+SyncWithoutRemoteEndpoints.Map(app);
 TrelloEndpoints.Map(app);
 AssistEndpoints.Map(app);
 LaunchEndpoints.Map(app);

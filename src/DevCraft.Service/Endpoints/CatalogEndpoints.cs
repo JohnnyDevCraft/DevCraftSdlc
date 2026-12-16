@@ -466,7 +466,7 @@ public static class CatalogEndpoints
         using var scope = log.Begin("RepoGroups", "scan", $"Scanning Repo Group {groupId}", new Dictionary<string, string> { ["repoGroupId"] = groupId.ToString() });
         try
         {
-            var report = await new DevCraft.Core.Git.RepoGroupScanner(db, services.GetRequiredService<IShellRunner>()).ScanAsync(groupId);
+            var report = await new DevCraft.Core.Git.RepoGroupScanner(db, services.GetRequiredService<DevCraft.Core.Git.ILocalGit>(), log).ScanAsync(groupId);
             scope.Complete($"Scanned {report.Path}: {report.Summary()}.", report.Notes.Count > 0 ? LogLevel.Warning : LogLevel.Information);
             var events = services.GetRequiredService<EventHub>();
             events.Publish("repo");

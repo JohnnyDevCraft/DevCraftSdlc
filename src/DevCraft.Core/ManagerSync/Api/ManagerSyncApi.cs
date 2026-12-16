@@ -60,6 +60,13 @@ public sealed class ManagerSyncApi(Func<HttpClient> client, ManagerSyncTimeouts?
         SendAsync(() => ManagerSyncRequestBuilder.Api(HttpMethod.Get, context, "/api/v1/sync/cursors"),
             ReadData<IReadOnlyList<ManagerSyncCursor>>, token: false, cancellationToken);
 
+    public Task<ManagerSyncResult<ManagerSyncInventoryPage>> GetInventoryAsync(ManagerSyncCallContext context, string entityType, string? cursor, CancellationToken cancellationToken = default)
+    {
+        var query = $"entity_type={Uri.EscapeDataString(entityType)}" + (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}");
+        return SendAsync(() => ManagerSyncRequestBuilder.Api(HttpMethod.Get, context, "/api/v1/sync/inventory?" + query),
+            ManagerSyncInventoryPage.Read, token: false, cancellationToken);
+    }
+
     public Task<ManagerSyncResult<ManagerSyncSession>> CreateSessionAsync(ManagerSyncCallContext context, ManagerSyncSessionRequest request, CancellationToken cancellationToken = default) =>
         SendAsync(() => ManagerSyncRequestBuilder.Api(HttpMethod.Post, context, "/api/v1/sync/sessions", request),
             ReadData<ManagerSyncSession>, token: false, cancellationToken);

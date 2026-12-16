@@ -9,9 +9,16 @@ namespace DevCraft.Core.ManagerSync;
 /// Connect (TASK-070). Only <c>capabilities</c> and <c>protocol_version</c> are updated, and only when the document is
 /// valid and names the client in use; otherwise the stored values stay and a warning is shown in status. The client is
 /// never switched mid-grant. A server used with a manual client ID that does not publish discovery (404) has no
-/// capabilities. Every attempt counts towards the hourly limit, failed or not, because the endpoint is throttled.
+/// capabilities. Every attempt counts towards the hourly limit, failed or not, because the endpoint is throttled. When the
+/// capability list itself changes, data rejections and 413 holds are released, because Manager may now accept them
+/// (WI-151 TASK-053).
 /// </summary>
-public sealed class ManagerCapabilityRefresher(IManagerSyncApi api, ManagerSyncStateStore stateStore, IManagerSyncNotifier notifier, IClock clock)
+public sealed class ManagerCapabilityRefresher(
+    IManagerSyncApi api,
+    ManagerSyncStateStore stateStore,
+    IManagerSyncNotifier notifier,
+    IClock clock,
+    ManagerSyncRecordStore? records = null)
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(1);
 
@@ -31,6 +38,7 @@ public sealed class ManagerCapabilityRefresher(IManagerSyncApi api, ManagerSyncS
         var check = await CheckAsync(origin, hasOverride, clientInUse, cancellationToken);
 
         var changed = false;
+        var capabilitiesChanged = false;
         await stateStore.UpdateAsync(s =>
         {
             if (!string.Equals(s.Origin, origin, StringComparison.Ordinal))
@@ -52,7 +60,15 @@ public sealed class ManagerCapabilityRefresher(IManagerSyncApi api, ManagerSyncS
             }
 
             changed = before != (s.Capabilities, s.ProtocolVersion, s.CapabilityWarning);
+            capabilitiesChanged = before.Capabilities is not null
+                && !ManagerSyncCapabilities.Parse(before.Capabilities).Order(StringComparer.Ordinal)
+                    .SequenceEqual(ManagerSyncCapabilities.Parse(s.Capabilities).Order(StringComparer.Ordinal), StringComparer.Ordinal);
         }, cancellationToken);
+
+        if (capabilitiesChanged && records is not null)
+        {
+            await records.ReleaseDataHoldsAsync(cancellationToken);
+        }
 
         if (changed)
         {

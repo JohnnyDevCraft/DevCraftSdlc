@@ -70,5 +70,13 @@ public class ManagerSyncState
     /// <summary>Manager's <c>remote_directives_enabled</c> flag for this installation, from the last read (R26).</summary>
     public bool ServerDirectivesEnabled { get; set; }
 
+    /// <summary>How the last cycle ended for completeness: Partial when records stayed held or unprocessed (WI-151 R21).</summary>
+    public ManagerCycleOutcome LastCycleOutcome { get; set; }
+
+    public DateTime? LastCycleAt { get; set; }
+
+    /// <summary>A short, redacted reason for a Partial or Failed cycle.</summary>
+    public string? LastCycleReason { get; set; }
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

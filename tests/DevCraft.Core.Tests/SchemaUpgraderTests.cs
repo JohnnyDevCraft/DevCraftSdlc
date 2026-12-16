@@ -41,8 +41,8 @@ public class SchemaUpgraderTests
 
         DatabaseInitializer.Initialize(context);
 
-        Assert.Equal(15, DatabaseInitializer.CurrentSchemaVersion);
-        Assert.Equal(15, context.SchemaInfo.Single().Version);
+        Assert.Equal(16, DatabaseInitializer.CurrentSchemaVersion);
+        Assert.Equal(16, context.SchemaInfo.Single().Version);
     }
 
     [Fact]
