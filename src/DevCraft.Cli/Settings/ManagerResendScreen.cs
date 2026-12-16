@@ -72,12 +72,13 @@ public sealed class ManagerResendScreen(CliSession session)
             return;
         }
 
-        var projects = loaded.Value.Projects.Where(p => p.ProjectId is not null)
-            .ToDictionary(p => p.Name ?? p.ProjectId!.Value.ToString(), p => p.ProjectId!.Value);
-        string choice = session.Console.Select("Resend which Project?", [.. projects.Keys, Back]);
-        if (projects.TryGetValue(choice, out Guid project))
+        List<(string Name, Guid Id)> projects = [.. loaded.Value.Projects.Where(p => p.ProjectId is not null)
+            .Select(p => (p.Name ?? p.ProjectId!.Value.ToString(), p.ProjectId!.Value))];
+        List<string> labels = DistinctChoiceLabels.Make([.. projects.Select(p => (p.Name, p.Id.ToString()))], [Back]);
+        int chosen = labels.IndexOf(session.Console.Select("Resend which Project?", [.. labels, Back]));
+        if (chosen >= 0)
         {
-            Send($"Resend every record of {choice}?", new ManagerResendApiRequest(ProjectId: project));
+            Send($"Resend every record of {labels[chosen]}?", new ManagerResendApiRequest(ProjectId: projects[chosen].Id));
         }
     }
 

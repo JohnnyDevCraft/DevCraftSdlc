@@ -162,10 +162,11 @@ public sealed class ManagerHeldScreen(CliSession session)
 
     private void RetryRecord(ManagerHeldPageView page)
     {
-        var labels = page.Items.ToDictionary(Label);
-        string choice = session.Console.Select("Retry which record?", [.. labels.Keys, Back]);
-        if (labels.TryGetValue(choice, out ManagerHeldItemView? item))
+        List<string> labels = DistinctChoiceLabels.Make([.. page.Items.Select(i => (Label(i), i.SourceId.ToString()))], [Back]);
+        int chosen = labels.IndexOf(session.Console.Select("Retry which record?", [.. labels, Back]));
+        if (chosen >= 0)
         {
+            ManagerHeldItemView item = page.Items[chosen];
             Retry($"Retry {item.EntityType} {item.DisplayName ?? item.SourceId.ToString()}?",
                 new ManagerHeldRetryRequest(ManagerHoldRetryScope.Record, item.EntityType, item.SourceId));
         }
@@ -175,11 +176,13 @@ public sealed class ManagerHeldScreen(CliSession session)
     {
         var projects = page.Items.Where(i => i.ProjectId is not null)
             .GroupBy(i => i.ProjectId!.Value)
-            .ToDictionary(g => g.First().ProjectName ?? g.Key.ToString(), g => g.Key);
-        string choice = session.Console.Select("Retry which Project's held records?", [.. projects.Keys, Back]);
-        if (projects.TryGetValue(choice, out Guid project))
+            .Select(g => (Id: g.Key, Name: g.First().ProjectName ?? g.Key.ToString()))
+            .ToList();
+        List<string> labels = DistinctChoiceLabels.Make([.. projects.Select(p => (p.Name, p.Id.ToString()))], [Back]);
+        int chosen = labels.IndexOf(session.Console.Select("Retry which Project's held records?", [.. labels, Back]));
+        if (chosen >= 0)
         {
-            Retry($"Retry every held record of {choice}?", new ManagerHeldRetryRequest(ManagerHoldRetryScope.Project, ProjectId: project));
+            Retry($"Retry every held record of {labels[chosen]}?", new ManagerHeldRetryRequest(ManagerHoldRetryScope.Project, ProjectId: projects[chosen].Id));
         }
     }
 
