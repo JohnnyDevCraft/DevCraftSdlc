@@ -10,6 +10,9 @@ public class UrlCredentialsTests
     [InlineData("https://ghp_token123@github.com/Org/Repo", "https://github.com/Org/Repo")]
     [InlineData("http://user:pass@host:8080/path?q=1#x", "http://host:8080/path?q=1#x")]
     [InlineData("ssh://git:secret@example.com/repo", "ssh://example.com/repo")]
+    [InlineData("git+https://TOKEN@host/r", "git+https://host/r")]
+    [InlineData("ssh://user:pa/ss@host/r", "ssh://host/r")]
+    [InlineData("user:token@host:o/r.git", "user@host:o/r.git")]
     public void StripFromUrl_RemovesUserInfo(string url, string expected)
     {
         Assert.Equal(expected, UrlCredentials.StripFromUrl(url));
@@ -19,6 +22,7 @@ public class UrlCredentialsTests
     [InlineData("https://github.com/Org/Repo")]
     [InlineData("git@github.com:Org/Repo.git")]
     [InlineData("https://github.com/Org/Repo/pull/7?author=a@b.c")]
+    [InlineData("https://host:443/o/r@v1")]
     [InlineData("")]
     public void StripFromUrl_LeavesUrlsWithoutCredentials(string url)
     {

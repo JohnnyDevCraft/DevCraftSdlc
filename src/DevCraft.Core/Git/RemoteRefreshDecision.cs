@@ -11,6 +11,13 @@ public sealed class RemoteRefreshDecision
     {
         stored ??= "";
         var found = copies.Where(c => c.Kind == OriginResultKind.Found && !string.IsNullOrWhiteSpace(c.Url)).Select(c => c.Url!.Trim()).ToList();
+        var unsafeOrigins = found.Where(url => !StoredRemoteUrl.IsRepositoryAddress(url)).ToList();
+        if (unsafeOrigins.Count > 0)
+        {
+            // Never store, and so never later clone from, something that is not a repository address (security review L1).
+            return new RemoteRefreshOutcome(RemoteRefreshOutcomeKind.UnsafeOrigin, stored, stored, unsafeOrigins, null);
+        }
+
         var repositories = found
             .GroupBy(url => RemoteUrl.Normalize(url) ?? url, StringComparer.OrdinalIgnoreCase)
             .Select(group => StoredRemoteUrl.Clean(group.First()))

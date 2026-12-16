@@ -20,4 +20,10 @@ public enum RemoteRefreshOutcomeKind
 
     /// <summary>No origin, or no copy could be read: stored value kept.</summary>
     Keep,
+
+    /// <summary>
+    /// A working copy reports an origin that is neither a URL nor the scp form (for example one that starts with "-", or
+    /// <c>ext::</c>): it is never stored, the stored value is kept and the outcome is reported (security review L1).
+    /// </summary>
+    UnsafeOrigin,
 }

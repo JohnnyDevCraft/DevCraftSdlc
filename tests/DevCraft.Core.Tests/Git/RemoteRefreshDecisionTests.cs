@@ -89,4 +89,25 @@ public sealed class RemoteRefreshDecisionTests
         Assert.Equal("Other", outcome.DuplicateOf);
         Assert.Contains("Other", outcome.Describe(), StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Security review L1: an origin that is not a URL or the scp form (for example one that starts with "-", or ext::) is
+    /// never stored, even into a blank remote; the stored value is kept and the outcome is reported for the operator.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("https://github.com/a/b.git")]
+    public void OriginThatIsNotARepositoryAddressIsKeptAndReported(string stored)
+    {
+        var outcome = _decision.Decide(stored, [OriginResult.Found("--upload-pack=touch /tmp/x")], NoOthers);
+        var mixed = _decision.Decide(stored, [OriginResult.Found("https://github.com/a/b.git"), OriginResult.Found("ext::sh -c x")], NoOthers);
+
+        Assert.Equal(RemoteRefreshOutcomeKind.UnsafeOrigin, outcome.Kind);
+        Assert.Equal(stored, outcome.StoredValue);
+        Assert.False(outcome.Changes);
+        Assert.True(outcome.Reportable);
+        Assert.True(outcome.IsConflict);
+        Assert.Equal(RemoteRefreshOutcomeKind.UnsafeOrigin, mixed.Kind);
+        Assert.Equal(stored, mixed.StoredValue);
+    }
 }

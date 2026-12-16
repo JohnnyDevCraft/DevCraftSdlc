@@ -20,10 +20,11 @@ public sealed record RemoteRefreshOutcome(
 
     /// <summary>The outcome changes or withholds a value, or names a duplicate, so it is shown in reports and logs (R7).</summary>
     public bool Reportable => Kind is RemoteRefreshOutcomeKind.Fill or RemoteRefreshOutcomeKind.StripCredentials
-        or RemoteRefreshOutcomeKind.Conflict or RemoteRefreshOutcomeKind.CopiesDisagree || DuplicateOf is not null;
+        or RemoteRefreshOutcomeKind.Conflict or RemoteRefreshOutcomeKind.CopiesDisagree or RemoteRefreshOutcomeKind.UnsafeOrigin
+        || DuplicateOf is not null;
 
     /// <summary>A conflict the operator resolves by editing the Project.</summary>
-    public bool IsConflict => Kind is RemoteRefreshOutcomeKind.Conflict or RemoteRefreshOutcomeKind.CopiesDisagree;
+    public bool IsConflict => Kind is RemoteRefreshOutcomeKind.Conflict or RemoteRefreshOutcomeKind.CopiesDisagree or RemoteRefreshOutcomeKind.UnsafeOrigin;
 
     public string Describe()
     {
@@ -35,6 +36,7 @@ public sealed record RemoteRefreshOutcome(
             RemoteRefreshOutcomeKind.StripCredentials => $"{project}: credentials removed from the stored remote {StoredRemoteUrl.Display(StoredValue)}.",
             RemoteRefreshOutcomeKind.Conflict => $"{project}: its working copy reports {found}, a different repository from the stored remote {StoredRemoteUrl.Display(Previous)}. The stored value is kept; edit the Project if the repository moved.",
             RemoteRefreshOutcomeKind.CopiesDisagree => $"{project}: its working copies report different repositories ({found}). The stored remote {StoredRemoteUrl.Display(Previous)} is kept; edit the Project to choose.",
+            RemoteRefreshOutcomeKind.UnsafeOrigin => $"{project}: a working copy reports an origin that is not a repository URL ({found}). It is not stored; the stored remote {StoredRemoteUrl.Display(Previous)} is kept. Check that copy's Git configuration.",
             RemoteRefreshOutcomeKind.NoChange => $"{project}: the stored remote matches its working copies.",
             _ => $"{project}: no origin could be read; the stored remote is kept.",
         };
