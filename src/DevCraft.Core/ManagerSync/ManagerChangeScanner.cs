@@ -380,6 +380,14 @@ public sealed class ManagerChangeScanner(
     }
 
     /// <summary>A parent acknowledged at its current revision after the child was held.</summary>
+    /// <remarks>
+    /// Known trade-off (code review N1): the acknowledgment time is read from the parent's <c>UpdatedAt</c>, which other
+    /// events (an exclusion change, a validator-hold release, a hold) also move. A parent acknowledged before the child's
+    /// hold can then look newly acknowledged, so the child is retried without the targeted parent resend, refused again and
+    /// spends one of its <see cref="ManagerHoldRetryPolicy"/> attempts. That is bounded by the attempt cap and recovers on
+    /// the next scan through <see cref="IsAcknowledgedButMissing"/>. A dedicated acknowledgment time would remove it, but
+    /// needs a schema change; it is left as a follow-up rather than altering schema 16 after builds of it exist.
+    /// </remarks>
     private static bool AcknowledgedAfter(ManagerSyncRecord? parent, DateTime heldAt) =>
         parent is { Deleted: false, HeldReason: null } && parent.AcknowledgedRevision == parent.Revision && parent.UpdatedAt > heldAt;
 

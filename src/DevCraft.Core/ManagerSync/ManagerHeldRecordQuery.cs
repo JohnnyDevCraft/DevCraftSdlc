@@ -53,14 +53,16 @@ public sealed class ManagerHeldRecordQuery(IDbContextFactory<DevCraftDbContext> 
                 var views = await ViewsAsync(db, type, rows, cancellationToken);
                 for (var i = 0; i < views.Count; i++)
                 {
-                    if (items.Count == size)
-                    {
-                        more = true;
-                        break;
-                    }
-
                     if (Matches(views[i], filter))
                     {
+                        // A full page offers a next one only once another matching record is found, so a filtered
+                        // "Next page" never opens empty (code review N3). The cursor stays on the last record read.
+                        if (items.Count == size)
+                        {
+                            more = true;
+                            break;
+                        }
+
                         items.Add(views[i]);
                     }
 
@@ -151,6 +153,9 @@ public sealed class ManagerHeldRecordQuery(IDbContextFactory<DevCraftDbContext> 
                || view.ProjectName?.Contains(text, StringComparison.OrdinalIgnoreCase) == true
                || view.SourceId.ToString().Contains(text, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>True for a blank cursor or one this query issued; lets a caller refuse a bad cursor before the query runs.</summary>
+    public static bool IsValidCursor(string? cursor) => TryParse(cursor, out _);
 
     private static string Format((int Rank, long Revision) cursor) =>
         string.Create(CultureInfo.InvariantCulture, $"{cursor.Rank}:{cursor.Revision}");

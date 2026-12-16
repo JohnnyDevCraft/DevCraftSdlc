@@ -115,6 +115,51 @@ public sealed class ManagerDiagnosticsTests
         Assert.Null((await query.ReadAsync(new ManagerHeldFilter(Text: "blog"))).Total);
     }
 
+    /// <summary>
+    /// Code review N3: a filtered page that fills up offers a next page only when another matching record exists, so "Next
+    /// page" never opens empty; when one does exist, nothing is skipped.
+    /// </summary>
+    [Fact]
+    public async Task FilteredHeldListOffersNoEmptyNextPage()
+    {
+        using var db = new ManagerSyncDb();
+        var records = Enumerable.Range(0, 5)
+            .Select(i => new ManagerSyncRecord
+            {
+                EntityType = ManagerSyncEntityType.Projects,
+                SourceId = Guid.NewGuid(),
+                DtoHash = "h",
+                Revision = 10 + i,
+                HeldReason = i < 2 ? "match " + i : "other " + i,
+                HoldKind = ManagerHoldKind.Validator,
+            })
+            .ToList();
+        db.Write(context => context.ManagerSyncRecords.AddRange(records));
+        var query = new ManagerHeldRecordQuery(db, Redactor);
+
+        var full = await query.ReadAsync(new ManagerHeldFilter(Reason: "match", PageSize: 2));
+        var first = await query.ReadAsync(new ManagerHeldFilter(Reason: "match", PageSize: 1));
+        var second = await query.ReadAsync(new ManagerHeldFilter(Reason: "match", PageSize: 1, Cursor: first.NextCursor));
+
+        Assert.Equal([records[0].SourceId, records[1].SourceId], full.Items.Select(i => i.SourceId));
+        Assert.Null(full.NextCursor);
+        Assert.Equal([records[0].SourceId], first.Items.Select(i => i.SourceId));
+        Assert.NotNull(first.NextCursor);
+        Assert.Equal([records[1].SourceId], second.Items.Select(i => i.SourceId));
+        Assert.Null(second.NextCursor);
+    }
+
+    /// <summary>Code review N2: a cursor can be checked before the query runs, so only a bad cursor reads as one.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("1:42", true)]
+    [InlineData("not-a-cursor", false)]
+    [InlineData("1:-3", false)]
+    [InlineData("1:2:3", false)]
+    public void CursorIsCheckedBeforeTheQuery(string? cursor, bool valid) =>
+        Assert.Equal(valid, ManagerHeldRecordQuery.IsValidCursor(cursor));
+
     [Fact]
     public async Task CompletenessCountsPerTypeAndProject()
     {

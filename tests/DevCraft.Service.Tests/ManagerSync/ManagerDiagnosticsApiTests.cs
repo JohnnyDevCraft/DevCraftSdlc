@@ -61,6 +61,23 @@ public sealed class ManagerDiagnosticsApiTests
         Assert.Empty(factory.Outbound.Requests);
     }
 
+    /// <summary>Code review N4: a page size outside 1 to 200 is refused, not silently clamped; the bounds themselves work.</summary>
+    [Fact]
+    public async Task HeldPageSizeOutsideBoundsIsRefused()
+    {
+        using var factory = new OutboundRecordingServiceFactory();
+        var client = factory.Authorized();
+        Seed(factory);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/manager/held?pageSize=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/manager/held?pageSize=201")).StatusCode);
+        var one = (await client.GetFromJsonAsync<JsonObject>("/api/manager/held?pageSize=1"))!;
+        var max = (await client.GetFromJsonAsync<JsonObject>("/api/manager/held?pageSize=200"))!;
+
+        Assert.Single(one["items"]!.AsArray());
+        Assert.Equal(ManagerSyncDefaults.HeldRecordListLimit + 11, max["items"]!.AsArray().Count);
+    }
+
     [Fact]
     public void DiagnosticReadsNeedNoApproval()
     {

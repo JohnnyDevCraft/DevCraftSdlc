@@ -147,16 +147,21 @@ public static class ManagerEndpoints
                 holdKind = parsed;
             }
 
-            try
-            {
-                return Results.Ok(await query.ReadAsync(
-                    new ManagerHeldFilter(entityType, projectId, reason, holdKind, text, cursor, pageSize ?? ManagerHeldFilter.DefaultPageSize),
-                    cancellationToken));
-            }
-            catch (ArgumentException)
+            // Both are checked here, before the query, so a fault inside the query is a server error, not a "bad cursor"
+            // (code review N2), and a page size out of range is refused instead of silently clamped (code review N4).
+            if (!ManagerHeldRecordQuery.IsValidCursor(cursor))
             {
                 return ApiResults.Bad(ManagerHeldRecordQuery.BadCursor);
             }
+
+            if (pageSize is < 1 or > ManagerHeldFilter.MaxPageSize)
+            {
+                return ApiResults.Bad($"pageSize must be from 1 to {ManagerHeldFilter.MaxPageSize}.");
+            }
+
+            return Results.Ok(await query.ReadAsync(
+                new ManagerHeldFilter(entityType, projectId, reason, holdKind, text, cursor, pageSize ?? ManagerHeldFilter.DefaultPageSize),
+                cancellationToken));
         });
 
         manager.MapGet("/completeness", async (ManagerCompletenessReader reader, CancellationToken cancellationToken) =>
