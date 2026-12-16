@@ -168,4 +168,31 @@ describe('Manager diagnostics', () => {
     expect(dialogs.confirm).toHaveBeenCalledOnce();
     expect(api.resendManager).toHaveBeenCalledExactlyOnceWith({ records: [{ entityType: 'Repos', sourceId: 'r9' }] });
   });
+
+  // Code review S2 (WI-151, iteration 2): cancelling or a failed call must not throw away the candidates, because getting
+  // them back means asking Manager again (an ask-first read).
+  it('keeps the resend candidates when the operator declines or the resend fails, and clears them only on success', async () => {
+    const { fixture, element, api, dialogs } = await render();
+    (element.querySelector('[data-resend-find]') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    dialogs.confirm.mockResolvedValueOnce(false);
+    (element.querySelector('[data-resend-go]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(api.resendManager).not.toHaveBeenCalled();
+    expect(element.querySelector('[data-resend-count]')?.textContent).toContain('1');
+
+    api.resendManager.mockRejectedValueOnce(new Error('Manager is unreachable.'));
+    (element.querySelector('[data-resend-go]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(api.resendManager).toHaveBeenCalledOnce();
+    expect(element.querySelector('[data-resend-count]')?.textContent).toContain('1');
+    expect(element.textContent).toContain('Manager is unreachable.');
+
+    (element.querySelector('[data-resend-go]') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(api.resendManager).toHaveBeenCalledTimes(2);
+    expect(element.querySelector('[data-resend-count]')).toBeNull();
+    expect(api.managerResendCandidates).toHaveBeenCalledOnce();
+  });
 });

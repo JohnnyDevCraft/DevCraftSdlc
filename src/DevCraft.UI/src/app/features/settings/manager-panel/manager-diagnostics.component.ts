@@ -165,20 +165,25 @@ export class ManagerDiagnosticsComponent {
   }
 
   protected async resendMissing(records: ManagerRecordRef[]): Promise<void> {
-    await this.act(`Resend ${records.length} records Manager is missing?`, () => this.api.resendManager({ records }));
-    this.missing.set(null);
+    // Getting the candidates again asks Manager (an ask-first read), so keep them unless the resend went through.
+    if (await this.act(`Resend ${records.length} records Manager is missing?`, () => this.api.resendManager({ records }))) {
+      this.missing.set(null);
+    }
   }
 
-  private async act(question: string, call: () => Promise<{ changed: number }>): Promise<void> {
-    if (!(await this.dialogs.confirm(question, { confirmLabel: 'Yes' }))) return;
+  /** Confirms once, then calls; true only when the call succeeded (declining or a failed call returns false). */
+  private async act(question: string, call: () => Promise<{ changed: number }>): Promise<boolean> {
+    if (!(await this.dialogs.confirm(question, { confirmLabel: 'Yes' }))) return false;
     try {
       const result = await call();
       this.notice.set(`${result.changed} records will be sent in the next sync.`);
       this.error.set(null);
-      await this.refresh();
     } catch (e) {
       this.error.set(errorMessage(e));
+      return false;
     }
+    await this.refresh();
+    return true;
   }
 
   private async refresh(): Promise<void> {
