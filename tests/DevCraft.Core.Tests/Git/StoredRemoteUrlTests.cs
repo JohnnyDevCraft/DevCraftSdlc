@@ -37,12 +37,18 @@ public sealed class StoredRemoteUrlTests
         Assert.Contains("host", shown, StringComparison.Ordinal);
     }
 
-    /// <summary>Security review L1: only a URL or the scp form may become a stored remote.</summary>
+    /// <summary>
+    /// Security review L1: only a URL or the scp form may become a stored remote. A plain disk path is refused, so a copy cloned
+    /// from disk is stored only in the <c>file:///</c> form (review N8, documented in MANAGER-SETUP.md).
+    /// </summary>
     [Theory]
     [InlineData("https://github.com/a/b.git", true)]
     [InlineData("ssh://git@host/r", true)]
     [InlineData("git@github.com:a/b.git", true)]
     [InlineData("host.example:a/b", true)]
+    [InlineData("file:///srv/git/app.git", true)]
+    [InlineData("file:///C:/repos/app.git", true)]
+    [InlineData("file:///srv/my repos/app.git", false)]
     [InlineData("--upload-pack=touch /tmp/x", false)]
     [InlineData("-uhost:a/b", false)]
     [InlineData("ext::sh -c touch% /tmp/x", false)]

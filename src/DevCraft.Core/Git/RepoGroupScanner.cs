@@ -90,8 +90,12 @@ public sealed class RepoGroupScanner(DevCraftDbContext db, ILocalGit git, IServi
                 continue;
             }
 
+            // An origin that is not a repository address is never stored (security review L1): the Project is created blank and
+            // named after its folder, and the refresh below reports the refusal as UnsafeOrigin.
             var read = git.Origin(folder);
-            var origin = read.Kind == OriginResultKind.Found ? StoredRemoteUrl.Clean(read.Url!) : null;
+            var origin = read.Kind == OriginResultKind.Found && StoredRemoteUrl.IsRepositoryAddress(read.Url!)
+                ? StoredRemoteUrl.Clean(read.Url!)
+                : null;
             var project = origin is null ? null : Match(projects, origin, report);
             if (project is not null)
             {

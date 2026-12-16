@@ -119,6 +119,40 @@ public class RepoGroupScannerTests
         Assert.DoesNotContain("hunter2token", log.AllText(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// WI-151 review iteration 3, S1 (security L1, the store half): a new copy whose origin is not a repository address (set
+    /// straight in <c>.git/config</c>, because <c>git remote add</c> refuses option-like values) creates a blank, local-only
+    /// Project named after its folder, and the refusal is reported once as a conflict.
+    /// </summary>
+    [Theory]
+    [InlineData("--upload-pack=touch /tmp/x")]
+    [InlineData("-uhost:a/b")]
+    public async Task RescanNewProjectNeverStoresAnOptionLikeOrigin(string origin)
+    {
+        using var directory = new TestDirectory();
+        using var db = directory.CreateContext();
+        var (group, path) = Group(directory, db);
+        var copy = GitFixture.Repo(path, "dropped", origin: null);
+        File.AppendAllText(Path.Combine(copy, ".git", "config"), $"[remote \"origin\"]\n\turl = {origin}\n");
+
+        var report = await Scan(db, group);
+
+        using var reread = directory.CreateContext();
+        var project = reread.Projects.Single();
+        Assert.Equal("", project.RemoteRepoUrl);
+        Assert.Equal("dropped", project.Name);
+        Assert.Equal(["dropped"], report.CreatedProjects);
+        Assert.Equal(["dropped"], report.LocalOnlyRepos);
+        var conflict = Assert.Single(report.RemoteConflicts);
+        Assert.Equal("UnsafeOrigin", conflict.Kind);
+        Assert.Empty(report.RemoteUpdates);
+
+        // A second rescan keeps it blank and reports the refusal again, once.
+        var again = await Scan(db, group);
+        Assert.Equal("", directory.CreateContext().Projects.Single().RemoteRepoUrl);
+        Assert.Single(again.RemoteConflicts);
+    }
+
     [Fact]
     public async Task RescanContinuesWhenOneCopyFails()
     {

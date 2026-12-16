@@ -211,6 +211,26 @@ public class V1ProjectImporterTests
         Assert.Equal("https://example.test/kept", reread.Projects.Single(p => p.Name == "Watcher").RemoteRepoUrl);
     }
 
+    /// <summary>
+    /// WI-151 review iteration 3, S1 (security L1): a new Project never stores a V1 index remote that is not a repository
+    /// address; it is created blank (local-only) instead.
+    /// </summary>
+    [Fact]
+    public void V1ImportNeverStoresAnOptionLikeRemoteOnANewProject()
+    {
+        using var profile = new Profile();
+        var index = System.IO.Path.Combine(profile.Root, "features", "projects.json");
+        File.WriteAllText(index, File.ReadAllText(index).Replace("github.com/acme/pricing", "--upload-pack=touch /tmp/x"));
+        using (var db = profile.Directory.CreateContext())
+        {
+            var report = new V1ProjectImporter(db, profile.Home).Import(profile.Root);
+            Assert.Empty(report.Errors);
+        }
+
+        using var reread = profile.Directory.CreateContext();
+        Assert.Equal("", reread.Projects.Single(p => p.Name == "Pricing Site").RemoteRepoUrl);
+    }
+
     [Fact]
     public void Import_FeatureFromSystemStorage_WorkItemFieldsComeFromTheFolder()
     {

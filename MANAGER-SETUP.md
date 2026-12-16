@@ -91,6 +91,12 @@ loopback redirect. It never returns secrets, users, installations or other clien
 DevCraft fills a Project's remote URL from the working copy's `origin` when you rescan a Repo Group, run Work Init or
 link a Repo, so most Projects get one without any typing.
 
+Only a URL (`https://...`, `ssh://...`, `file:///...`) or the scp form (`git@host:owner/repo.git`) is stored. Any other
+`origin`, such as a plain disk path (`/srv/git/app.git`, `C:\repos\app.git`) or a value that Git could read as an
+option, is not stored: the rescan lists it under remote conflicts each time and the Project keeps its current value. For
+a copy cloned from a repository on disk or a share, set its origin in the `file:///` form
+(`git remote set-url origin file:///srv/git/app.git`) or type the remote URL on the Project.
+
 A Project that still has no remote URL is **local-only**. It stays on this computer with its repositories, links,
 Features, documents and comments, and a Work Item linked only to local-only Projects stays too. These records are not
 held and not counted as missing; the status shows them as **Kept on this computer**. Nothing is ever sent with a

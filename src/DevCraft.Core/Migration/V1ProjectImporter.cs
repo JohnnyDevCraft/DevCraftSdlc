@@ -108,7 +108,9 @@ public sealed class V1ProjectImporter(DevCraftDbContext db, string? homeFolder =
             return project;
         }
 
-        project = new Project { Id = id, Name = source.Name, RemoteRepoUrl = remote.Length == 0 ? "" : Git.StoredRemoteUrl.Clean(remote) };
+        // A V1 index remote that is not a repository address is never stored (security review L1); the Project starts blank.
+        var stored = remote.Length > 0 && Git.StoredRemoteUrl.IsRepositoryAddress(remote) ? Git.StoredRemoteUrl.Clean(remote) : "";
+        project = new Project { Id = id, Name = source.Name, RemoteRepoUrl = stored };
         var devcraft = source.WorkingCopies.Select(c => Path.Combine(c, ".devcraft")).FirstOrDefault(Directory.Exists);
         if (devcraft is not null)
         {
