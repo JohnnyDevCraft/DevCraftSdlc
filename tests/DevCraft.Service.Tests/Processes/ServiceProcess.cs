@@ -122,7 +122,31 @@ internal sealed class ServiceProcess : IDisposable
     }
 
     /// <summary>Another process from the same executable, for example an <c>mcp</c> server; its input stays open.</summary>
-    public Process Launch(params string[] arguments)
+    public Process Launch(params string[] arguments) => LaunchWith(AppConfigPath, arguments);
+
+    /// <summary>A service from this executable that has its own settings, data and port, so it can run beside another one.</summary>
+    public Process LaunchSecond()
+    {
+        var config = new AppConfig { DataFolder = Path.Combine(Root, "second") };
+        config.Api.Port = FreePort();
+        Directory.CreateDirectory(config.DataFolder);
+        var path = Path.Combine(config.DataFolder, AppConfigStore.FileName);
+        AppConfigStore.Save(path, config);
+        return LaunchWith(path);
+    }
+
+    /// <summary>What keeps a service of this folder away from the operator's profile, sessions and settings.</summary>
+    public IReadOnlyDictionary<string, string> Isolation(string appConfig) => new Dictionary<string, string>
+    {
+        ["DEVCRAFT_APPCONFIG"] = appConfig,
+        ["DEVCRAFT_PROFILE_HOME"] = Path.Combine(Root, "profile"),
+        ["DEVCRAFT_DISABLE_LOOP"] = "1",
+        ["DEVCRAFT_DISABLE_CLIENT_LAUNCH"] = "1",
+        // The copied build finds the runtime the tests run on, wherever it is installed.
+        ["DOTNET_ROOT"] = Path.GetFullPath(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..")),
+    };
+
+    private Process LaunchWith(string appConfig, params string[] arguments)
     {
         var info = new ProcessStartInfo(Executable)
         {
@@ -138,12 +162,11 @@ internal sealed class ServiceProcess : IDisposable
             info.ArgumentList.Add(argument);
         }
 
-        info.Environment["DEVCRAFT_APPCONFIG"] = AppConfigPath;
-        info.Environment["DEVCRAFT_PROFILE_HOME"] = Path.Combine(Root, "profile");
-        info.Environment["DEVCRAFT_DISABLE_LOOP"] = "1";
-        info.Environment["DEVCRAFT_DISABLE_CLIENT_LAUNCH"] = "1";
-        // The copied build finds the runtime the tests run on, wherever it is installed.
-        info.Environment["DOTNET_ROOT"] = Path.GetFullPath(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
+        foreach (var (name, value) in Isolation(appConfig))
+        {
+            info.Environment[name] = value;
+        }
+
         var process = Process.Start(info)!;
         _started.Add(process);
         return process;

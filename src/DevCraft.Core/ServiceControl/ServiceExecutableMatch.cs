@@ -28,6 +28,11 @@ public sealed class ServiceExecutableMatch
     public static ServiceExecutableMatch For(string serviceExecutable) =>
         new(serviceExecutable, ignoreCase: !OperatingSystem.IsLinux(), acceptRenamed: OperatingSystem.IsWindows());
 
+    /// <summary>Whether a program is some install's service, going by its file name only. Never a reason to end it.</summary>
+    public static bool HasServiceName(string? executable, string serviceExecutable) =>
+        executable is not null
+        && For(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(executable))!, Path.GetFileName(serviceExecutable))).Matches(executable);
+
     public bool Matches(string? executable)
     {
         if (string.IsNullOrEmpty(executable) || !Path.IsPathRooted(executable))

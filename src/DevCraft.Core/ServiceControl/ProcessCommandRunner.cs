@@ -4,6 +4,9 @@ namespace DevCraft.Core.ServiceControl;
 
 public sealed class ProcessCommandRunner : ICommandRunner
 {
+    /// <summary>The exit code reported when the program itself could not be started.</summary>
+    public const int CouldNotStart = -1;
+
     public CommandResult Run(string fileName, params string[] arguments)
     {
         var info = new ProcessStartInfo(fileName)
@@ -28,7 +31,7 @@ public sealed class ProcessCommandRunner : ICommandRunner
         }
         catch (Exception exception)
         {
-            return new CommandResult(-1, exception.Message);
+            return new CommandResult(CouldNotStart, exception.Message);
         }
     }
 
