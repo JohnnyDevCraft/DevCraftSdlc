@@ -19,6 +19,10 @@ public static class LinkedPath
         return OperatingSystem.IsWindows() ? LongName(resolved) : resolved;
     }
 
+    /// <summary>Whether both paths name one file, without letter case on macOS and Windows.</summary>
+    public static bool Same(string left, string right) =>
+        string.Equals(Resolve(left), Resolve(right), OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+
     private static string Walk(string full, ref int links)
     {
         var root = Path.GetPathRoot(full)!;
