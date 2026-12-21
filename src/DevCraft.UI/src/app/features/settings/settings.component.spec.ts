@@ -74,7 +74,7 @@ const vsCode = {
   message: null,
 };
 
-async function render(overrides: Record<string, unknown> = {}) {
+async function render(overrides: Record<string, unknown> = {}, connection: Record<string, unknown> = {}) {
   const events = new Subject<ServiceEvent>();
   const api = {
     editors: vi.fn().mockResolvedValue({ selected: '', items: [vsCode], message: null }),
@@ -188,6 +188,7 @@ async function render(overrides: Record<string, unknown> = {}) {
           saveToken: vi.fn(),
           serviceControl: vi.fn(),
           get: vi.fn().mockResolvedValue({ baseUrl: 'http://127.0.0.1:5517', token: '' }),
+          ...connection,
         },
       },
     ],
@@ -214,6 +215,31 @@ function optionValues(element: HTMLElement, selector: string): string[] {
 }
 
 describe('Settings', () => {
+  // WI-160: the CLI also reports the leftover processes it ended.
+  async function stopService(result: Record<string, unknown>) {
+    const serviceControl = vi.fn(async (verb: string) => (verb === 'status' ? { state: result['ok'] ? 'Stopped' : 'Running' } : result));
+    const { fixture, element } = await render({}, { isDesktop: true, serviceControl });
+    (fixture.componentInstance as unknown as { state: { set(value: string): void } }).state.set('Running');
+    fixture.detectChanges();
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Stop')!.click();
+    await settle(fixture);
+    expect(serviceControl).toHaveBeenCalledWith('stop');
+    return element;
+  }
+
+  it('shows a stop that also ended a leftover process as a success', async () => {
+    const element = await stopService({ ok: true, error: null, state: 'Stopped', swept: [{ pid: 62409, outcome: 'Forced' }], note: 'A note.' });
+    expect(element.querySelector('.error-text[role="alert"]')).toBeNull();
+  });
+
+  it('names the process that a stop could not end', async () => {
+    const element = await stopService({
+      ok: false, error: 'devcraft-service is still running and could not be stopped (PID 62409).', state: 'Running',
+      swept: [{ pid: 62409, outcome: 'Remaining' }], note: null,
+    });
+    expect(element.querySelector('.error-text[role="alert"]')?.textContent).toContain('62409');
+  });
+
   it('imports the library from DevCraft 1.x', async () => {
     const { fixture, element, api, dialogs } = await render();
 

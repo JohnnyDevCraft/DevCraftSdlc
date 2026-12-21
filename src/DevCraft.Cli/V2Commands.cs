@@ -12,7 +12,8 @@ public static class V2Commands
 {
     private const string ServiceUsage = "Usage: devcraft service install|uninstall|start|stop|status [--json]";
 
-    public static int Service(IReadOnlyList<string> args, IServiceManager manager, TextWriter output)
+    /// <param name="dataFolder">Names the service log when an install fails; null leaves that out.</param>
+    public static int Service(IReadOnlyList<string> args, IServiceManager manager, TextWriter output, string? dataFolder = null)
     {
         var json = args.Any(a => a.Equals("--json", StringComparison.OrdinalIgnoreCase));
         var verb = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal))?.ToLowerInvariant();
@@ -37,16 +38,15 @@ public static class V2Commands
         if (result is null)
         {
             output.WriteLine(ServiceUsage);
+            output.WriteLine(InstallerVerbs.Usage);
             return 2;
         }
 
-        if (json)
+        ServiceOutput.Write(output, json, result, manager, result.Ok ? $"Done: service {verb}." : $"Failed to {verb} the service: {result.Error}");
+        if (!json && !result.Ok && verb == "install" && dataFolder is not null)
         {
-            output.WriteLine(JsonSerializer.Serialize(new { ok = result.Ok, error = result.Error, state = manager.Status().State.ToString() }));
-        }
-        else
-        {
-            output.WriteLine(result.Ok ? $"Done: service {verb}." : $"Failed to {verb} the service: {result.Error}");
+            output.WriteLine($"Log: {ServiceLogLocation.Describe(dataFolder)}");
+            output.WriteLine("On a computer without a service manager, set DEVCRAFT_NO_SERVICE=1 when you install DevCraft.");
         }
 
         return result.Ok ? 0 : 1;
@@ -54,9 +54,14 @@ public static class V2Commands
 
     public static int Service(IReadOnlyList<string> args, TextWriter output)
     {
+        if (args.Count > 0 && InstallerVerbs.Knows(args[0]))
+        {
+            return InstallerVerbs.Create().Run(args, output);
+        }
+
         var config = AppConfigStore.Load(DataFolders.AppConfigPath());
-        var manager = ServiceManagerFactory.Create(ServicePaths.Default(DataFolders.Resolve(config), config.Api.Port));
-        return Service(args, manager, output);
+        var paths = ServicePaths.Default(DataFolders.Resolve(config), config.Api.Port);
+        return Service(args, ServiceManagerFactory.Create(paths), output, paths.DataFolder);
     }
 
     public static int Migrate(string profileDirectory, TextWriter output) =>
