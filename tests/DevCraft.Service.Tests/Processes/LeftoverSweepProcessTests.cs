@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using DevCraft.Core.Automation;
 using DevCraft.Core.ServiceControl;
 
@@ -18,13 +16,6 @@ public sealed class LeftoverSweepProcessTests
         LeftoverSweeper.ForCurrentPlatform(new ServicePaths(service.Executable, service.Root, service.DataFolder, service.Port), Table)
             .Sweep(service.Executable);
 
-    private static void AssertPortFree(int port)
-    {
-        var listener = new TcpListener(IPAddress.Loopback, port);
-        listener.Start();
-        listener.Stop();
-    }
-
     [Fact]
     public async Task Leftover_IsEnded_AndTheMcpServerSurvives()
     {
@@ -41,7 +32,7 @@ public sealed class LeftoverSweepProcessTests
         Assert.Equal(service.Pid, swept.Pid);
         Assert.Equal(SweepOutcome.Graceful, swept.Outcome);
         Assert.NotNull(await service.WaitForExitAsync(TimeSpan.FromSeconds(5)));
-        AssertPortFree(service.Port);
+        service.AssertPortFree();
         Assert.False(mcp.HasExited);
         Assert.False(elsewhere.HasExited);
     }
@@ -63,7 +54,7 @@ public sealed class LeftoverSweepProcessTests
 
         Assert.True(result.Ok, result.Error);
         Assert.Equal(SweepOutcome.Forced, Assert.Single(result.Processes).Outcome);
-        AssertPortFree(service.Port);
+        service.AssertPortFree();
         Assert.False(mcp.HasExited);
     }
 

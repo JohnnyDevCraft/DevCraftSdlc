@@ -236,20 +236,41 @@ internal sealed class ServiceProcess : IDisposable
         Assert.True(Table.Signal(Pid, UnixSignals.Terminate));
     }
 
-    /// <summary>The time until the service exited, or null when it was still running after <paramref name="limit"/>.</summary>
+    /// <summary>
+    /// The time until the service exited, or null when it was still running after <paramref name="limit"/>. Only the process
+    /// counts: on Windows a program it started inherits its output, and would keep a wait for the end of that output going.
+    /// </summary>
     public async Task<TimeSpan?> WaitForExitAsync(TimeSpan limit)
     {
         var watch = Stopwatch.StartNew();
-        using var timeout = new CancellationTokenSource(limit);
+        while (!_service!.HasExited)
+        {
+            if (watch.Elapsed > limit)
+            {
+                return null;
+            }
+
+            await Task.Delay(50);
+        }
+
+        var took = watch.Elapsed;
         try
         {
-            await _service!.WaitForExitAsync(timeout.Token);
-            return watch.Elapsed;
+            // The last lines of stderr arrive a moment after the exit.
+            await _service.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
         }
-        catch (OperationCanceledException)
+        catch (TimeoutException)
         {
-            return null;
         }
+
+        return took;
+    }
+
+    /// <summary>Fails when anything still listens on the service's port.</summary>
+    public void AssertPortFree()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, Port);
+        listener.Start();
     }
 
     /// <summary>The service's database, for seeding before a start and reading after a stop.</summary>

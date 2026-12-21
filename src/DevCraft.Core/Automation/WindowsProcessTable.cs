@@ -8,13 +8,16 @@ namespace DevCraft.Core.Automation;
 /// <c>Get-CimInstance Win32_Process</c>. Windows has no session ids or signals here; Job Objects own the process tree
 /// (<see cref="WindowsSessionControl"/>).
 /// </summary>
-public sealed class WindowsProcessTable(Func<string, CancellationToken, Task<string?>>? query = null, TimeSpan? queryLimit = null) : IProcessTable
+/// <param name="native">Reads one command line without a helper: empty for no such process, null when it could not.</param>
+public sealed class WindowsProcessTable(
+    Func<string, CancellationToken, Task<string?>>? query = null, TimeSpan? queryLimit = null, Func<int, string?>? native = null) : IProcessTable
 {
     /// <summary>The longest the command lines of any number of processes may take to read (WI-160 A5).</summary>
     public static readonly TimeSpan QueryLimit = TimeSpan.FromSeconds(10);
 
     private readonly Func<string, CancellationToken, Task<string?>> _query = query ?? PowerShellAsync;
     private readonly TimeSpan _queryLimit = queryLimit ?? QueryLimit;
+    private readonly Func<int, string?> _native = native ?? (query is null && OperatingSystem.IsWindows() ? WindowsNative.CommandLine : _ => null);
 
     public int CurrentUid => 0;
 
@@ -67,16 +70,32 @@ public sealed class WindowsProcessTable(Func<string, CancellationToken, Task<str
 
     public IReadOnlyList<string>? Arguments(int pid) => Arguments([pid])[pid];
 
-    /// <summary>One query for all of them: every PowerShell start costs up to a second, and each agent has an <c>mcp</c> server.</summary>
+    /// <summary>
+    /// Read natively; what that cannot read goes into one query for all, because every PowerShell start costs a second or, on a
+    /// busy computer, much more.
+    /// </summary>
     public IReadOnlyDictionary<int, IReadOnlyList<string>?> Arguments(IReadOnlyCollection<int> pids)
     {
         var result = pids.Distinct().ToDictionary(pid => pid, _ => (IReadOnlyList<string>?)null);
-        if (result.Count == 0)
+        var unread = new List<int>();
+        foreach (var pid in result.Keys.ToList())
+        {
+            if (_native(pid) is { } commandLine)
+            {
+                result[pid] = WindowsCommandLine.Arguments(commandLine);
+            }
+            else
+            {
+                unread.Add(pid);
+            }
+        }
+
+        if (unread.Count == 0)
         {
             return result;
         }
 
-        var filter = string.Join(" OR ", result.Keys.Select(pid => "ProcessId=" + pid.ToString(CultureInfo.InvariantCulture)));
+        var filter = string.Join(" OR ", unread.Select(pid => "ProcessId=" + pid.ToString(CultureInfo.InvariantCulture)));
         var output = Query($"Get-CimInstance Win32_Process -Filter '{filter}' | ForEach-Object {{ '{{0}}|{{1}}' -f $_.ProcessId, $_.CommandLine }}");
         foreach (var line in (output ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {

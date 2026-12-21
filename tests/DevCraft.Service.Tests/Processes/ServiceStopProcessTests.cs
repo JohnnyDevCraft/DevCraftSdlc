@@ -65,5 +65,7 @@ public sealed class ServiceStopProcessTests
         Assert.True(took < Limit, $"The stop took {took?.ToString() ?? "more than " + GiveUp}.");
         Assert.Equal(0, service.ExitCode);
         Assert.DoesNotContain("Exception", service.Error);
+        // The command may outlive the service; it must not hold the port (WI-160 R18: sockets are not inherited on Windows).
+        service.AssertPortFree();
     }
 }

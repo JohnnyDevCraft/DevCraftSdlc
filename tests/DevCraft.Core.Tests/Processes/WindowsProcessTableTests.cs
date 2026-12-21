@@ -53,4 +53,37 @@ public sealed class WindowsProcessTableTests
         Assert.True(canceled.IsSet);
         Assert.Equal(TimeSpan.FromSeconds(10), WindowsProcessTable.QueryLimit);
     }
+
+    /// <summary>Starting PowerShell took more than the limit on a busy computer, so it is only the second choice.</summary>
+    [Fact]
+    public void Arguments_ReadNatively_NeedNoQuery()
+    {
+        IProcessTable table = new WindowsProcessTable(
+            (_, _) => throw new InvalidOperationException("no query expected"),
+            native: pid => pid == 11 ? "C:\\d\\devcraft-service.exe mcp" : "");
+
+        var arguments = table.Arguments([11, 12]);
+
+        Assert.Equal(["mcp"], arguments[11]);
+        Assert.Null(arguments[12]);
+    }
+
+    [Fact]
+    public void Arguments_NotReadableNatively_AreQueried()
+    {
+        var queries = new List<string>();
+        IProcessTable table = new WindowsProcessTable(
+            (script, _) =>
+            {
+                queries.Add(script);
+                return Task.FromResult<string?>("12|C:\\d\\devcraft-service.exe mcp\r\n");
+            },
+            native: pid => pid == 11 ? "C:\\d\\devcraft-service.exe" : null);
+
+        var arguments = table.Arguments([11, 12]);
+
+        Assert.DoesNotContain("ProcessId=11", Assert.Single(queries));
+        Assert.Equal([], arguments[11]);
+        Assert.Equal(["mcp"], arguments[12]);
+    }
 }

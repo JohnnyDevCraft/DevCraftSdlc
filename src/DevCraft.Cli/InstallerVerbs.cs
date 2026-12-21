@@ -68,7 +68,7 @@ public sealed class InstallerVerbs(Func<ServicePaths, IServiceManager> createMan
     {
         var manager = createManager(ServiceInstallation.Paths(folder));
         var result = manager.Stop();
-        ServiceOutput.Write(output, json, result, manager, result.Ok ? "The DevCraft service is stopped." : $"Failed to stop the service: {result.Error}");
+        ServiceOutput.Write(output, json, result, manager, result.Ok ? "No DevCraft service of this install folder is running." : $"Failed to stop the service: {result.Error}");
         return result.Ok ? 0 : 1;
     }
 
