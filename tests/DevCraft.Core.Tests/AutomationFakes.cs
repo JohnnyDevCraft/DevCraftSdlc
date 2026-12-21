@@ -216,6 +216,25 @@ internal sealed class FakeProcessTable : IProcessTable
 
     public string? CommandLine(int pid) => CommandLines.GetValueOrDefault(pid);
 
+    /// <summary>Executable paths by PID; a missing one is unreadable.</summary>
+    public Dictionary<int, string> Paths { get; } = [];
+
+    /// <summary>Arguments by PID, without the program name; a missing one is unreadable.</summary>
+    public Dictionary<int, string[]> ArgumentLists { get; } = [];
+
+    /// <summary>Every read of several argument lists.</summary>
+    public List<int[]> ArgumentReads { get; } = [];
+
+    public string? ExecutablePath(int pid) => Paths.GetValueOrDefault(pid);
+
+    public IReadOnlyList<string>? Arguments(int pid) => ArgumentLists.GetValueOrDefault(pid);
+
+    public IReadOnlyDictionary<int, IReadOnlyList<string>?> Arguments(IReadOnlyCollection<int> pids)
+    {
+        ArgumentReads.Add([.. pids]);
+        return pids.ToDictionary(pid => pid, Arguments);
+    }
+
     public bool Signal(int pid, int signal)
     {
         Signals.Add((pid, signal));

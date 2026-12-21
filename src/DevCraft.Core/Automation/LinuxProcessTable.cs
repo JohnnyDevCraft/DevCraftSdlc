@@ -14,6 +14,8 @@ public sealed class LinuxProcessTable(string procRoot = "/proc") : IProcessTable
     private readonly Lazy<DateTime> _bootTime = new(() => ReadBootTime(procRoot));
     private readonly Lazy<long> _ticks = new(() => Math.Max(1, UnixNative.sysconf(UnixNative.ClockTicksName)));
 
+    private readonly LinuxProcFiles _files = new(procRoot);
+
     public int CurrentUid => (int)UnixNative.getuid();
 
     public IReadOnlyList<ProcessEntry> List()
@@ -79,6 +81,10 @@ public sealed class LinuxProcessTable(string procRoot = "/proc") : IProcessTable
             return null;
         }
     }
+
+    public string? ExecutablePath(int pid) => _files.ExecutablePath(pid);
+
+    public IReadOnlyList<string>? Arguments(int pid) => _files.Arguments(pid);
 
     public bool Signal(int pid, int signal) => pid > 1 && UnixNative.kill(pid, signal) == 0;
 

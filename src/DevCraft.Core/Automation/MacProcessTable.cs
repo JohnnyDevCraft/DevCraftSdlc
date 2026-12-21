@@ -39,6 +39,27 @@ public sealed class MacProcessTable : IProcessTable
         return text.Length == 0 ? null : text;
     }
 
+    /// <summary>
+    /// libproc knows the full path even after the file was replaced. When the file is gone only the path as typed is left,
+    /// which may be relative to the folder the process runs in.
+    /// </summary>
+    public string? ExecutablePath(int pid)
+    {
+        if (MacNative.ExecutablePath(pid) is { } path)
+        {
+            return path;
+        }
+
+        if (MacNative.StartArguments(pid)?.ExecutablePath is not { } typed)
+        {
+            return null;
+        }
+
+        return Path.IsPathRooted(typed) ? typed : MacNative.WorkingDirectory(pid) is { } folder ? Path.GetFullPath(typed, folder) : null;
+    }
+
+    public IReadOnlyList<string>? Arguments(int pid) => MacNative.StartArguments(pid)?.Arguments;
+
     public bool Signal(int pid, int signal) => pid > 1 && UnixNative.kill(pid, signal) == 0;
 
     private static List<ProcessEntry> Parse(string output)

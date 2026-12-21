@@ -149,6 +149,17 @@ internal sealed class ServiceProcess : IDisposable
         return process;
     }
 
+    /// <summary>An <c>mcp</c> server that has answered a request, so its start is over; its input stays open.</summary>
+    public async Task<Process> LaunchMcpAsync(params string[] arguments)
+    {
+        var process = Launch(["mcp", .. arguments]);
+        await process.StandardInput.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}");
+        await process.StandardInput.FlushAsync();
+        var answer = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.False(string.IsNullOrEmpty(answer), "The mcp server did not answer.");
+        return process;
+    }
+
     public async Task WaitForHealthAsync()
     {
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
