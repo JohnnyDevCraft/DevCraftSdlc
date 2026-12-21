@@ -3,6 +3,9 @@ $ErrorActionPreference = "Stop"
 $Repository = if ($env:DEVCRAFT_REPOSITORY) { $env:DEVCRAFT_REPOSITORY } else { "JohnnyDevCraft/DevCraftSdlc" }
 $InstallDir = if ($env:DEVCRAFT_HOME) { $env:DEVCRAFT_HOME } else { Join-Path $HOME ".DevCraft" }
 
+# Set when the files were installed but the service does not run; Main reports it after the PATH step.
+$ServiceFailure = $null
+
 function Fail($Message) {
     throw "DevCraft install failed: $Message"
 }
@@ -144,6 +147,98 @@ function Install-Binary($SourceBinary, $TargetBinary) {
     }
 }
 
+# Runs a DevCraft CLI and returns its exit code and output; ExitCode is $null when it could not be started.
+# DEVCRAFT_APPCONFIG is cleared, so the CLI uses the settings the registered service will use.
+function Invoke-DevCraftCli($Path, $Arguments) {
+    # Windows PowerShell 5.1 turns redirected native stderr into terminating errors under "Stop".
+    $ErrorActionPreference = "Continue"
+    $savedAppConfig = $env:DEVCRAFT_APPCONFIG
+    $env:DEVCRAFT_APPCONFIG = $null
+    $global:LASTEXITCODE = $null
+
+    try {
+        $output = (& $Path @Arguments 2>&1 | ForEach-Object { "$_" }) -join [Environment]::NewLine
+        return [PSCustomObject]@{ ExitCode = $global:LASTEXITCODE; Output = $output }
+    }
+    catch {
+        return [PSCustomObject]@{ ExitCode = $null; Output = $_.Exception.Message }
+    }
+    finally {
+        $env:DEVCRAFT_APPCONFIG = $savedAppConfig
+    }
+}
+
+function Get-InstallDirArgument {
+    # Windows PowerShell 5.1 would pass a backslash before the closing quote as an escaped quote.
+    return $InstallDir.TrimEnd("\", "/")
+}
+
+# Stops the service and every leftover service process of this install folder before a file is changed. The CLI of the
+# package does it, because the installed one may be missing, broken or too old to know about leftovers. Returns $false
+# when the package is older than this step; then the installed CLI is asked, as before.
+function Invoke-PrepareUpgrade($PackageDir) {
+    # Without devcraft-service.exe this is a Version 1 package, whose CLI would open its interactive menu.
+    if (Test-Path -LiteralPath (Join-Path $PackageDir "devcraft-service.exe")) {
+        Write-Host "Stopping the DevCraft service..."
+        $result = Invoke-DevCraftCli (Join-Path $PackageDir "devcraft.exe") @("service", "prepare-upgrade", "--install-dir", (Get-InstallDirArgument))
+
+        if ($result.ExitCode -ne 2) {
+            Write-Host $result.Output
+        }
+
+        if ($null -eq $result.ExitCode) {
+            Fail "the new DevCraft CLI could not run from $PackageDir, so nothing was changed. Set TEMP to a folder that allows programs to run, and try again."
+        }
+
+        if ($result.ExitCode -eq 0) {
+            return $true
+        }
+
+        if ($result.ExitCode -ne 2) {
+            Fail "the DevCraft service could not be stopped, so no file was changed. The service may be stopped now; to start it again, run: devcraft service start"
+        }
+    }
+
+    # Only a Version 2 install (one that has devcraft-service.exe) is asked, for the same reason as above.
+    $installedCli = Join-Path $InstallDir "devcraft.exe"
+    if ((Test-Path (Join-Path $InstallDir "devcraft-service.exe")) -and (Test-Path $installedCli)) {
+        Invoke-DevCraftCli $installedCli @("service", "stop") | Out-Null
+    }
+
+    return $false
+}
+
+# Registers and starts the service, then waits until the new version answers. Returns why it does not run, or $null.
+function Start-DevCraftService($InstalledCli) {
+    $result = Invoke-DevCraftCli $InstalledCli @("service", "install")
+    Write-Host $result.Output
+    if ($result.ExitCode -ne 0) {
+        return "the files are installed, but the DevCraft service could not be started. After fixing the cause, run: devcraft service install"
+    }
+
+    $result = Invoke-DevCraftCli $InstalledCli @("service", "verify", "--install-dir", (Get-InstallDirArgument))
+    if ($result.ExitCode -ne 0) {
+        Write-Host $result.Output
+        return "the files are installed, but the new DevCraft service does not answer"
+    }
+
+    Write-Host "DevCraft service installed and running."
+    return $null
+}
+
+function Start-OlderService($InstalledCli) {
+    $result = Invoke-DevCraftCli $InstalledCli @("service", "install")
+    if ($result.Output) {
+        Write-Host $result.Output
+    }
+
+    if ($result.ExitCode -eq 0) {
+        Write-Host "DevCraft service installed and running."
+    } else {
+        Write-Warning "The DevCraft service could not be started. Run: devcraft service install"
+    }
+}
+
 function Install-FromDirectory($PackageDir) {
     $binary = Join-Path $PackageDir "devcraft.exe"
 
@@ -151,13 +246,8 @@ function Install-FromDirectory($PackageDir) {
         Fail "package binary not found"
     }
 
-    # An installed Version 2 service is stopped before its binaries are replaced. Only a Version 2 install (one that
-    # has devcraft-service.exe) is asked: a Version 1 devcraft.exe would open its interactive menu instead.
+    $prepared = Invoke-PrepareUpgrade $PackageDir
     $installedCli = Join-Path $InstallDir "devcraft.exe"
-    $installedService = Join-Path $InstallDir "devcraft-service.exe"
-    if ((Test-Path $installedService) -and (Test-Path $installedCli)) {
-        & $installedCli service stop *> $null
-    }
 
     Copy-Profile (Join-Path $PackageDir "profile")
     Install-Binary $binary $installedCli
@@ -166,16 +256,19 @@ function Install-FromDirectory($PackageDir) {
     # registered to start at sign-in and started (set DEVCRAFT_NO_SERVICE=1 to skip). The desktop app is installed
     # separately and needs it running.
     $serviceBinary = Join-Path $PackageDir "devcraft-service.exe"
-    if (Test-Path $serviceBinary) {
-        Install-Binary $serviceBinary $installedService
-        if (-not $env:DEVCRAFT_NO_SERVICE) {
-            & $installedCli service install
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "DevCraft service installed and running."
-            } else {
-                Write-Warning "The DevCraft service could not be started. Run: devcraft service install"
-            }
+    if (-not (Test-Path $serviceBinary)) {
+        return
+    }
+
+    Install-Binary $serviceBinary (Join-Path $InstallDir "devcraft-service.exe")
+    if ($env:DEVCRAFT_NO_SERVICE) {
+        if ($prepared) {
+            Write-Host "The DevCraft service is stopped (DEVCRAFT_NO_SERVICE is set). To start it, run: devcraft service start (or devcraft service install the first time)."
         }
+    } elseif ($prepared) {
+        $script:ServiceFailure = Start-DevCraftService $installedCli
+    } else {
+        Start-OlderService $installedCli
     }
 }
 
@@ -367,6 +460,10 @@ function Main {
     }
 
     Add-ToPath
+
+    if ($ServiceFailure) {
+        Fail $ServiceFailure
+    }
 }
 
 if (-not $env:DEVCRAFT_INSTALLER_TEST_MODE) {
