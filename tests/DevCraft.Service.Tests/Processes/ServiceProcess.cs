@@ -1,0 +1,296 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Text;
+using DevCraft.Core.Automation;
+using DevCraft.Core.Configuration;
+using DevCraft.Core.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace DevCraft.Service.Tests.Processes;
+
+/// <summary>
+/// The real service as its own process (WI-160 TASK-004): a copy of the built service, named <c>devcraft-service</c>, in a
+/// temporary install folder with its own settings, data, profile and free port. It never touches the operator's service,
+/// port 5517 or <c>~/.DevCraft</c>, and disposing it ends everything it started.
+/// </summary>
+internal sealed class ServiceProcess : IDisposable
+{
+    public static readonly string ExecutableName = OperatingSystem.IsWindows() ? "devcraft-service.exe" : "devcraft-service";
+
+    private static readonly IProcessTable Table = SessionPlatform.ProcessTable();
+
+    private readonly List<Process> _started = [];
+    private readonly StringBuilder _error = new();
+    private Process? _service;
+
+    public ServiceProcess()
+    {
+        Root = Path.Combine(Path.GetTempPath(), "devcraft-process-" + Guid.NewGuid().ToString("N"));
+        InstallFolder = Path.Combine(Root, "install");
+        DataFolder = Path.Combine(Root, "data");
+        Port = FreePort();
+        CopyService(InstallFolder);
+        Directory.CreateDirectory(Path.Combine(Root, "profile", ".DevCraft"));
+        var config = new AppConfig { DataFolder = DataFolder };
+        config.Api.Port = Port;
+        AppConfigStore.Save(AppConfigPath, config);
+    }
+
+    public string Root { get; }
+
+    public string InstallFolder { get; }
+
+    public string DataFolder { get; }
+
+    public int Port { get; }
+
+    public string AppConfigPath => Path.Combine(InstallFolder, AppConfigStore.FileName);
+
+    public string Executable => Path.Combine(InstallFolder, ExecutableName);
+
+    public string DatabaseFile => Path.Combine(DataFolder, "devcraft.db");
+
+    public int Pid => _service!.Id;
+
+    public bool HasExited => _service!.HasExited;
+
+    public int ExitCode => _service!.ExitCode;
+
+    /// <summary>Everything the service wrote to stderr; complete once it has exited.</summary>
+    public string Error
+    {
+        get
+        {
+            lock (_error)
+            {
+                return _error.ToString();
+            }
+        }
+    }
+
+    /// <summary>A port nothing listens on at this moment, on IPv4 or IPv6 loopback.</summary>
+    public static int FreePort()
+    {
+        while (true)
+        {
+            using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+            var port = ((IPEndPoint)listener.LocalEndPoint!).Port;
+            if (!Socket.OSSupportsIPv6)
+            {
+                return port;
+            }
+
+            try
+            {
+                using var second = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
+                second.Bind(new IPEndPoint(IPAddress.IPv6Loopback, port));
+                return port;
+            }
+            catch (SocketException exception) when (exception.SocketErrorCode != SocketError.AddressAlreadyInUse)
+            {
+                return port;
+            }
+            catch (SocketException)
+            {
+            }
+        }
+    }
+
+    public void Start()
+    {
+        lock (_error)
+        {
+            _error.Clear();
+        }
+
+        _service = Launch();
+        _service.ErrorDataReceived += (_, line) =>
+        {
+            if (line.Data is not null)
+            {
+                lock (_error)
+                {
+                    _error.AppendLine(line.Data);
+                }
+            }
+        };
+        _service.BeginErrorReadLine();
+        _service.BeginOutputReadLine();
+    }
+
+    /// <summary>Another process from the same executable, for example an <c>mcp</c> server; its input stays open.</summary>
+    public Process Launch(params string[] arguments)
+    {
+        var info = new ProcessStartInfo(Executable)
+        {
+            WorkingDirectory = InstallFolder,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        info.Environment["DEVCRAFT_APPCONFIG"] = AppConfigPath;
+        info.Environment["DEVCRAFT_PROFILE_HOME"] = Path.Combine(Root, "profile");
+        info.Environment["DEVCRAFT_DISABLE_LOOP"] = "1";
+        info.Environment["DEVCRAFT_DISABLE_CLIENT_LAUNCH"] = "1";
+        // The copied build finds the runtime the tests run on, wherever it is installed.
+        info.Environment["DOTNET_ROOT"] = Path.GetFullPath(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
+        var process = Process.Start(info)!;
+        _started.Add(process);
+        return process;
+    }
+
+    public async Task WaitForHealthAsync()
+    {
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            Assert.False(HasExited, $"The service exited before it was healthy: {Error}");
+            try
+            {
+                using var response = await client.GetAsync($"http://127.0.0.1:{Port}/api/health");
+                if (response.IsSuccessStatusCode)
+                {
+                    return;
+                }
+            }
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+            {
+            }
+
+            await Task.Delay(100);
+        }
+
+        Assert.Fail($"The service was not healthy within 30 seconds: {Error}");
+    }
+
+    public async Task StartHealthyAsync()
+    {
+        Start();
+        await WaitForHealthAsync();
+    }
+
+    public HttpClient Client()
+    {
+        var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{Port}"), Timeout = TimeSpan.FromMinutes(2) };
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", File.ReadAllText(Path.Combine(DataFolder, "api-token")).Trim());
+        return client;
+    }
+
+    /// <summary>Asks for a normal stop, as the service manager does: SIGTERM, or the API on Windows.</summary>
+    public async Task RequestStopAsync()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var client = Client();
+            using var response = await client.PostAsync("/api/service/stop", null);
+            response.EnsureSuccessStatusCode();
+            return;
+        }
+
+        Assert.True(Table.Signal(Pid, UnixSignals.Terminate));
+    }
+
+    /// <summary>The time until the service exited, or null when it was still running after <paramref name="limit"/>.</summary>
+    public async Task<TimeSpan?> WaitForExitAsync(TimeSpan limit)
+    {
+        var watch = Stopwatch.StartNew();
+        using var timeout = new CancellationTokenSource(limit);
+        try
+        {
+            await _service!.WaitForExitAsync(timeout.Token);
+            return watch.Elapsed;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The service's database, for seeding before a start and reading after a stop.</summary>
+    public void WithDb(Action<DevCraftDbContext> action)
+    {
+        Directory.CreateDirectory(DataFolder);
+        var options = new DbContextOptionsBuilder<DevCraftDbContext>();
+        DatabaseInitializer.Configure(options, new AppConfig(), DataFolder);
+        using (var db = new DevCraftDbContext(options.Options))
+        {
+            DatabaseInitializer.Initialize(db);
+            action(db);
+        }
+
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    }
+
+    public void Dispose()
+    {
+        foreach (var process in _started)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill();
+                    process.WaitForExit(5000);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+            }
+
+            process.Dispose();
+        }
+
+        try
+        {
+            Directory.Delete(Root, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>The service build beside the tests, without the tests' own files; the apphost gets the installed name.</summary>
+    private static void CopyService(string target)
+    {
+        var source = AppContext.BaseDirectory;
+        Directory.CreateDirectory(target);
+        var apphost = OperatingSystem.IsWindows() ? "DevCraft.Service.exe" : "DevCraft.Service";
+        foreach (var file in Directory.EnumerateFiles(source))
+        {
+            var name = Path.GetFileName(file);
+            if (!name.Contains(".Tests", StringComparison.Ordinal) && !name.StartsWith("xunit", StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(file, Path.Combine(target, name == apphost ? ExecutableName : name));
+            }
+        }
+
+        CopyFolder(Path.Combine(source, "runtimes"), Path.Combine(target, "runtimes"));
+    }
+
+    private static void CopyFolder(string source, string target)
+    {
+        if (!Directory.Exists(source))
+        {
+            return;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var copy = Path.Combine(target, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
+        }
+    }
+}

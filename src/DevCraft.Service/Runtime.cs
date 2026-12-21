@@ -51,6 +51,18 @@ public sealed class EventHub
     private readonly List<Channel<string>> _subscribers = [];
     private readonly Lock _gate = new();
 
+    /// <summary>How many clients are connected now.</summary>
+    public int SubscriberCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _subscribers.Count;
+            }
+        }
+    }
+
     public void Publish(string kind, object? id = null)
     {
         var message = System.Text.Json.JsonSerializer.Serialize(new { kind, id, at = DateTime.UtcNow });
@@ -63,8 +75,14 @@ public sealed class EventHub
         }
     }
 
-    public async Task StreamAsync(HttpContext context, CancellationToken cancellationToken)
+    /// <summary>
+    /// Streams until the client leaves or the service stops. A graceful stop does not abort open requests, so a stream that
+    /// ignored <paramref name="stopping"/> would hold the stop until the host timeout (WI-160 R14).
+    /// </summary>
+    public async Task StreamAsync(HttpContext context, CancellationToken stopping)
     {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
+        var cancellationToken = linked.Token;
         var channel = Channel.CreateBounded<string>(new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropOldest });
         lock (_gate)
         {

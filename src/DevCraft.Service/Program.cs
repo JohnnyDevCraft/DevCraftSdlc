@@ -169,7 +169,7 @@ app.MapGet("/api/health", (ServiceEnvironment env) => Results.Ok(new
     dataFolder = env.DataFolder,
     appConfig = env.AppConfigPath,
 }));
-app.MapGet("/api/events", (HttpContext context, EventHub events) => events.StreamAsync(context, context.RequestAborted));
+app.MapGet("/api/events", (HttpContext context, EventHub events, IHostApplicationLifetime lifetime) => events.StreamAsync(context, lifetime.ApplicationStopping));
 app.MapGet("/api/settings", (ServiceEnvironment env) => Results.Ok(env.Config));
 ServiceLogEndpoints.Map(app);
 AnnounceEndpoints.Map(app);
