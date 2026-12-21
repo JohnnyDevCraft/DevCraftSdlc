@@ -104,11 +104,19 @@ builder.Services.AddManagerSyncConnection();
 builder.Services.AddManagerSyncEngine();
 // After the sync engine: it replaces the no-op directive processor with the executor (WI-128 Phase 10).
 builder.Services.AddManagerDirectives();
+builder.Services.AddSingleton<IApiPortCheck>(_ => new ApiPortCheck());
 builder.Services.AddHostedService<LoopService>();
 builder.Services.AddHostedService<TrelloWatcherService>();
 builder.Services.AddHostedService<FirstRunService>();
 
 var app = builder.Build();
+
+// A held port ends the start before the database is opened, backed up or upgraded (WI-160 R15).
+var portHeld = new PortHeldReport(environment.Config.Api.Port, Console.Error, app.Services.GetRequiredService<IServiceActivityLog>());
+if (app.Services.GetRequiredService<IApiPortCheck>().IsHeld(environment.Config.Api.Port))
+{
+    return portHeld.Write();
+}
 
 using (var scope = app.Services.CreateScope())
 {
@@ -269,7 +277,6 @@ ManagerEndpoints.Map(app);
 // The API reference agents read (R2.7): once every endpoint is mapped, and again on each settings save.
 AssistEndpoints.WriteApiReference(endpointSources, environment, app.Services.GetRequiredService<IServiceActivityLog>());
 
-app.Run();
-return 0;
+return ServiceRun.Run(() => app.Run(), portHeld);
 
 public partial class Program;
