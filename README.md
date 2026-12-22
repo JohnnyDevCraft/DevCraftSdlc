@@ -107,6 +107,13 @@ devcraft service start
 devcraft service uninstall
 ```
 
+`stop`, `install` and `uninstall` also end leftover `devcraft-service` processes that no service manager owns any more, and
+print the process ID of each. They act only on their own install folder: `stop` leaves the service of another install
+running, and `install` takes over from it.
+
+If another program holds the API port, the service writes one line to its log, exits with code 0 and stays stopped. Free the
+port (`devcraft service stop` when it is a leftover), then run `devcraft service start`.
+
 Copy Version 1 data (catalog, projects, working copies, features and their documents, situational awareness, git
 branch settings) into the Version 2 database. Version 1 files are backed up and never changed, and the command can be
 run again safely:
@@ -125,7 +132,10 @@ settings with their defaults. `soul.md` beside it is given to every agent run. T
 in `<data folder>/api-token`.
 
 The install scripts above install the CLI and the service together, register the service and start it (set
-`DEVCRAFT_NO_SERVICE=1` to skip that). An upgrade stops the service, replaces both binaries and starts it again.
+`DEVCRAFT_NO_SERVICE=1` to skip that). An upgrade stops the service and any
+leftover `devcraft-service` process of that install folder before it changes a file, replaces both binaries, starts the
+service and waits until the new version answers. If any of this fails, the installer says why, names the log and exits with
+an error. Open agents keep their `devcraft-service mcp` processes.
 
 Every tracked agent run opens in a terminal window that DevCraft supervises: it starts the agent with its
 instructions, stops it when the run ends, and closes the window. Stopping the service stops the agents it owns first.

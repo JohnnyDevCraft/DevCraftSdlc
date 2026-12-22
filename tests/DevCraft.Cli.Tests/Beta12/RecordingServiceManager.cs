@@ -9,6 +9,9 @@ internal sealed class RecordingServiceManager : IServiceManager
 
     public ServiceState State { get; set; } = ServiceState.Running;
 
+    /// <summary>What <see cref="Stop"/> answers.</summary>
+    public ServiceResult StopResult { get; set; } = ServiceResult.Success;
+
     public ServiceResult Install()
     {
         Calls.Add("install");
@@ -34,7 +37,7 @@ internal sealed class RecordingServiceManager : IServiceManager
     {
         Calls.Add("stop");
         State = ServiceState.Stopped;
-        return ServiceResult.Success;
+        return StopResult;
     }
 
     public ServiceStatus Status()

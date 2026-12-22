@@ -63,7 +63,7 @@ The header also shows the version, the folder DevCraft started in, the current g
 
 Other commands:
 
-- `devcraft service install|start|stop|status|uninstall` controls the per-user service.
+- `devcraft service install|start|stop|status|uninstall` controls the per-user service. `stop` also ends leftover service processes of the same install folder; agents' `mcp` servers keep running.
 - `devcraft mcp` runs the MCP server on stdio for desktop agents.
 - `devcraft migrate` copies Version 1 profile files into the database. Stop the service before running it.
 - `devcraft list [category]` lists the library from the service: skills, standards, architectures, governance or templates (project types).

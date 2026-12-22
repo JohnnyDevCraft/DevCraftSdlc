@@ -208,13 +208,42 @@ internal sealed class FakeProcessTable : IProcessTable
         return entry;
     }
 
-    public IReadOnlyList<ProcessEntry> List() => Processes.Values.ToList();
+    public IReadOnlyList<ProcessEntry> List() => ListFails ? [] : Processes.Values.ToList();
 
     public ProcessEntry? Get(int pid) => Processes.GetValueOrDefault(pid);
 
     public string? RunIdOf(int pid) => Tokens.GetValueOrDefault(pid);
 
     public string? CommandLine(int pid) => CommandLines.GetValueOrDefault(pid);
+
+    /// <summary>PIDs that survive even a forced end.</summary>
+    public HashSet<int> IgnoreKill { get; } = [];
+
+    /// <summary>When set, <see cref="List"/> returns nothing, as when <c>ps</c> cannot start.</summary>
+    public bool ListFails { get; set; }
+
+    /// <summary>Runs on every read of several argument lists, for example to spend time on the fake clock.</summary>
+    public Action? OnArgumentRead { get; set; }
+
+    /// <summary>Executable paths by PID; a missing one is unreadable.</summary>
+    public Dictionary<int, string> Paths { get; } = [];
+
+    /// <summary>Arguments by PID, without the program name; a missing one is unreadable.</summary>
+    public Dictionary<int, string[]> ArgumentLists { get; } = [];
+
+    /// <summary>Every read of several argument lists.</summary>
+    public List<int[]> ArgumentReads { get; } = [];
+
+    public string? ExecutablePath(int pid) => Paths.GetValueOrDefault(pid);
+
+    public IReadOnlyList<string>? Arguments(int pid) => ArgumentLists.GetValueOrDefault(pid);
+
+    public IReadOnlyDictionary<int, IReadOnlyList<string>?> Arguments(IReadOnlyCollection<int> pids)
+    {
+        ArgumentReads.Add([.. pids]);
+        OnArgumentRead?.Invoke();
+        return pids.ToDictionary(pid => pid, Arguments);
+    }
 
     public bool Signal(int pid, int signal)
     {
@@ -224,7 +253,7 @@ internal sealed class FakeProcessTable : IProcessTable
             return false;
         }
 
-        if (signal == UnixSignals.Kill || (signal == UnixSignals.Terminate && !IgnoreTerm.Contains(pid)))
+        if ((signal == UnixSignals.Kill && !IgnoreKill.Contains(pid)) || (signal == UnixSignals.Terminate && !IgnoreTerm.Contains(pid)))
         {
             Processes.Remove(pid);
         }

@@ -1,4 +1,5 @@
 using DevCraft.Cli.Settings;
+using DevCraft.Core.ServiceControl;
 
 namespace DevCraft.Cli.Tests.Beta12;
 
@@ -70,5 +71,35 @@ public sealed class ServiceControlScreenTests
         ServiceControlScreen.Restart(console, () => manager);
 
         Assert.Equal(["stop", "start"], manager.Calls);
+    }
+
+    /// <summary>WI-160 TEST-052: starting beside a leftover would only meet the held port.</summary>
+    [Fact]
+    public void Restart_StopFails_DoesNotStart()
+    {
+        var manager = new RecordingServiceManager { StopResult = ServiceResult.Fail("devcraft-service is still running (PID 62409).") };
+        var console = new FakeConsoleInteraction([]);
+
+        ServiceControlScreen.Restart(console, () => manager);
+
+        Assert.Equal(["stop"], manager.Calls);
+        Assert.Contains(console.StatusMessages, m => m.Contains("62409"));
+    }
+
+    /// <summary>WI-160 TEST-066.</summary>
+    [Fact]
+    public void Stop_ShowsSweptProcesses()
+    {
+        var manager = new RecordingServiceManager
+        {
+            StopResult = ServiceResult.Success with { Swept = [new SweptProcess(62409, SweepOutcome.Forced)], Note = "Another install was left as it is." },
+        };
+        var console = new FakeConsoleInteraction([], [ServiceControlScreen.Stop, ServiceControlScreen.Back]);
+
+        new ServiceControlScreen(CliSessions.Create(new FakeApi(), console), () => manager).Run();
+
+        Assert.Contains("Stopped leftover devcraft-service process 62409 (forced).", console.StatusMessages);
+        Assert.Contains("Another install was left as it is.", console.StatusMessages);
+        Assert.Contains("Done: service stop.", console.StatusMessages);
     }
 }

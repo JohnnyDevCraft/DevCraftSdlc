@@ -32,6 +32,40 @@ jobs:
       - name: Test
         run: dotnet test --configuration Release
 
+  # The code that reads and ends processes is native per platform; the job above covers Linux and Windows.
+  service-processes-macos:
+    name: Service process tests on macOS
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Process parsing, sweep and service managers
+        run: dotnet test tests/DevCraft.Core.Tests --configuration Release --filter "FullyQualifiedName~DevCraft.Core.Tests.Processes|FullyQualifiedName~DevCraft.Core.Tests.ServiceControl|FullyQualifiedName~ServiceManagerTests"
+
+      - name: Process table, sweep, stop and held port with real processes
+        env:
+          DEVCRAFT_LAUNCHD_TESTS: "1"
+        run: dotnet test tests/DevCraft.Service.Tests --configuration Release --filter "FullyQualifiedName~DevCraft.Service.Tests.Processes"
+
+  installer-unix:
+    name: Installer tests on Ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Shell installer tests
+        run: |
+          sh tests/installer-profile-copy.sh
+          sh tests/installer-release-selection.sh
+          sh tests/installer-service-upgrade.sh
+
   desktop-app:
     name: Desktop app (DevCraft.UI)
     runs-on: ubuntu-latest
@@ -126,6 +160,7 @@ jobs:
           $PSVersionTable.PSVersion.ToString()
           ./tests/InstallerReleaseSelection.Tests.ps1
           ./tests/InstallerEndToEnd.Tests.ps1
+          ./tests/InstallerServiceUpgrade.Tests.ps1
 
       - name: PowerShell 7
         shell: pwsh
@@ -133,6 +168,7 @@ jobs:
           $PSVersionTable.PSVersion.ToString()
           ./tests/InstallerReleaseSelection.Tests.ps1
           ./tests/InstallerEndToEnd.Tests.ps1
+          ./tests/InstallerServiceUpgrade.Tests.ps1
 
   # Downloads the published release, so a network or GitHub API rate-limit failure must not fail CI.
   installer-live-windows:

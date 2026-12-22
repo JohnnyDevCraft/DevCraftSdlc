@@ -76,6 +76,8 @@ public class ServiceFactory : WebApplicationFactory<Program>
             services.AddSingleton<DevCraft.Core.Automation.ISessionControl>(Launcher);
             services.AddSingleton<DevCraft.Core.Speech.ISpeechBackend>(Speech);
             services.AddSingleton<DevCraft.Core.Speech.ISpeechProcess>(new Announce.NoSpeechProcess());
+            // The test server binds no port, and a DevCraft service may be running on the default one (WI-160 TASK-013).
+            services.AddSingleton<IApiPortCheck>(new FreePortCheck());
             services.AddSingleton<DevCraft.Core.Launching.IDetachedLauncher>(Launches);
             services.AddSingleton<DevCraft.Core.Launching.IEditorDiscoverer>(Editors);
             services.AddSingleton<DevCraft.Core.Launching.ITerminalDiscovery>(Terminals);

@@ -4,6 +4,8 @@ set -eu
 REPOSITORY="${DEVCRAFT_REPOSITORY:-JohnnyDevCraft/DevCraftSdlc}"
 INSTALL_DIR="${DEVCRAFT_HOME:-$HOME/.DevCraft}"
 TMP_DIR="${TMPDIR:-/tmp}/devcraft-install-$$"
+# Set when the files were installed but the service does not run; main reports it after the PATH step.
+SERVICE_FAILURE=""
 
 info() {
     printf '%s\n' "$1"
@@ -290,17 +292,102 @@ install_binary() {
     mv -f "$temp_binary" "$target_binary"
 }
 
+# The package CLI runs before install_binary has signed it. A signed release binary keeps its signature.
+sign_package_cli_if_needed() {
+    [ "$(uname -s)" = "Darwin" ] || return 0
+    has_command codesign || return 0
+
+    if ! codesign --verify "$1" >/dev/null 2>&1; then
+        codesign --force --sign - "$1" >/dev/null 2>&1 || fail "failed to ad-hoc sign the package CLI"
+    fi
+}
+
+# Runs a DevCraft CLI and leaves its output in CLI_OUTPUT and its exit code in CLI_CODE. DEVCRAFT_APPCONFIG is unset, so
+# the CLI uses the settings the registered service will use.
+run_cli() {
+    CLI_CODE=0
+    CLI_OUTPUT="$(unset DEVCRAFT_APPCONFIG; "$@" 2>&1)" || CLI_CODE=$?
+}
+
+skips_service() {
+    [ "${DEVCRAFT_NO_SERVICE:-0}" = "1" ]
+}
+
+# Stops the service and every leftover service process of this install folder before a file is changed. The CLI of the
+# package does it, because the installed one may be missing, broken or too old to know about leftovers. Sets PREPARED to 0
+# when the package is older than this step; then the installed CLI is asked, as before.
+prepare_upgrade() {
+    package_cli="$1/devcraft"
+    PREPARED=0
+
+    # Without devcraft-service this is a Version 1 package, whose CLI would open its interactive menu.
+    if [ -f "$1/devcraft-service" ]; then
+        validate_binary_for_platform "$package_cli"
+        [ -x "$package_cli" ] || chmod +x "$package_cli" || true
+        sign_package_cli_if_needed "$package_cli"
+
+        info "Stopping the DevCraft service..."
+        run_cli "$package_cli" service prepare-upgrade --install-dir "$INSTALL_DIR"
+        case "$CLI_CODE" in
+            0)
+                info "$CLI_OUTPUT"
+                PREPARED=1
+                return
+                ;;
+            2) ;;
+            126 | 127)
+                info "$CLI_OUTPUT"
+                fail "the new DevCraft CLI could not run from $1, so nothing was changed. Set TMPDIR to a folder that allows programs to run, and try again."
+                ;;
+            *)
+                info "$CLI_OUTPUT"
+                fail "the DevCraft service could not be stopped, so no file was changed. The service may be stopped now; to start it again, run: devcraft service start"
+                ;;
+        esac
+    fi
+
+    # Only a Version 2 install (one that has devcraft-service) is asked, for the same reason as above.
+    if [ -x "$INSTALL_DIR/devcraft-service" ] && [ -x "$INSTALL_DIR/devcraft" ]; then
+        run_cli "$INSTALL_DIR/devcraft" service stop
+    fi
+}
+
+# Registers and starts the service, then waits until the new version answers.
+start_service() {
+    run_cli "$INSTALL_DIR/devcraft" service install
+    info "$CLI_OUTPUT"
+    if [ "$CLI_CODE" -ne 0 ]; then
+        SERVICE_FAILURE="the files are installed, but the DevCraft service could not be started. After fixing the cause, run: devcraft service install"
+        return
+    fi
+
+    run_cli "$INSTALL_DIR/devcraft" service verify --install-dir "$INSTALL_DIR"
+    if [ "$CLI_CODE" -ne 0 ]; then
+        info "$CLI_OUTPUT"
+        SERVICE_FAILURE="the files are installed, but the new DevCraft service does not answer"
+        return
+    fi
+
+    info "DevCraft service installed and running."
+}
+
+start_older_service() {
+    run_cli "$INSTALL_DIR/devcraft" service install
+    [ -z "$CLI_OUTPUT" ] || info "$CLI_OUTPUT"
+    if [ "$CLI_CODE" -eq 0 ]; then
+        info "DevCraft service installed and running."
+    else
+        info "The DevCraft service could not be started. Run: devcraft service install"
+    fi
+}
+
 install_from_directory() {
     package_dir="$1"
 
     binary="$package_dir/devcraft"
     [ -f "$binary" ] || fail "package binary not found"
 
-    # An installed Version 2 service is stopped before its binaries are replaced. Only a Version 2 install (one that
-    # has devcraft-service) is asked: a Version 1 devcraft would open its interactive menu instead.
-    if [ -x "$INSTALL_DIR/devcraft-service" ] && [ -x "$INSTALL_DIR/devcraft" ]; then
-        "$INSTALL_DIR/devcraft" service stop >/dev/null 2>&1 || true
-    fi
+    prepare_upgrade "$package_dir"
 
     copy_profile "$package_dir/profile"
     install_binary "$binary" "$INSTALL_DIR/devcraft"
@@ -308,15 +395,17 @@ install_from_directory() {
     # Version 2 service. AppConfig.json and soul.md in the install folder are never overwritten; the service adds new
     # settings to AppConfig.json with their defaults when it starts. The service is registered as a per-user service
     # and started (set DEVCRAFT_NO_SERVICE=1 to skip). The desktop app is installed separately and needs it running.
-    if [ -f "$package_dir/devcraft-service" ]; then
-        install_binary "$package_dir/devcraft-service" "$INSTALL_DIR/devcraft-service"
-        if [ "${DEVCRAFT_NO_SERVICE:-0}" != "1" ]; then
-            if "$INSTALL_DIR/devcraft" service install; then
-                info "DevCraft service installed and running."
-            else
-                info "The DevCraft service could not be started. Run: devcraft service install"
-            fi
+    [ -f "$package_dir/devcraft-service" ] || return 0
+    install_binary "$package_dir/devcraft-service" "$INSTALL_DIR/devcraft-service"
+
+    if [ "$PREPARED" = "1" ]; then
+        if skips_service; then
+            info "The DevCraft service is stopped (DEVCRAFT_NO_SERVICE=1). To start it, run: devcraft service start (or devcraft service install the first time)."
+        else
+            start_service
         fi
+    elif ! skips_service; then
+        start_older_service
     fi
 }
 
@@ -407,6 +496,8 @@ main() {
     fi
 
     ensure_path
+
+    [ -z "$SERVICE_FAILURE" ] || fail "$SERVICE_FAILURE"
 }
 
 if [ "${DEVCRAFT_INSTALLER_TEST_MODE:-0}" != "1" ]; then

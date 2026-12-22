@@ -21,6 +21,22 @@ public interface IProcessTable
     /// <summary>The process's command line, or null when unreadable.</summary>
     string? CommandLine(int pid);
 
+    /// <summary>
+    /// The full path of the process's executable, or null when unreadable. It is still the path the process was started from
+    /// after the file was replaced or deleted (on Windows, the new name when the running file was renamed).
+    /// </summary>
+    string? ExecutablePath(int pid);
+
+    /// <summary>
+    /// The process's arguments without the program name, so the first item is the first real argument on every platform. No
+    /// arguments is an empty list; null means unreadable.
+    /// </summary>
+    IReadOnlyList<string>? Arguments(int pid);
+
+    /// <summary>The arguments of several processes in one read; every PID asked for has an entry.</summary>
+    IReadOnlyDictionary<int, IReadOnlyList<string>?> Arguments(IReadOnlyCollection<int> pids) =>
+        pids.Distinct().ToDictionary(pid => pid, Arguments);
+
     /// <summary>Sends a signal; false when it failed (gone, or not permitted). Never throws.</summary>
     bool Signal(int pid, int signal);
 }

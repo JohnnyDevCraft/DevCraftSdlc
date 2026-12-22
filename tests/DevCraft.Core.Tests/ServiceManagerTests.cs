@@ -1,4 +1,5 @@
 using DevCraft.Core.ServiceControl;
+using DevCraft.Core.Tests.ServiceControl;
 
 namespace DevCraft.Core.Tests;
 
@@ -28,10 +29,40 @@ internal sealed class FakeCommandRunner : ICommandRunner
         return _scripts.TryGetValue(line, out var queue) && queue.Count > 0 ? queue.Dequeue() : new CommandResult(0, "");
     }
 
+    /// <summary>The processes the managers look at; the test itself is the caller of the sweep.</summary>
+    public FakeProcessTable Table { get; } = NewTable();
+
+    public FakeWaitClock Time { get; } = new();
+
+    private static FakeProcessTable NewTable()
+    {
+        var table = new FakeProcessTable();
+        table.Add(Environment.ProcessId, 1, null, DateTime.UtcNow);
+        return table;
+    }
+
+    private ServiceStopSequence Sequence(ServicePaths paths) =>
+        new(paths, Table, new LeftoverSweeper(Table, new UnixLeftoverTerminator(Table), Time.Clock), Time.Clock);
+
+    public LaunchdServiceManager Launchd(ServicePaths paths) => new(this, paths, Sequence(paths), Time.Clock);
+
+    public SystemdServiceManager Systemd(ServicePaths paths) => new(this, paths, Sequence(paths));
+
+    public WindowsServiceManager Windows(ServicePaths paths, IGracefulStop? graceful = null) =>
+        new(this, paths, Table, Sequence(paths), Time.Clock, graceful ?? new RefusedStop());
+
+    private sealed class RefusedStop : IGracefulStop
+    {
+        public bool Request() => false;
+    }
+
     public int StartDetached(string fileName, string workingDirectory)
     {
         Detached.Add(fileName);
         Alive.Add(4242);
+        Table.Add(4242, 1, null, DateTime.UtcNow);
+        Table.Paths[4242] = Path.GetFullPath(fileName);
+        Table.ArgumentLists[4242] = [];
         return 4242;
     }
 
@@ -41,6 +72,7 @@ internal sealed class FakeCommandRunner : ICommandRunner
     {
         Killed.Add(processId);
         Alive.Remove(processId);
+        Table.Processes.Remove(processId);
     }
 }
 
@@ -53,7 +85,7 @@ public class LaunchdServiceManagerTests
         var runner = new FakeCommandRunner();
         runner.On("id -u", 0, "501\n");
         var paths = new ServicePaths("/home/u/.DevCraft/devcraft-service", directory.Path, directory.File("data"));
-        var manager = new LaunchdServiceManager(runner, paths, _ => { });
+        var manager = runner.Launchd(paths);
 
         var result = manager.Install();
 
@@ -72,7 +104,7 @@ public class LaunchdServiceManagerTests
         using var directory = new TestDirectory();
         var runner = new FakeCommandRunner();
         runner.On("id -u", 0, "501");
-        var manager = new LaunchdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path), _ => { });
+        var manager = runner.Launchd(new ServicePaths("/x", directory.Path, directory.Path));
         runner.On($"launchctl bootstrap gui/501 {manager.PlistPath}", 5, "Bootstrap failed: 5: Input/output error");
         runner.On($"launchctl bootstrap gui/501 {manager.PlistPath}", 0, "");
 
@@ -86,7 +118,7 @@ public class LaunchdServiceManagerTests
     public void Status_NotInstalled_WhenPlistMissing()
     {
         using var directory = new TestDirectory();
-        var manager = new LaunchdServiceManager(new FakeCommandRunner(), new ServicePaths("/x", directory.Path, directory.Path), _ => { });
+        var manager = new FakeCommandRunner().Launchd(new ServicePaths("/x", directory.Path, directory.Path));
 
         Assert.Equal(ServiceState.NotInstalled, manager.Status().State);
     }
@@ -98,7 +130,7 @@ public class LaunchdServiceManagerTests
         var runner = new FakeCommandRunner();
         runner.On("id -u", 0, "501");
         runner.On("launchctl print gui/501/com.devcraft.service", 0, "state = running\npid = 77");
-        var manager = new LaunchdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path), _ => { });
+        var manager = runner.Launchd(new ServicePaths("/x", directory.Path, directory.Path));
         Directory.CreateDirectory(Path.GetDirectoryName(manager.PlistPath)!);
         File.WriteAllText(manager.PlistPath, "<plist/>");
 
@@ -111,7 +143,7 @@ public class LaunchdServiceManagerTests
         using var directory = new TestDirectory();
         var runner = new FakeCommandRunner();
         runner.On("id -u", 0, "501");
-        var manager = new LaunchdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path), _ => { });
+        var manager = runner.Launchd(new ServicePaths("/x", directory.Path, directory.Path));
         for (var i = 0; i < 5; i++)
         {
             runner.On($"launchctl bootstrap gui/501 {manager.PlistPath}", 5, "Bootstrap failed: 5: Input/output error");
@@ -131,7 +163,7 @@ public class SystemdServiceManagerTests
     {
         using var directory = new TestDirectory();
         var runner = new FakeCommandRunner();
-        var manager = new SystemdServiceManager(runner, new ServicePaths("/opt/devcraft-service", directory.Path, directory.Path));
+        var manager = runner.Systemd(new ServicePaths("/opt/devcraft-service", directory.Path, directory.Path));
 
         var result = manager.Install();
 
@@ -151,7 +183,7 @@ public class SystemdServiceManagerTests
         using var directory = new TestDirectory();
         var runner = new FakeCommandRunner();
         runner.On("systemctl --user is-active devcraft.service", 3, "inactive");
-        var manager = new SystemdServiceManager(runner, new ServicePaths("/x", directory.Path, directory.Path));
+        var manager = runner.Systemd(new ServicePaths("/x", directory.Path, directory.Path));
         Directory.CreateDirectory(Path.GetDirectoryName(manager.UnitPath)!);
         File.WriteAllText(manager.UnitPath, "[Unit]");
 
@@ -166,7 +198,7 @@ public class WindowsServiceManagerTests
     {
         using var directory = new TestDirectory();
         var runner = new FakeCommandRunner();
-        var manager = new WindowsServiceManager(runner, new ServicePaths(@"C:\Users\u\.DevCraft\devcraft-service.exe", directory.Path, directory.Path));
+        var manager = runner.Windows(new ServicePaths(@"C:\Users\u\.DevCraft\devcraft-service.exe", directory.Path, directory.Path));
 
         var result = manager.Install();
 
@@ -181,7 +213,7 @@ public class WindowsServiceManagerTests
     {
         using var directory = new TestDirectory();
         var runner = new FakeCommandRunner();
-        var manager = new WindowsServiceManager(runner, new ServicePaths("svc.exe", directory.Path, directory.Path));
+        var manager = runner.Windows(new ServicePaths("svc.exe", directory.Path, directory.Path));
         manager.Start();
 
         var result = manager.Stop();
@@ -200,6 +232,7 @@ public class WindowsServiceManagerTests
             if (accepted && exits)
             {
                 runner.Alive.Clear();
+                runner.Table.Processes.Remove(4242);
             }
 
             return accepted;
@@ -212,7 +245,7 @@ public class WindowsServiceManagerTests
         using var directory = new TestDirectory();
         var runner = new FakeCommandRunner();
         var graceful = new FakeGracefulStop(runner, accepted: true, exits: true);
-        var manager = new WindowsServiceManager(runner, new ServicePaths("svc.exe", directory.Path, directory.Path), graceful, _ => { });
+        var manager = runner.Windows(new ServicePaths("svc.exe", directory.Path, directory.Path), graceful);
         manager.Start();
 
         Assert.True(manager.Stop().Ok);
@@ -230,13 +263,12 @@ public class WindowsServiceManagerTests
         using var directory = new TestDirectory();
         var runner = new FakeCommandRunner();
         var graceful = new FakeGracefulStop(runner, accepted, exits: false);
-        var waited = TimeSpan.Zero;
-        var manager = new WindowsServiceManager(runner, new ServicePaths("svc.exe", directory.Path, directory.Path), graceful, by => waited += by);
+        var manager = runner.Windows(new ServicePaths("svc.exe", directory.Path, directory.Path), graceful);
         manager.Start();
 
         Assert.True(manager.Stop().Ok);
 
         Assert.Equal([4242], runner.Killed);
-        Assert.Equal(accepted ? WindowsServiceManager.GracefulWait : TimeSpan.Zero, waited);
+        Assert.Equal(accepted ? WindowsServiceManager.GracefulWait : TimeSpan.Zero, runner.Time.Now);
     }
 }

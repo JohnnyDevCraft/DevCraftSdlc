@@ -65,8 +65,16 @@ public sealed class ServiceControlScreen(CliSession session, Func<IServiceManage
         }
 
         ServiceResult stopped = manager.Stop();
+        WriteReport(console, stopped);
         console.WriteStatus(stopped.Ok ? "Service stopped." : $"Failed to stop the service: {stopped.Error}");
+        if (!stopped.Ok)
+        {
+            // What is still running may hold the port, so a start would not bring the new settings into effect.
+            return;
+        }
+
         ServiceResult started = manager.Start();
+        WriteReport(console, started);
         console.WriteStatus(started.Ok ? "Service started." : $"Failed to start the service: {started.Error}");
     }
 
@@ -95,8 +103,17 @@ public sealed class ServiceControlScreen(CliSession session, Func<IServiceManage
         }
 
         ServiceResult result = action(manager);
+        WriteReport(session.Console, result);
         session.Console.WriteStatus(result.Ok ? $"Done: service {verb}." : $"Failed to {verb} the service: {result.Error}");
         session.Console.WriteStatus($"DevCraft service: {Describe(manager.Status().State)}");
+    }
+
+    private static void WriteReport(IConsoleInteraction console, ServiceResult result)
+    {
+        foreach (string line in ServiceReport.Lines(result))
+        {
+            console.WriteStatus(line);
+        }
     }
 
     private static IServiceManager? Manager(IConsoleInteraction console, Func<IServiceManager?> serviceManager)

@@ -38,9 +38,11 @@ public static class ValidationEndpoints
         });
 
         validation.MapGet("/commands/{commandId:guid}", async (Guid id, Guid commandId, int? wait, ValidationCommandRunner runner,
-            IDbContextFactory<DevCraftDbContext> factory, CancellationToken cancellationToken) =>
+            IDbContextFactory<DevCraftDbContext> factory, IHostApplicationLifetime lifetime, CancellationToken cancellationToken) =>
         {
-            await runner.WaitAsync(id, commandId, TimeSpan.FromSeconds(Math.Clamp(wait ?? 0, 0, LongestWaitSeconds)), cancellationToken);
+            // The wait ends when the service stops, and the answer is the command's state at that moment (WI-160 R14).
+            using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.ApplicationStopping);
+            await runner.WaitAsync(id, commandId, TimeSpan.FromSeconds(Math.Clamp(wait ?? 0, 0, LongestWaitSeconds)), waiting.Token);
             await using var db = await factory.CreateDbContextAsync(cancellationToken);
             var command = await db.ValidationCommands.AsNoTracking().FirstOrDefaultAsync(c => c.Id == commandId && c.RunId == id, cancellationToken);
             return command is null ? ApiResults.NotFound("Command") : Results.Ok(ValidationCommandView.Of(command, DateTime.UtcNow, withTail: true));

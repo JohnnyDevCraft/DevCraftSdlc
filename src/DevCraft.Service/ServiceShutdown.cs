@@ -4,8 +4,10 @@ namespace DevCraft.Service;
 /// How long a service stop may take (Spec R6.1, TASK-062, code review #1). The whole stop is one deadline,
 /// <see cref="Budget"/>: the loop-lock wait may use all of it except <see cref="ForceReserve"/>, and the stop grace given
 /// to the sessions shrinks to what is left minus that reserve, so the force pass and the window closes always run before
-/// the deadline. The host allows a little more, and the systemd unit, launchd plist and Windows stop allow 60 seconds,
-/// so the service manager never kills DevCraft while it is still stopping its agents.
+/// the deadline. <see cref="HostTimeout"/> runs at the same time as the budget, not after it: a stop takes the longer of
+/// the two, never their sum. The host timeout is used up only by a request that stays open, so every long request must end
+/// on <c>ApplicationStopping</c> (WI-160 R14). The systemd unit, launchd plist and Windows stop allow 60 seconds, so the
+/// service manager never kills DevCraft while it is still stopping its agents.
 /// </summary>
 public static class ServiceShutdown
 {

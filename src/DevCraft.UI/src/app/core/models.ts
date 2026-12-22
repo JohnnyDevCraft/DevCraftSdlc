@@ -829,6 +829,9 @@ export interface ServiceResult {
   ok?: boolean;
   error?: string | null;
   state?: ServiceState;
+  /** Leftover service processes the command found. One that is still running is also named in `error`. */
+  swept?: { pid: number; outcome: string }[];
+  note?: string | null;
 }
 
 /** The bridge the Electron preload exposes as window.devcraft. */
